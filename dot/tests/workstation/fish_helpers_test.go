@@ -77,37 +77,9 @@ func runFishNoCfg(tb testing.TB, command string, opts fishOpts) testkit.Result {
 	return runFish(tb, command, opts)
 }
 
-func splitLines(s string) []string {
-	if s == "" {
-		return nil
-	}
-	var out []string
-	start := 0
-	for i := range len(s) {
-		if s[i] == '\n' {
-			out = append(out, s[start:i])
-			start = i + 1
-		}
-	}
-	if start < len(s) {
-		out = append(out, s[start:])
-	}
-	return out
-}
+func splitLines(s string) []string { return testkit.SplitLines(s) }
 
-func shellSingleQuote(s string) string {
-	out := make([]byte, 0, len(s)+2)
-	out = append(out, '\'')
-	for i := range len(s) {
-		if s[i] == '\'' {
-			out = append(out, '\'', '\\', '\'', '\'')
-		} else {
-			out = append(out, s[i])
-		}
-	}
-	out = append(out, '\'')
-	return string(out)
-}
+func shellSingleQuote(s string) string { return testkit.ShellSingleQuote(s) }
 
 func readFileLines(tb testing.TB, path string) []string {
 	tb.Helper()

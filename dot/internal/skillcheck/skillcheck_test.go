@@ -32,7 +32,7 @@ func runSkillCheck(tb testing.TB, root string, asJSON bool) (skillcheck.Report, 
 	tb.Helper()
 	var out, errBuf bytes.Buffer
 	st := app.New("", true, strings.NewReader(""), &out, &errBuf)
-	err := skillcheck.Run(st, skillcheck.Options{Root: root, AsJSON: asJSON})
+	err := skillcheck.Run(tb.Context(), st, skillcheck.Options{Root: root, AsJSON: asJSON})
 	var rep skillcheck.Report
 	if asJSON && out.Len() > 0 {
 		if uerr := json.Unmarshal(out.Bytes(), &rep); uerr != nil {
@@ -416,7 +416,7 @@ func TestJSONContractOrderFIFOAndPythonShellTruthiness(t *testing.T) {
 	// TTY output must be indented JSON.
 	var ttyOut ttyBuf
 	st := app.New("", true, strings.NewReader(""), &ttyOut, &bytes.Buffer{})
-	_ = skillcheck.Run(st, skillcheck.Options{Root: skill, AsJSON: true})
+	_ = skillcheck.Run(t.Context(), st, skillcheck.Options{Root: skill, AsJSON: true})
 	if !strings.Contains(ttyOut.String(), "\n  \"root\":") {
 		t.Fatalf("TTY JSON must be indented, got:\n%s", ttyOut.String())
 	}
@@ -1285,6 +1285,19 @@ func TestSensitivePathParityWithAntigravityDenyPaths(t *testing.T) {
 	for i, line := range posLines {
 		if !posFlagged[i+1] {
 			t.Errorf("line %d (%s) not flagged as sensitive_path_access", i+1, line)
+		}
+	}
+}
+
+func BenchmarkAuditDirectory(b *testing.B) {
+	skill := filepath.Join(b.TempDir(), "bench-skill")
+	writeFile(b, skill, "SKILL.md", "---\nname: bench-skill\ndescription: Benchmark fixture.\n---\n"+strings.Repeat("Normal ASCII documentation line.\n", 200))
+	writeFile(b, skill, "references/guide.md", strings.Repeat("Guide prose without hazards.\n", 200))
+	writeFile(b, skill, "scripts/helper.py", strings.Repeat("def f(x):\n    return x + 1\n", 100))
+	ctx := b.Context()
+	for b.Loop() {
+		if _, err := skillcheck.AuditDirectory(ctx, skill); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

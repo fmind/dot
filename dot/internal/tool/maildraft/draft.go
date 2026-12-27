@@ -151,7 +151,7 @@ func validateIDsAndRecipients(opts *Options) error {
 	return nil
 }
 
-func runGmail(ctx context.Context, r runner.Runner, dir string, env map[string]string, endpoint []string, params map[string]any, label string, extra ...string) (map[string]any, error) {
+func runGmail(ctx context.Context, r runner.Runner, dir string, env map[string]string, endpoint []string, params map[string]any, label string, extra ...string) (map[string]any, error) { //allow:dynamic-map passes dynamic Gmail API JSON params and payloads
 	paramsBytes, err := json.Marshal(params)
 	if err != nil {
 		return nil, err
@@ -174,7 +174,7 @@ func runGmail(ctx context.Context, r runner.Runner, dir string, env map[string]s
 func pickDefaultSendAs(entries []any) string {
 	var fallback string
 	for _, raw := range entries {
-		e, ok := raw.(map[string]any)
+		e, ok := raw.(map[string]any) //allow:dynamic-map passes dynamic Gmail API JSON params and payloads
 		if !ok {
 			continue
 		}
@@ -189,10 +189,10 @@ func pickDefaultSendAs(entries []any) string {
 	return fallback
 }
 
-func resolveSendAs(ctx context.Context, r runner.Runner, dir string, env map[string]string, fromEmail string) (map[string]any, error) {
+func resolveSendAs(ctx context.Context, r runner.Runner, dir string, env map[string]string, fromEmail string) (map[string]any, error) { //allow:dynamic-map passes dynamic Gmail API JSON params and payloads
 	sender := strings.TrimSpace(fromEmail)
 	if sender == "" {
-		listing, err := runGmail(ctx, r, dir, env, []string{"settings", "sendAs", "list"}, map[string]any{"userId": "me"}, "sendAs.list")
+		listing, err := runGmail(ctx, r, dir, env, []string{"settings", "sendAs", "list"}, map[string]any{"userId": "me"}, "sendAs.list") //allow:dynamic-map passes dynamic Gmail API JSON params and payloads
 		if err != nil {
 			return nil, err
 		}
@@ -202,15 +202,15 @@ func resolveSendAs(ctx context.Context, r runner.Runner, dir string, env map[str
 			return nil, errors.New("could not resolve a default sendAs address for userId=me")
 		}
 	}
-	return runGmail(ctx, r, dir, env, []string{"settings", "sendAs", "get"}, map[string]any{"userId": "me", "sendAsEmail": sender}, "sendAs.get")
+	return runGmail(ctx, r, dir, env, []string{"settings", "sendAs", "get"}, map[string]any{"userId": "me", "sendAsEmail": sender}, "sendAs.get") //allow:dynamic-map passes dynamic Gmail API JSON params and payloads
 }
 
-func uploadAndReadback(ctx context.Context, r runner.Runner, gwsDir string, env map[string]string, threadID, draftIDArg string, rawBytes []byte) (string, map[string]any, error) {
+func uploadAndReadback(ctx context.Context, r runner.Runner, gwsDir string, env map[string]string, threadID, draftIDArg string, rawBytes []byte) (string, map[string]any, error) { //allow:dynamic-map passes dynamic Gmail API JSON params and payloads
 	op := "create"
-	params := map[string]any{"userId": "me"}
-	metadata := map[string]any{}
+	params := map[string]any{"userId": "me"} //allow:dynamic-map passes dynamic Gmail API JSON params and payloads
+	metadata := map[string]any{}             //allow:dynamic-map passes dynamic Gmail API JSON params and payloads
 	if threadID != "" {
-		metadata["message"] = map[string]any{"threadId": threadID}
+		metadata["message"] = map[string]any{"threadId": threadID} //allow:dynamic-map passes dynamic Gmail API JSON params and payloads
 	}
 	if draftIDArg != "" {
 		op = "update"
@@ -234,7 +234,7 @@ func uploadAndReadback(ctx context.Context, r runner.Runner, gwsDir string, env 
 	if draftID == "" {
 		return "", nil, fmt.Errorf("drafts.%s returned no draft id; do not create the draft again: find it with `gws gmail users drafts list` and rerun with --draft-id <id>", op)
 	}
-	readback, err := runGmail(ctx, r, gwsDir, env, []string{"drafts", "get"}, map[string]any{"userId": "me", "id": draftID, "format": "full"}, "drafts.get")
+	readback, err := runGmail(ctx, r, gwsDir, env, []string{"drafts", "get"}, map[string]any{"userId": "me", "id": draftID, "format": "full"}, "drafts.get") //allow:dynamic-map passes dynamic Gmail API JSON params and payloads
 	if err != nil {
 		return "", nil, fmt.Errorf("draft %s was saved, but its read-back failed (%w); do not create it again: rerun with --draft-id %s to update and verify it in place", draftID, err, draftID)
 	}
@@ -261,9 +261,9 @@ func Run(ctx context.Context, state *app.State, opts Options) error {
 	if err != nil {
 		return err
 	}
-	var parentMsg map[string]any
+	var parentMsg map[string]any //allow:dynamic-map passes dynamic Gmail API JSON params and payloads
 	if opts.ReplyTo != "" {
-		parentMsg, err = runGmail(ctx, state.Runner, sess.Dir, sessEnv, []string{"messages", "get"}, map[string]any{"userId": "me", "id": opts.ReplyTo, "format": "full"}, "messages.get")
+		parentMsg, err = runGmail(ctx, state.Runner, sess.Dir, sessEnv, []string{"messages", "get"}, map[string]any{"userId": "me", "id": opts.ReplyTo, "format": "full"}, "messages.get") //allow:dynamic-map passes dynamic Gmail API JSON params and payloads
 		if err != nil {
 			return err
 		}
@@ -312,8 +312,8 @@ func Run(ctx context.Context, state *app.State, opts Options) error {
 	if err != nil {
 		return err
 	}
-	msgObj, _ := readback["message"].(map[string]any)
-	payloadObj, _ := msgObj["payload"].(map[string]any)
+	msgObj, _ := readback["message"].(map[string]any)   //allow:dynamic-map passes dynamic Gmail API JSON params and payloads
+	payloadObj, _ := msgObj["payload"].(map[string]any) //allow:dynamic-map passes dynamic Gmail API JSON params and payloads
 	out.DraftID = &draftID
 	out.MessageID = msgObj["id"]
 	if tid := asString(msgObj["threadId"]); tid != "" {

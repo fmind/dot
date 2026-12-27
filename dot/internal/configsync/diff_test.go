@@ -215,3 +215,11 @@ func TestUnifiedDiffMatchesSystemDiff(t *testing.T) {
 		})
 	}
 }
+
+func BenchmarkUnifiedDiff(b *testing.B) {
+	oldText := "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10\n"
+	newText := "line1\nline2\nchanged3\nline4\nline5\nadded\nline6\nline7\nline8\nline10\n"
+	for b.Loop() {
+		_ = configsync.UnifiedDiff(oldText, newText, "a/f", "b/f")
+	}
+}

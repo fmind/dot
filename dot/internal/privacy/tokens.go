@@ -86,7 +86,8 @@ func listDirSorted(dir string) ([]os.DirEntry, error) {
 }
 
 func readRegularText(p string) (string, bool, error) {
-	info, err := os.Stat(p)
+	const maxTokenConfigBytes = 4 << 20
+	data, err := fsx.ReadRegularFollowingSafe(p, "config file", maxTokenConfigBytes)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			if _, lerr := os.Lstat(p); lerr == nil {
@@ -94,17 +95,13 @@ func readRegularText(p string) (string, bool, error) {
 			}
 			return "", false, nil
 		}
-		return "", false, privacyErr(p, fmt.Sprintf("fix or remove the file (%v)", err))
-	}
-	if !info.Mode().IsRegular() {
-		return "", false, nil
-	}
-	data, err := os.ReadFile(p) //nolint:gosec // G304: reads local user config file for privacy token extraction.
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		if errors.Is(err, fsx.ErrNotRegular) {
 			return "", false, nil
 		}
 		return "", false, privacyErr(p, fmt.Sprintf("fix or remove the file (%v)", err))
+	}
+	if len(data) > maxTokenConfigBytes {
+		return "", false, privacyErr(p, "file exceeds 4 MiB limit")
 	}
 	return string(data), true, nil
 }
@@ -256,11 +253,11 @@ func extractAgyTokens(home string, add func(string)) error {
 	if err != nil || !ok {
 		return err
 	}
-	var data map[string]any
+	var data map[string]any //allow:dynamic-map inspects dynamic credential JSON payloads
 	if err := json.Unmarshal([]byte(text), &data); err != nil {
 		return privacyErr(p, fmt.Sprintf("fix or remove the file (%v)", err))
 	}
-	if gcp, ok := data["gcp"].(map[string]any); ok {
+	if gcp, ok := data["gcp"].(map[string]any); ok { //allow:dynamic-map inspects dynamic credential JSON payloads
 		if proj, ok := gcp["project"].(string); ok {
 			add(proj)
 		}

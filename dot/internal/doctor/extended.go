@@ -95,8 +95,17 @@ func gitSigningResult(ctx context.Context, s *app.State, home string) (CheckResu
 	if keyPath == "" {
 		missing = append(missing, "user.signingkey")
 	}
+	if res.ReturnCode != 0 && res.ReturnCode != 1 {
+		return CheckResult{Name: "git-signing", Status: "fail", Details: formatProbeFailure("git config", "", res), Condition: "broken"}, nil
+	}
 	if len(missing) > 0 {
 		return CheckResult{Name: "git-signing", Status: "warn", Details: "incomplete SSH signing config (" + strings.Join(missing, ", ") + ")", Condition: "unconfigured"}, nil
+	}
+	if payload, ok := strings.CutPrefix(keyPath, "key::"); ok {
+		if strings.TrimSpace(payload) == "" {
+			return CheckResult{Name: "git-signing", Status: "fail", Details: "configured literal signing key is empty", Condition: "missing"}, nil
+		}
+		return CheckResult{Name: "git-signing", Status: "pass", Details: "ssh signing enabled (literal key::)", Condition: "healthy"}, nil
 	}
 	expanded := fsx.ExpandPath(keyPath, home)
 	if _, err := os.Stat(expanded); err != nil {

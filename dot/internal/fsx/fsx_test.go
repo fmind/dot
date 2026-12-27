@@ -369,3 +369,132 @@ func TestExpandPathAndEnvPath(t *testing.T) {
 		t.Fatalf("EnvPath unset = %q", got)
 	}
 }
+
+func TestWriteAtomicFileExclusiveAndSymlinkParent(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	realDir := filepath.Join(dir, "real")
+	linkDir := filepath.Join(dir, "linkdir")
+	if err := os.Mkdir(realDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	// WriteAtomicFile succeeds through a symlinked parent dir (e.g. macOS /tmp).
+	target := filepath.Join(linkDir, "atomic.txt")
+	if err := fsx.WriteAtomicFile(target, []byte("v1"), 0o600); err != nil {
+		t.Fatalf("WriteAtomicFile via symlinked parent failed: %v", err)
+	}
+	if err := fsx.WriteAtomicFile(target, []byte("v2"), 0o600); err != nil {
+		t.Fatalf("WriteAtomicFile replace failed: %v", err)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "v2" {
+		t.Fatalf("got=(%q, %v), want v2", got, err)
+	}
+	// Leaf symlink is rejected with wrapped ErrSymlink.
+	leafSym := filepath.Join(realDir, "leaf")
+	if err := os.Symlink(target, leafSym); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsx.WriteAtomicFile(leafSym, []byte("bad"), 0o600); !errors.Is(err, fsx.ErrSymlink) {
+		t.Fatalf("expected ErrSymlink, got %v", err)
+	}
+
+	// WriteAtomicFileExclusive creates once and fails with os.ErrExist on repeat.
+	excl := filepath.Join(realDir, "once.txt")
+	if err := fsx.WriteAtomicFileExclusive(excl, []byte("init"), 0o600); err != nil {
+		t.Fatalf("WriteAtomicFileExclusive create failed: %v", err)
+	}
+	if info, err := os.Stat(excl); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("exclusive mode = %v (err=%v), want 0600", info.Mode().Perm(), err)
+	}
+	if err := fsx.WriteAtomicFileExclusive(excl, []byte("overwrite"), 0o600); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("expected os.ErrExist, got %v", err)
+	}
+	if got, _ := os.ReadFile(excl); string(got) != "init" {
+		t.Fatalf("exclusive file was overwritten: %q", got)
+	}
+	if err := fsx.WriteAtomicFileExclusive(leafSym, []byte("bad"), 0o600); !errors.Is(err, fsx.ErrSymlink) {
+		t.Fatalf("expected ErrSymlink from exclusive, got %v", err)
+	}
+}
+
+func TestRelWithinRejectSymlinkPathHomeAliasAndReadFollowing(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	realHome := filepath.Join(dir, "real-home")
+	aliasHome := filepath.Join(dir, "alias-home")
+	sub := filepath.Join(realHome, "sym-ancestor")
+	if err := os.MkdirAll(realHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "target"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realHome, aliasHome); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "target"), sub); err != nil {
+		t.Fatal(err)
+	}
+
+	if rel, ok := fsx.RelWithin(realHome, filepath.Join(realHome, "a", "b")); !ok || rel != filepath.Join("a", "b") {
+		t.Fatalf("RelWithin inside = (%q, %v)", rel, ok)
+	}
+	if fsx.IsWithin(realHome, filepath.Join(dir, "other")) {
+		t.Fatal("IsWithin should be false for sibling dir")
+	}
+	if fsx.IsWithin("", realHome) {
+		t.Fatal("IsWithin should be false for empty base")
+	}
+	// RejectSymlinkPath must still catch ancestor symlink when path uses realHome and home uses aliasHome.
+	if err := fsx.RejectSymlinkPath(filepath.Join(sub, "cfg.yaml"), aliasHome, "config"); !errors.Is(err, fsx.ErrSymlink) {
+		t.Fatalf("expected ErrSymlink across symlinked home alias, got %v", err)
+	}
+	if _, _, err := fsx.LstatRegular(sub, "config"); !errors.Is(err, fsx.ErrSymlink) {
+		t.Fatalf("LstatRegular(symlink) expected ErrSymlink, got %v", err)
+	}
+	if _, _, err := fsx.LstatRegular(realHome, "config"); !errors.Is(err, fsx.ErrNotRegular) {
+		t.Fatalf("LstatRegular(dir) expected ErrNotRegular, got %v", err)
+	}
+
+	// ReadRegularFollowingSafe follows symlinks, bounds bytes, and rejects FIFOs/dirs.
+	realFile := filepath.Join(dir, "data.txt")
+	symFile := filepath.Join(dir, "data.link")
+	if err := os.WriteFile(realFile, []byte("0123456789"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realFile, symFile); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := fsx.ReadRegularFollowingSafe(symFile, "data", 5); err != nil || string(got) != "012345" {
+		t.Fatalf("ReadRegularFollowingSafe(sym, 5) = (%q, %v), want 012345", got, err)
+	}
+	if _, err := fsx.ReadRegularFollowingSafe(realHome, "data", 5); !errors.Is(err, fsx.ErrNotRegular) {
+		t.Fatalf("ReadRegularFollowingSafe(dir) expected ErrNotRegular, got %v", err)
+	}
+	fifo := filepath.Join(dir, "follow.fifo")
+	if err := unix.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fsx.ReadRegularFollowingSafe(fifo, "data", 5); !errors.Is(err, fsx.ErrNotRegular) {
+		t.Fatalf("ReadRegularFollowingSafe(fifo) expected ErrNotRegular, got %v", err)
+	}
+	if got := fsx.EvalRealAncestor(filepath.Join(aliasHome, "missing", "leaf")); got != filepath.Join(fsx.EvalReal(realHome), "missing", "leaf") {
+		t.Fatalf("EvalRealAncestor(alias) = %q", got)
+	}
+	// ReadDirNamesFD reads an open directory fd.
+	dirFD, _, err := fsx.OpenOwnedDir(realHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = unix.Close(dirFD) })
+	names, err := fsx.ReadDirNamesFD(dirFD, realHome)
+	if err != nil || len(names) != 1 || names[0] != "sym-ancestor" {
+		t.Fatalf("ReadDirNamesFD = (%v, %v)", names, err)
+	}
+	if err := fsx.RejectSymlinkPath(realHome, aliasHome, "home"); err != nil {
+		t.Fatalf("RejectSymlinkPath(rel==.) unexpected err: %v", err)
+	}
+}

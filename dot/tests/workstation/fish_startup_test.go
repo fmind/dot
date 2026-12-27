@@ -111,7 +111,7 @@ func TestPluginsRunsLiveInteractiveInit(t *testing.T) {
 		"mise activate fish",
 		"fzf --fish",
 		"atuin init fish",
-		"starship init fish",
+		"starship init fish --print-full-init",
 		"zoxide init fish",
 	}
 	if diff := cmp.Diff(wantCalls, readFileLines(t, calls)); diff != "" {

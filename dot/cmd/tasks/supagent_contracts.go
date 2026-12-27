@@ -43,9 +43,13 @@ func supagentSourceFindings(root string, validSupagents map[string]struct{}) []s
 	bodies := make(map[string]string, len(entries))
 	extends := make(map[string]string, len(entries))
 	var findings []string
+	failedFiles := make(map[string]bool)
 	for _, e := range entries {
 		f, stem, ext, body := inspectSupagentFile(root, filepath.Join(dir, e.Name()), e.Name(), validSupagents)
 		findings = append(findings, f...)
+		if len(f) > 0 {
+			failedFiles[e.Name()] = true
+		}
 		if stem != "" {
 			bodies[stem] = body
 			extends[stem] = ext
@@ -53,7 +57,7 @@ func supagentSourceFindings(root string, validSupagents map[string]struct{}) []s
 	}
 	for _, e := range entries {
 		name := e.Name()
-		if strings.HasPrefix(name, "_") || filepath.Ext(name) != ".md" {
+		if strings.HasPrefix(name, "_") || filepath.Ext(name) != ".md" || failedFiles[name] {
 			continue
 		}
 		stem := strings.TrimSuffix(name, ".md")
@@ -83,6 +87,9 @@ func expandSupagentBody(stem string, bodies, extends map[string]string) (string,
 		parentBody, exists := bodies[parent]
 		if !exists {
 			return "", fmt.Errorf("unknown extends target %q", parent)
+		}
+		if !strings.Contains(parentBody, "{{BODY}}") {
+			return "", fmt.Errorf("extends target %q is missing {{BODY}} placeholder", parent)
 		}
 		body = strings.ReplaceAll(parentBody, "{{BODY}}", strings.TrimSpace(body))
 		cur = parent

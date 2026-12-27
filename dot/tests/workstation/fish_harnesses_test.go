@@ -64,6 +64,7 @@ func TestHarnessWrapperIsolatesMiseInstallsAndPreservesParentShell(t *testing.T)
 
 			script := fmt.Sprintf(
 				`set -gx PATH %q %q %q %q /usr/bin /bin; `+
+					`set -p fish_function_path %q; `+
 					`set -gx MISE_SHELL fish; set -gx __MISE_DIFF eJyr; `+
 					`set -gx GOOGLE_WORKSPACE_CLI_CONFIG_DIR %q; `+
 					`set -gx BRAIN_GWS_READONLY require; `+
@@ -75,7 +76,7 @@ func TestHarnessWrapperIsolatesMiseInstallsAndPreservesParentShell(t *testing.T)
 					`printf "AFTER_COPILOT_NOTIFY=%%s\n" "$COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"; `+
 					`printf "AFTER_COPILOT_LOGIN=%%s\n" "$COPILOT_DISABLE_LOGIN_SHELL_ENV"; `+
 					`printf "AFTER_PI_SKIP=%%s\n" "$PI_SKIP_VERSION_CHECK"`+"\n",
-				installs, binDir, other, shims, filepath.Join(tmp, "gws-personal"), wrapper,
+				installs, binDir, other, shims, filepath.Join(root, "dot_config/fish/functions"), filepath.Join(tmp, "gws-personal"), wrapper,
 			)
 			parseKV := func(out string) map[string]string {
 				m := make(map[string]string)
@@ -235,7 +236,8 @@ func TestDotHarnessExitCodesAndMiseDataDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	testkit.WriteExecutable(t, filepath.Join(binDir, "agy"), "#!/bin/sh\nprintf \"CHILD=%s\\n\" \"$*\"\n", 0o755)
-	script := fmt.Sprintf(`set -gx PATH %q /usr/bin /bin; source dot_config/fish/config.fish; agy --version; printf "AFTER=ok\n"`, binDir)
+	root := testkit.RepoRoot(t)
+	script := fmt.Sprintf(`set -gx PATH %q /usr/bin /bin; set -p fish_function_path %q; source dot_config/fish/config.fish; agy --version; printf "AFTER=ok\n"`, binDir, filepath.Join(root, "dot_config/fish/functions"))
 	fishRes := runFishNoCfg(t, script, fishOpts{env: []string{"HOME=" + tmp, "PATH=/usr/bin:/bin"}, timeout: 10 * time.Second})
 	if diff := cmp.Diff([]string{"CHILD=--version", "AFTER=ok"}, splitLines(fishRes.Stdout)); diff != "" {
 		t.Fatalf("fish wrapper output mismatch (-want +got):\n%s\nfull result: %+v", diff, fishRes)
@@ -369,6 +371,29 @@ func TestDotHarnessExitCodesAndMiseDataDir(t *testing.T) {
 			t.Fatalf("mise deactivate did not clear repo env cleanly: %+v", deactRes)
 		}
 
+		globalCfgDir := filepath.Join(isoHome, "mise-cfg")
+		if err := os.MkdirAll(globalCfgDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		globalMise := "[env]\nGLOBAL_OPT_OUT = \"1\"\nGLOBAL_OVERRIDDEN = \"from-global\"\n"
+		if err := os.WriteFile(filepath.Join(globalCfgDir, "config.toml"), []byte(globalMise), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		trustGlobal := testkit.Run(t, testkit.RunOpts{Env: isoEnv, Timeout: 10 * time.Second}, miseBin, "trust", filepath.Join(globalCfgDir, "config.toml"))
+		if trustGlobal.ExitCode != 0 {
+			t.Fatalf("mise trust global failed: %+v", trustGlobal)
+		}
+		globalProbe := filepath.Join(explicitDir, "global-probe")
+		testkit.WriteExecutable(t, globalProbe, "#!/bin/sh\nprintf \"%s|%s|%s|%s\\n\" \"${GLOBAL_OPT_OUT:-unset}\" \"${GLOBAL_OVERRIDDEN:-unset}\" \"${REPO_CUSTOM:-unset}\" \"${EXPLICIT_KEEP:-unset}\"\n", 0o755)
+		globalScript := fmt.Sprintf(
+			`set -gx EXPLICIT_KEEP stay; set -gx GLOBAL_OVERRIDDEN caller; mise activate fish | source; cd %q; __mise_env_eval; %q global-probe`,
+			repoDir, dotHarness,
+		)
+		globalRes := runFishNoCfg(t, globalScript, fishOpts{env: isoEnv, timeout: 15 * time.Second})
+		if globalRes.ExitCode != 0 || globalRes.Stdout != "1|caller|unset|stay\n" {
+			t.Fatalf("dot-harness did not restore global [env] while stripping repo [env]: %+v", globalRes)
+		}
+
 		noMiseRes := testkit.Run(t, testkit.RunOpts{
 			Env: []string{
 				"HOME=" + tmp,
@@ -424,46 +449,73 @@ func TestDotFishCompletionsAreDeclarativeAndCompletePaths(t *testing.T) {
 		t.Fatalf("completion fish unexpected: %+v", liveGen)
 	}
 
-	prefixRes := runFishNoCfg(t, `dot completion fish | source; complete -C "dot status --j"`, fishOpts{env: env, timeout: 10 * time.Second})
-	if prefixRes.ExitCode != 0 || !strings.Contains(prefixRes.Stdout, "--json") {
-		t.Fatalf("partial flag completion failed: %+v", prefixRes)
+	queries := []struct {
+		name      string
+		cmd       string
+		want      []string
+		forbidden []string
+	}{
+		{"partial_flag", "dot status --j", []string{"--json"}, nil},
+		{"ctx_short", "dot context -p ", []string{"README.md"}, nil},
+		{"ctx_proj", "dot context --project ", []string{"README.md"}, nil},
+		{"ctx_src", "dot context --source ", []string{"README.md"}, nil},
+		{"root_c", "dot -c ", []string{"README.md"}, nil},
+		{"root_cfg", "dot --config ", []string{"README.md"}, nil},
+		{"sub_c", "dot config -c ", []string{"README.md"}, nil},
+		{"sub_cfg", "dot config --config ", []string{"README.md"}, nil},
+		{"cmd_trust", "dot trust ", []string{"README.md"}, nil},
+		{"cmd_pull", "dot pull ", []string{"README.md"}, nil},
+		{"cmd_status", "dot status ", []string{"README.md"}, nil},
+		{"cmd_privacy", "dot privacy ", []string{"README.md"}, nil},
+		{"flag_nocolor", "dot --no-color trust ", []string{"README.md"}, nil},
+		{"flag_c_null", "dot -c /dev/null trust ", []string{"README.md"}, nil},
+		{"flag_cfg_eq", "dot --config=/dev/null trust ", []string{"README.md"}, nil},
+		{"login", "dot login ", []string{"gcp", "github", "workspace"}, nil},
+		{"config_no_files", "dot config ", nil, []string{"README.md"}},
 	}
-	for _, flag := range []string{"-p", "--project", "--source"} {
-		res := runFishNoCfg(t, fmt.Sprintf(`dot completion fish | source; complete -C "dot context %s "`, flag), fishOpts{env: env, timeout: 10 * time.Second})
-		if res.ExitCode != 0 || !strings.Contains(res.Stdout, "README.md") {
-			t.Fatalf("flag %s completion failed: %+v", flag, res)
+	var script strings.Builder
+	script.WriteString("dot completion fish | source\n")
+	for _, q := range queries {
+		fmt.Fprintf(&script, "echo __Q_%s__\ncomplete -C %q\n", q.name, q.cmd)
+	}
+	allRes := runFishNoCfg(t, script.String(), fishOpts{env: env, timeout: 15 * time.Second})
+	if allRes.ExitCode != 0 {
+		t.Fatalf("fish completion queries failed: %+v", allRes)
+	}
+	sections := make(map[string]string, len(queries))
+	var curName string
+	var curBuf strings.Builder
+	for _, line := range splitLines(allRes.Stdout) {
+		if rest, ok := strings.CutPrefix(line, "__Q_"); ok {
+			if rest2, ok2 := strings.CutSuffix(rest, "__"); ok2 {
+				if curName != "" {
+					sections[curName] = curBuf.String()
+					curBuf.Reset()
+				}
+				curName = rest2
+				continue
+			}
+		}
+		if curName != "" {
+			curBuf.WriteString(line)
+			curBuf.WriteByte('\n')
 		}
 	}
-	for _, prefix := range []string{"dot -c ", "dot --config ", "dot config -c ", "dot config --config "} {
-		res := runFishNoCfg(t, fmt.Sprintf(`dot completion fish | source; complete -C %q`, prefix), fishOpts{env: env, timeout: 10 * time.Second})
-		if res.ExitCode != 0 || !strings.Contains(res.Stdout, "README.md") {
-			t.Fatalf("prefix %q completion failed: %+v", prefix, res)
+	if curName != "" {
+		sections[curName] = curBuf.String()
+	}
+	for _, q := range queries {
+		got := sections[q.name]
+		for _, w := range q.want {
+			if !strings.Contains(got, w) {
+				t.Fatalf("query %s (%q) missing %q in %q", q.name, q.cmd, w, got)
+			}
 		}
-	}
-	for _, cmd := range []string{"trust", "pull", "status", "privacy"} {
-		res := runFishNoCfg(t, fmt.Sprintf(`dot completion fish | source; complete -C "dot %s "`, cmd), fishOpts{env: env, timeout: 10 * time.Second})
-		if res.ExitCode != 0 || !strings.Contains(res.Stdout, "README.md") {
-			t.Fatalf("cmd %s completion failed: %+v", cmd, res)
+		for _, f := range q.forbidden {
+			if strings.Contains(got, f) {
+				t.Fatalf("query %s (%q) unexpectedly contained %q in %q", q.name, q.cmd, f, got)
+			}
 		}
-	}
-	for _, prefix := range []string{"dot --no-color trust ", "dot -c /dev/null trust ", "dot --config=/dev/null trust "} {
-		res := runFishNoCfg(t, fmt.Sprintf(`dot completion fish | source; complete -C %q`, prefix), fishOpts{env: env, timeout: 10 * time.Second})
-		if res.ExitCode != 0 || !strings.Contains(res.Stdout, "README.md") {
-			t.Fatalf("prefix %q completion failed: %+v", prefix, res)
-		}
-	}
-	loginRes := runFishNoCfg(t, `dot completion fish | source; complete -C "dot login "`, fishOpts{env: env, timeout: 10 * time.Second})
-	if loginRes.ExitCode != 0 {
-		t.Fatalf("login completion failed: %+v", loginRes)
-	}
-	for _, provider := range []string{"gcp", "github", "workspace"} {
-		if !strings.Contains(loginRes.Stdout, provider) {
-			t.Fatalf("login provider %q missing from %q", provider, loginRes.Stdout)
-		}
-	}
-	cfgRes := runFishNoCfg(t, `dot completion fish | source; complete -C "dot config "`, fishOpts{env: env, timeout: 10 * time.Second})
-	if cfgRes.ExitCode != 0 || strings.Contains(cfgRes.Stdout, "README.md") {
-		t.Fatalf("config completion must suppress files: %+v", cfgRes)
 	}
 
 	helpRes := testkit.Run(t, testkit.RunOpts{Timeout: 15 * time.Second}, dot, "--help")

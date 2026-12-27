@@ -1,8 +1,7 @@
 # Docs: https://fishshell.com/docs/current/index.html
 # Paths (fish_add_path skips missing directories, including Homebrew on Linux).
 fish_add_path -ag /usr/local/bin /usr/local/sbin
-fish_add_path -mg /opt/homebrew/bin /opt/homebrew/sbin ~/homebrew/bin ~/homebrew/sbin
-fish_add_path -mg ~/.local/bin
+fish_add_path -mg ~/.local/bin /opt/homebrew/bin /opt/homebrew/sbin ~/homebrew/bin ~/homebrew/sbin
 # Scripts do not run interactive mise activation, so they need the static shims.
 if not status is-interactive
     fish_add_path -mg ~/.local/share/mise/shims
@@ -11,7 +10,7 @@ end
 # Non-login and headless shells can omit XDG_CONFIG_HOME, a valid SHELL, or systemd ssh-agent.
 test -n "$XDG_CONFIG_HOME"; or set -gx XDG_CONFIG_HOME "$HOME/.config"
 test -x "$SHELL"; or set -gx SHELL (status fish-path)
-if test -z "$SSH_AUTH_SOCK" -a -n "$XDG_RUNTIME_DIR" -a -S "$XDG_RUNTIME_DIR/openssh_agent"
+if test -z "$SSH_AUTH_SOCK"; and test -n "$XDG_RUNTIME_DIR"; and test -S "$XDG_RUNTIME_DIR/openssh_agent"
     set -gx SSH_AUTH_SOCK "$XDG_RUNTIME_DIR/openssh_agent"
 end
 

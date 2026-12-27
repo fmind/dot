@@ -413,21 +413,21 @@ url = "https://github.com/junegunn/fzf/releases/download/v0.76.0/fzf-0.76.0-darw
 url_api = "https://api.github.com/repos/junegunn/fzf/releases/assets/879721172"
 
 [[tools.gcloud]]
-version = "596.0.1"
+version = "596.0.2"
 backend = "vfox:jdx/vfox-gcloud"
 specifiers = ["latest"]
 
 [tools.gcloud."platforms.linux-arm64"]
-checksum = "sha256:88c6022ec6c3e7275a025ddb9c2a6c8e8d74e0f5f45bc87edf8dbd89312d9aa5"
-url = "https://storage.googleapis.com/cloud-sdk-release/google-cloud-sdk-596.0.1-linux-arm.tar.gz"
+checksum = "sha256:c72b2e92bf9ecdc27fe575aabc8e0a16c21a5e5bbcc6963015b7f65c0fe934c1"
+url = "https://storage.googleapis.com/cloud-sdk-release/google-cloud-sdk-596.0.2-linux-arm.tar.gz"
 
 [tools.gcloud."platforms.linux-x64"]
-checksum = "sha256:ad9949a7c7827207134d8a1b9da1505e4dd9d2924bf36cf44d1acd44c0e1e1a7"
-url = "https://storage.googleapis.com/cloud-sdk-release/google-cloud-sdk-596.0.1-linux-x86_64.tar.gz"
+checksum = "sha256:6bcec95729b083f8f2246748837ce25b99bcc43d4bf4ae88e5ff7f24a9c9b26c"
+url = "https://storage.googleapis.com/cloud-sdk-release/google-cloud-sdk-596.0.2-linux-x86_64.tar.gz"
 
 [tools.gcloud."platforms.macos-arm64"]
-checksum = "sha256:e7651d279b7b29770d186c95e920f20c90b2211619f2fb583c8c39bfe3da6e60"
-url = "https://storage.googleapis.com/cloud-sdk-release/google-cloud-sdk-596.0.1-darwin-arm.tar.gz"
+checksum = "sha256:1c10df44ed632a8fabbcd2c29e1bfea8afa3b4554aa89e1a816a659e1b3eef72"
+url = "https://storage.googleapis.com/cloud-sdk-release/google-cloud-sdk-596.0.2-darwin-arm.tar.gz"
 
 [[tools.gh]]
 version = "2.108.0"
@@ -464,26 +464,26 @@ url = "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1
 url_api = "https://api.github.com/repos/docker/buildx/releases/assets/769871902"
 
 [[tools."github:fmind/brain-framework"]]
-version = "42.2.0"
+version = "43.0.0"
 backend = "github:fmind/brain-framework"
 specifiers = ["latest"]
 
 [tools."github:fmind/brain-framework"."platforms.linux-arm64"]
-checksum = "sha256:c49643872318ce446ef4282e0fbc908c3a0dd84cdad3af4232b813ab7fde4eae"
-url = "https://github.com/fmind/brain-framework/releases/download/v42.2.0/bf_42.2.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/951928765"
+checksum = "sha256:8780177380d08e66285e5e9738ba6c78078b52029770223dd8043f007fa3ba21"
+url = "https://github.com/fmind/brain-framework/releases/download/v43.0.0/bf_43.0.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/952819836"
 provenance = "github-attestations"
 
 [tools."github:fmind/brain-framework"."platforms.linux-x64"]
-checksum = "sha256:9aba75b800e9ccf7cd2681a151f104fffff73f3d06ed0e7b07d27189503109f5"
-url = "https://github.com/fmind/brain-framework/releases/download/v42.2.0/bf_42.2.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/951928768"
+checksum = "sha256:87edfdee289bd3d7ce40d1fec67dab8341a38dd1db471eee2ace7341626765e6"
+url = "https://github.com/fmind/brain-framework/releases/download/v43.0.0/bf_43.0.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/952819832"
 provenance = "github-attestations"
 
 [tools."github:fmind/brain-framework"."platforms.macos-arm64"]
-checksum = "sha256:88e1d768f0f300369de6b01582c7b6b6a52238b52d1e21c0201fa704416596d1"
-url = "https://github.com/fmind/brain-framework/releases/download/v42.2.0/bf_42.2.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/951928763"
+checksum = "sha256:5a1fda7a8b069d4b39b4d397f5c5a2f56ed917b4a0f9dc086139cd518b0bd7cb"
+url = "https://github.com/fmind/brain-framework/releases/download/v43.0.0/bf_43.0.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/952819833"
 provenance = "github-attestations"
 
 [[tools."github:fmind/cli"]]
@@ -684,37 +684,37 @@ url_api = "https://api.github.com/repos/jqlang/jq/releases/assets/453012783"
 provenance = "github-attestations"
 
 [[tools.lazygit]]
-version = "0.68.0"
+version = "0.69.0"
 backend = "aqua:jesseduffield/lazygit"
 specifiers = ["latest"]
 
 [tools.lazygit."platforms.linux-arm64"]
-checksum = "sha256:13b33efd07da18bb72728c794aafbcd5a5f6dd21ad427a235e4edf161660ccce"
+checksum = "sha256:ab0770a6fc15f30642f0840b7fa36c50f718b153c4c1d5f81516249b8b3f6f93"
 checksum_source = "mise-versions"
-url = "https://github.com/jesseduffield/lazygit/releases/download/v0.68.0/lazygit_0.68.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/jesseduffield/lazygit/releases/assets/870635471"
+url = "https://github.com/jesseduffield/lazygit/releases/download/v0.69.0/lazygit_0.69.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/jesseduffield/lazygit/releases/assets/940846174"
 
 [tools.lazygit."platforms.linux-x64"]
-checksum = "sha256:a6d8b2b1e193f5a51cd69d7f33009d38842e57740a38099deb0a2865cd7c58a4"
+checksum = "sha256:d4455e225c3bf0647175fec5469ba0bd0e356f165d6606c0ea7691d7d1f08108"
 checksum_source = "mise-versions"
-url = "https://github.com/jesseduffield/lazygit/releases/download/v0.68.0/lazygit_0.68.0_linux_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/jesseduffield/lazygit/releases/assets/870635625"
+url = "https://github.com/jesseduffield/lazygit/releases/download/v0.69.0/lazygit_0.69.0_linux_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/jesseduffield/lazygit/releases/assets/940845985"
 
 [tools.lazygit."platforms.macos-arm64"]
-checksum = "sha256:fe9fec74347dd42eb82d89c85ad0cfc8182b127d64ab1abc10168ae5c810862e"
+checksum = "sha256:244401b25c72483ca2dba9d82d0f1bcc966d8a9447416248e40fcfda02afd71c"
 checksum_source = "mise-versions"
-url = "https://github.com/jesseduffield/lazygit/releases/download/v0.68.0/lazygit_0.68.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/jesseduffield/lazygit/releases/assets/870635626"
+url = "https://github.com/jesseduffield/lazygit/releases/download/v0.69.0/lazygit_0.69.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/jesseduffield/lazygit/releases/assets/940845890"
 
 [[tools.lima]]
-version = "2.3.1"
+version = "2.3.2"
 backend = "aqua:lima-vm/lima"
 specifiers = ["latest"]
 
 [tools.lima."platforms.macos-arm64"]
-checksum = "sha256:79d2b6c357cfd1c4a93ead440d7f545c5b5e159d1c2090c4a2b418cfa4198bc1"
-url = "https://github.com/lima-vm/lima/releases/download/v2.3.1/lima-2.3.1-Darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/lima-vm/lima/releases/assets/845974833"
+checksum = "sha256:40fcf4757d218735382c25ac69b82eb6cff87e85f55eb476352372080d92cf51"
+url = "https://github.com/lima-vm/lima/releases/download/v2.3.2/lima-2.3.2-Darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/lima-vm/lima/releases/assets/934408747"
 provenance = "github-attestations"
 
 [[tools.neovim]]
@@ -1086,27 +1086,27 @@ url = "https://github.com/vale-cli/vale/releases/download/v3.33.1/vale_3.33.1_ma
 url_api = "https://api.github.com/repos/vale-cli/vale/releases/assets/924166132"
 
 [[tools.witr]]
-version = "0.4.0"
+version = "0.5.0"
 backend = "aqua:pranshuparmar/witr"
 specifiers = ["latest"]
 
 [tools.witr."platforms.linux-arm64"]
-checksum = "sha256:cbe0293cbfccae2516ea246411142f59e24a6e301a391e930ebdf63bbd558ade"
+checksum = "sha256:411992698289629f792a801369d362d93739b491e891ed0f1b6d097a18b23ada"
 checksum_source = "mise-versions"
-url = "https://github.com/pranshuparmar/witr/releases/download/v0.4.0/witr-linux-arm64"
-url_api = "https://api.github.com/repos/pranshuparmar/witr/releases/assets/839481325"
+url = "https://github.com/pranshuparmar/witr/releases/download/v0.5.0/witr-linux-arm64"
+url_api = "https://api.github.com/repos/pranshuparmar/witr/releases/assets/934838800"
 
 [tools.witr."platforms.linux-x64"]
-checksum = "sha256:17edcebf0382ae506caf55804fe0afa24d0e8972ebc72f8eb82c4f2ec69fb93e"
+checksum = "sha256:d229859ebc5d8714560e060312c8f8f1c6002dc26682dc6bed9e6b85802cbceb"
 checksum_source = "mise-versions"
-url = "https://github.com/pranshuparmar/witr/releases/download/v0.4.0/witr-linux-amd64"
-url_api = "https://api.github.com/repos/pranshuparmar/witr/releases/assets/839481322"
+url = "https://github.com/pranshuparmar/witr/releases/download/v0.5.0/witr-linux-amd64"
+url_api = "https://api.github.com/repos/pranshuparmar/witr/releases/assets/934838864"
 
 [tools.witr."platforms.macos-arm64"]
-checksum = "sha256:362f575218e1c086cc68670c69f5434e11da635807bb7a1a675cc051a878b937"
+checksum = "sha256:9c007febee6c65fa0ff975c964b129c122050b275533706438ec6cbfa052b959"
 checksum_source = "mise-versions"
-url = "https://github.com/pranshuparmar/witr/releases/download/v0.4.0/witr-darwin-arm64"
-url_api = "https://api.github.com/repos/pranshuparmar/witr/releases/assets/839481260"
+url = "https://github.com/pranshuparmar/witr/releases/download/v0.5.0/witr-darwin-arm64"
+url_api = "https://api.github.com/repos/pranshuparmar/witr/releases/assets/934838962"
 
 [[tools.xh]]
 version = "0.26.3"

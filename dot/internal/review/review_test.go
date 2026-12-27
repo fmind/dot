@@ -70,6 +70,9 @@ func TestCodeModeSafeGitFlagsAndEffort(t *testing.T) {
 			if args[0] == "git" {
 				gitCalls = append(gitCalls, args)
 				if slices.Contains(args, "rev-parse") {
+					if slices.Contains(args, "HEAD^{commit}") {
+						return runner.CommandResult{ReturnCode: 1}, nil
+					}
 					return runner.CommandResult{Stdout: repo + "\n"}, nil
 				}
 				return runner.CommandResult{Stdout: ""}, nil
@@ -125,6 +128,9 @@ func TestCodeModeDefaultsBaseAndParallelMultiAgent(t *testing.T) {
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
 				if slices.Contains(args, "rev-parse") {
+					if slices.Contains(args, "HEAD^{commit}") {
+						return runner.CommandResult{ReturnCode: 1}, nil
+					}
 					return runner.CommandResult{Stdout: repo + "\n"}, nil
 				}
 				if slices.Contains(args, "merge-base") {
@@ -485,6 +491,9 @@ func TestAgyFailureRedactsSecretsAndPreservesUTF8(t *testing.T) {
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
 				if slices.Contains(args, "rev-parse") {
+					if slices.Contains(args, "HEAD^{commit}") {
+						return runner.CommandResult{ReturnCode: 1}, nil
+					}
 					return runner.CommandResult{Stdout: repo + "\n"}, nil
 				}
 				return runner.CommandResult{}, nil
@@ -516,6 +525,9 @@ func TestAgyFailureRedactsSecretsAndPreservesUTF8(t *testing.T) {
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
 				if slices.Contains(args, "rev-parse") {
+					if slices.Contains(args, "HEAD^{commit}") {
+						return runner.CommandResult{ReturnCode: 1}, nil
+					}
 					return runner.CommandResult{Stdout: repo + "\n"}, nil
 				}
 				return runner.CommandResult{}, nil
@@ -561,6 +573,9 @@ func TestMissingAgyValidatePayloadCachedDiffExtractAndSchema(t *testing.T) {
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
 				if slices.Contains(args, "rev-parse") {
+					if slices.Contains(args, "HEAD^{commit}") {
+						return runner.CommandResult{ReturnCode: 1}, nil
+					}
 					return runner.CommandResult{Stdout: repo + "\n"}, nil
 				}
 				if slices.Contains(args, "HEAD") {
@@ -1334,6 +1349,9 @@ func TestTextSummaryFailOnAndDryRun(t *testing.T) {
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
 				if slices.Contains(args, "rev-parse") {
+					if slices.Contains(args, "HEAD^{commit}") {
+						return runner.CommandResult{ReturnCode: 1}, nil
+					}
 					return runner.CommandResult{Stdout: repo + "\n"}, nil
 				}
 				return runner.CommandResult{Stdout: ""}, nil
@@ -1387,6 +1405,9 @@ func TestTextSummaryFailOnAndDryRun(t *testing.T) {
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
 				if slices.Contains(args, "rev-parse") {
+					if slices.Contains(args, "HEAD^{commit}") {
+						return runner.CommandResult{ReturnCode: 1}, nil
+					}
 					return runner.CommandResult{Stdout: repo + "\n"}, nil
 				}
 				return runner.CommandResult{Stdout: ""}, nil
@@ -1418,6 +1439,9 @@ func TestTextSummaryFailOnAndDryRun(t *testing.T) {
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
 				if slices.Contains(args, "rev-parse") {
+					if slices.Contains(args, "HEAD^{commit}") {
+						return runner.CommandResult{ReturnCode: 1}, nil
+					}
 					return runner.CommandResult{Stdout: repo + "\n"}, nil
 				}
 				if slices.Contains(args, "diff") {

@@ -71,14 +71,23 @@ Peer trade-off ask:
 >
 > Does async fit your timeline, or am I missing a simpler option?
 
-## 5. Collaboration anti-patterns
+## 5. Polite Pushback on Unreviewed AI Output
 
-| Reject                               | Use instead                                | Why                          |
-| :----------------------------------- | :----------------------------------------- | :--------------------------- |
-| `"I checked X, ran Y..."` trace      | Verdict first, raw trace in thread         | Need insight, not history    |
-| 3 bold bullets on a 1-point update   | 1 to 2 plain paragraphs                    | Natural peer tone            |
-| Verbose pushback (`I would hold...`) | `Let's not...` + caller check (~50w)       | Shared ownership             |
-| Flattery opener (`Great PR!...`)     | Brief factual anchor (`Clean scope on...`) | No hollow praise             |
-| Diff recap or unrun `[x]`            | Outcome summary + live-verified checks     | Respects reviewer trust      |
-| Bare `routes/export.py:42`           | Human link (`[export handler](...)`)       | One-click jump to code       |
-| `Nit:` or prescriptive directives    | Question + `(optional)` / `(non-blocking)` | Challenges without lecturing |
+Kind, specific, zero blame (~50 words, works in chat or PR comments):
+
+> Hi Alex, this draft reads like raw agent output and is tough to review as written.
+>
+> Could you trim it to the core decision and check the key details first? I have sent a few like this myself, and I am happy to review once you have done a quick pass.
+
+## 6. Collaboration anti-patterns
+
+| Reject                               | Use instead                                | Why                               |
+| :----------------------------------- | :----------------------------------------- | :-------------------------------- |
+| `"I checked X, ran Y..."` trace      | Verdict first, raw trace in thread         | Need insight, not history         |
+| 3 bold bullets on a 1-point update   | 1 to 2 plain paragraphs                    | Natural peer tone                 |
+| Verbose pushback (`I would hold...`) | `Let's not...` + caller check (~50w)       | Shared ownership                  |
+| Flattery opener (`Great PR!...`)     | Brief factual anchor (`Clean scope on...`) | No hollow praise                  |
+| Diff recap or unrun `[x]`            | Outcome summary + live-verified checks     | Respects reviewer trust           |
+| Bare `routes/export.py:42`           | Human link (`[export handler](...)`)       | One-click jump to code            |
+| `Nit:` or prescriptive directives    | Question + `(optional)` / `(non-blocking)` | Challenges without lecturing      |
+| Accepting or shaming raw AI output   | Kind ask to trim and review first          | Protects attention and team trust |

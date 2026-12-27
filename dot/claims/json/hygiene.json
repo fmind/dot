@@ -1,0 +1,54 @@
+{
+  "claims": [
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "Set up a Go repository with untyped maps and a root tool directive"
+            },
+            {
+              "status": "passed",
+              "title": "Run repocheck against the repository"
+            },
+            {
+              "status": "passed",
+              "title": "Verify repocheck fails closed with actionable drift messages"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "DOT-REPOCHECK-001",
+      "id_explicit": true,
+      "qualname": "TestClaimRepocheckDynamicMapsAndIsolatedTools",
+      "section": null,
+      "source": {
+        "path": "internal/repocheck/claim_repocheck_test.go"
+      },
+      "status": "implemented",
+      "summary": "dot check repo flags unannotated map[string]any/interface{} in production Go and requires isolated tools/govulncheck.mod and tools/capslock.mod files.",
+      "tags": [
+        "go",
+        "hygiene"
+      ],
+      "title": "Go repository hygiene enforces typed maps and isolated tool modules"
+    }
+  ],
+  "counts": {
+    "broken": 0,
+    "implemented": 1,
+    "skipped": 0,
+    "todo": 0,
+    "total": 1
+  },
+  "description": "AST typed-map enforcement and isolated Go tool module requirements enforced by dot check repo.",
+  "schema_version": 1,
+  "slug": "hygiene",
+  "title": "Repository hygiene enforcement"
+}

@@ -4,7 +4,6 @@ package buildinfo
 import (
 	"debug/buildinfo"
 	"fmt"
-	"os"
 	"reflect"
 	"regexp"
 	"runtime/debug"
@@ -81,12 +80,7 @@ func vcsFromSettings(settings []debug.BuildSetting) (revision string, modified b
 
 // ReadBinaryMeta reads Go module version and embedded VCS settings from binPath via stdlib debug/buildinfo.
 func ReadBinaryMeta(binPath string) (BinaryMeta, error) {
-	f, err := os.Open(binPath) //nolint:gosec // G304: inspects caller-specified compiled Go binary path.
-	if err != nil {
-		return BinaryMeta{}, fmt.Errorf("read build info %s: %w", binPath, err)
-	}
-	defer func() { _ = f.Close() }()
-	info, err := buildinfo.Read(f)
+	info, err := buildinfo.ReadFile(binPath)
 	if err != nil {
 		if strings.Contains(err.Error(), "unrecognized file format") || strings.Contains(err.Error(), "not a Go executable") {
 			return BinaryMeta{IsGoBinary: false}, nil

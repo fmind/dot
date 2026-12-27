@@ -26,7 +26,6 @@ locked = true
 dir = "{{config_root}}"
 
 [vars]
-capslock_version = "v0.3.4"
 # Canonical for Go library templates and dot check repo; dot itself pins govulncheck as a go.mod tool (tasks template-pins syncs templates).
 govulncheck_version = "v1.11.0"
 # Skill templates scaffold other repositories' workflows; the workflow linters skip them unless named.
@@ -107,18 +106,31 @@ run = "mkdir -p .cache && go -C dot build -o ../.cache/tasks ./cmd/tasks"
 [tasks.caps]
 description = "Audit Go dependency capabilities with Google Capslock (requires network on first run)"
 dir = "{{config_root}}/dot"
-run = "go run github.com/google/capslock/cmd/capslock@{{vars.capslock_version}} -packages=./..."
+run = "go tool -modfile=tools/capslock.mod capslock -packages=./..."
 
 [tasks.check]
 description = "Run all offline static checks in parallel"
 depends = [
   "check:chezmoi",
+  "check:claims",
   "check:go",
   "check:lint",
   "check:python",
   "check:security",
   "check:skills",
 ]
+
+[tasks."check:claims"]
+description = "Verify living claims docs under dot/claims match claim tests"
+dir = "{{config_root}}/dot"
+env.TZ = "UTC"
+run = "go tool go-claims check -race ./internal/repocheck"
+
+[tasks.claims]
+description = "Regenerate living claims docs under dot/claims"
+dir = "{{config_root}}/dot"
+env.TZ = "UTC"
+run = "go tool go-claims generate -race ./internal/repocheck"
 
 [tasks."check:chezmoi"]
 description = "Validate rendered chezmoi source, Fish scripts, shell scripts, and Neovim Lua formatting"
@@ -159,8 +171,7 @@ run = [
   "tofu fmt -check -recursive skills/infra/references/opentofu/templates skills/gcloud/references",
   "golangci-lint config verify -c dot/.golangci.yml",
   "goreleaser check",
-  "arbitre",
-  "arbitre {{vars.workflow_templates}}",
+  "arbitre .github/workflows/*.yml .github/dependabot.yml {{vars.workflow_templates}}",
   "typos",
   "{{vars.repo_mise}} tasks validate",
   "{{vars.repo_mise}} lock --check",
@@ -175,7 +186,7 @@ output = "summary"
 run = [
   "ruff check .",
   "ruff format --check .",
-  "ty check --project . --python-version 3.15",
+  "ty check --project .",
 ]
 
 [tasks."check:security"]
@@ -243,7 +254,7 @@ run = [
   "{{vars.repo_mise}} --locked install -y",
   # Skip scripts until dot and global tools are installed.
   "chezmoi apply --force --exclude scripts",
-  "mise -C \"$HOME\" --locked install -y",
+  'env -u MISE_IGNORED_CONFIG_PATHS mise -C "$HOME" --locked install -y',
   "mise reshim --force",
   { task = "deploy" },
   { task = "apply" },
@@ -272,20 +283,38 @@ run = [
 
 [tasks.secure]
 description = "Audit locked dependencies, IaC, workflows, and documentation URLs online (weekly in security.yml)"
-depends = ["build-tasks"]
-output = "summary"
-env.TRIVY_NO_PROGRESS = "true"
-run = [
-  # Pass the repository's Trivy template config explicitly so checkouts share one source.
-  "trivy --quiet --config skills/code-security/references/trivy/templates/trivy.yaml fs --tf-vars skills/infra/references/opentofu/templates/terraform.example.tfvars .",
-  { task = "vuln" },
-  { task = "caps" },
-  "{{vars.tasks_bin}} check mise-audit",
-  "{{vars.tasks_bin}} check tofu-validate",
-  "arbitre --online=strict",
-  "arbitre --online=strict {{vars.workflow_templates}}",
-  "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 {{vars.link_targets}}",
+depends = [
+  "secure:trivy",
+  "vuln",
+  "caps",
+  "secure:mise-audit",
+  "secure:tofu-validate",
+  "secure:arbitre",
+  "secure:lychee",
 ]
+
+[tasks."secure:trivy"]
+hide = true
+env.TRIVY_NO_PROGRESS = "true"
+run = "trivy --quiet --config skills/code-security/references/trivy/templates/trivy.yaml fs --tf-vars skills/infra/references/opentofu/templates/terraform.example.tfvars ."
+
+[tasks."secure:mise-audit"]
+hide = true
+depends = ["build-tasks"]
+run = "{{vars.tasks_bin}} check mise-audit"
+
+[tasks."secure:tofu-validate"]
+hide = true
+depends = ["build-tasks"]
+run = "{{vars.tasks_bin}} check tofu-validate"
+
+[tasks."secure:arbitre"]
+hide = true
+run = "arbitre --online=strict .github/workflows/*.yml .github/dependabot.yml {{vars.workflow_templates}}"
+
+[tasks."secure:lychee"]
+hide = true
+run = "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 {{vars.link_targets}}"
 
 [tasks.test]
 description = "Run the Go CLI, tasks, workstation, and skill contract tests with the race detector and coverage gate"
@@ -300,6 +329,8 @@ run = [
   "{{vars.repo_mise}} --locked install -y",
   "go -C dot get -u ./...",
   "go -C dot get -u tool",
+  "go -C dot get -modfile=tools/capslock.mod -u tool",
+  "go -C dot get -modfile=tools/govulncheck.mod -u tool",
   "go -C dot mod tidy",
   { task = "build-tasks" },
   "{{vars.tasks_bin}} mise-refresh --bump",
@@ -325,4 +356,4 @@ run = [
 [tasks.vuln]
 description = "Scan Go dependencies and stdlib for known vulnerabilities (requires network)"
 dir = "{{config_root}}/dot"
-run = "go tool govulncheck ./..."
+run = "go tool -modfile=tools/govulncheck.mod govulncheck ./..."

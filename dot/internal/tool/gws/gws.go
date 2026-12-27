@@ -30,6 +30,7 @@ func RedactText(text string) string {
 type Session struct {
 	Dir       string
 	CallerDir string
+	Root      *os.Root
 }
 
 // NewSession creates an isolated gws working directory containing a 0600 .env sentinel.
@@ -42,14 +43,19 @@ func NewSession(prefix string) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	//nolint:gosec // G304: sentinel file created exclusively inside a freshly created temp dir.
-	f, err := os.OpenFile(filepath.Join(dir, ".env"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return nil, err
 	}
+	f, err := root.OpenFile(".env", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		_ = root.Close()
+		_ = os.RemoveAll(dir)
+		return nil, err
+	}
 	_ = f.Close()
-	return &Session{Dir: dir, CallerDir: callerDir}, nil
+	return &Session{Dir: dir, CallerDir: callerDir, Root: root}, nil
 }
 
 const (
@@ -57,10 +63,10 @@ const (
 	miseEnvTimeout     = 15 * time.Second
 )
 
-func readTomlEntries(dir string, match func(string) bool, ignorePerm bool) ([]string, error) {
+func readTomlEntries(dir string, match func(string) bool) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || (ignorePerm && errors.Is(err, os.ErrPermission)) {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
 			return nil, nil
 		}
 		return nil, err
@@ -87,13 +93,13 @@ func isTOML(name string) bool {
 }
 
 func miseConfigFilesInDir(dir, cleanMiseCfg string) ([]string, error) {
-	files, err := readTomlEntries(dir, isMiseTOML, true)
+	files, err := readTomlEntries(dir, isMiseTOML)
 	if err != nil {
 		return nil, err
 	}
 	cfgFiles, cerr := readTomlEntries(filepath.Join(dir, ".config"), func(name string) bool {
 		return strings.HasPrefix(name, "mise.") && strings.HasSuffix(name, ".toml")
-	}, false)
+	})
 	if cerr != nil {
 		return nil, cerr
 	}
@@ -103,11 +109,11 @@ func miseConfigFilesInDir(dir, cleanMiseCfg string) ([]string, error) {
 		if cleanMiseCfg != "" && fsx.EvalReal(subDir) == cleanMiseCfg {
 			continue
 		}
-		subFiles, serr := readTomlEntries(subDir, isConfigTOML, false)
+		subFiles, serr := readTomlEntries(subDir, isConfigTOML)
 		if serr != nil {
 			return nil, serr
 		}
-		confFiles, cerr := readTomlEntries(filepath.Join(subDir, "conf.d"), isTOML, false)
+		confFiles, cerr := readTomlEntries(filepath.Join(subDir, "conf.d"), isTOML)
 		if cerr != nil {
 			return nil, cerr
 		}
@@ -122,7 +128,7 @@ func hasEnvDirective(v any) bool {
 		return false
 	}
 	switch x := v.(type) {
-	case map[string]any:
+	case map[string]any: //allow:dynamic-map generic gws CLI JSON output parser and env scanner
 		if _, ok := x["file"]; ok {
 			return true
 		}
@@ -135,7 +141,7 @@ func hasEnvDirective(v any) bool {
 	}
 }
 
-func envMapMentionsWorkspace(m map[string]any) bool {
+func envMapMentionsWorkspace(m map[string]any) bool { //allow:dynamic-map generic gws CLI JSON output parser and env scanner
 	for k, v := range m {
 		if strings.HasPrefix(k, "GOOGLE_WORKSPACE_CLI_") || k == "BRAIN_GWS_READONLY" {
 			return true
@@ -147,11 +153,11 @@ func envMapMentionsWorkspace(m map[string]any) bool {
 	return false
 }
 
-func tomlMentionsWorkspaceEnv(doc map[string]any) bool {
+func tomlMentionsWorkspaceEnv(doc map[string]any) bool { //allow:dynamic-map generic gws CLI JSON output parser and env scanner
 	if _, ok := doc["env_file"]; ok {
 		return true
 	}
-	if settings, ok := doc["settings"].(map[string]any); ok {
+	if settings, ok := doc["settings"].(map[string]any); ok { //allow:dynamic-map generic gws CLI JSON output parser and env scanner
 		if _, has := settings["env_file"]; has {
 			return true
 		}
@@ -160,11 +166,11 @@ func tomlMentionsWorkspaceEnv(doc map[string]any) bool {
 		return true
 	}
 	switch env := doc["env"].(type) {
-	case map[string]any:
+	case map[string]any: //allow:dynamic-map generic gws CLI JSON output parser and env scanner
 		return envMapMentionsWorkspace(env)
 	case []any:
 		for _, item := range env {
-			if m, ok := item.(map[string]any); ok && envMapMentionsWorkspace(m) {
+			if m, ok := item.(map[string]any); ok && envMapMentionsWorkspace(m) { //allow:dynamic-map generic gws CLI JSON output parser and env scanner
 				return true
 			}
 		}
@@ -188,7 +194,7 @@ func fileMentionsWorkspaceEnv(path string) (bool, error) {
 	if len(data) > maxMiseConfigBytes {
 		return false, fmt.Errorf("mise config exceeds 1 MiB: %s", path)
 	}
-	var doc map[string]any
+	var doc map[string]any //allow:dynamic-map generic gws CLI JSON output parser and env scanner
 	if err := toml.Unmarshal(data, &doc); err != nil {
 		// Fail closed to `mise env --json` so Tera templates or invalid TOML are never skipped.
 		return true, nil
@@ -288,7 +294,14 @@ func (s *Session) ResolveEnv(ctx context.Context, r runner.Runner) (map[string]s
 
 // Close removes the isolated session directory and its staged contents.
 func (s *Session) Close() {
-	if s != nil && s.Dir != "" {
+	if s == nil {
+		return
+	}
+	if s.Root != nil {
+		_ = s.Root.Close()
+		s.Root = nil
+	}
+	if s.Dir != "" {
 		_ = os.RemoveAll(s.Dir)
 	}
 }
@@ -309,26 +322,33 @@ func marshalRedacted(v any) string {
 	return truncateRunes(RedactText(string(b)), 300)
 }
 
-// ParseJSON extracts the trailing JSON object from gws stdout and rejects API error objects.
-func ParseJSON(raw, label string) (map[string]any, error) {
-	text := strings.TrimSpace(raw)
+func findTrailingJSONObject(text string) (map[string]any, bool) { //allow:dynamic-map generic gws CLI JSON output parser and env scanner
 	for pos := range len(text) {
 		if (pos != 0 && text[pos-1] != '\n') || text[pos] != '{' {
 			continue
 		}
 		dec := jsontext.NewDecoder(strings.NewReader(text[pos:]))
-		var obj map[string]any
+		var obj map[string]any //allow:dynamic-map generic gws CLI JSON output parser and env scanner
 		if err := json.UnmarshalDecode(dec, &obj); err != nil {
 			// Fail closed on the first line-leading `{` so truncated envelopes never parse an inner object.
 			break
 		}
 		if strings.TrimSpace(text[pos+int(dec.InputOffset()):]) == "" && obj != nil {
-			if apiErr, hasErr := obj["error"]; hasErr {
-				return nil, fmt.Errorf("%s: Google API error: %s", label, marshalRedacted(apiErr))
-			}
-			return obj, nil
+			return obj, true
 		}
 		break
+	}
+	return nil, false
+}
+
+// ParseJSON extracts the trailing JSON object from gws stdout and rejects API error objects.
+func ParseJSON(raw, label string) (map[string]any, error) { //allow:dynamic-map generic gws CLI JSON output parser and env scanner
+	text := strings.TrimSpace(raw)
+	if obj, ok := findTrailingJSONObject(text); ok {
+		if apiErr, hasErr := obj["error"]; hasErr {
+			return nil, fmt.Errorf("%s: Google API error: %s", label, marshalRedacted(apiErr))
+		}
+		return obj, nil
 	}
 	return nil, fmt.Errorf("%s: expected valid JSON object on stdout, got: %s", label, truncateRunes(RedactText(text), 200))
 }
@@ -338,8 +358,8 @@ func extractJSONError(raw string) string {
 	if stripped == "" {
 		return ""
 	}
-	var obj map[string]any
-	if err := json.Unmarshal([]byte(stripped), &obj); err != nil {
+	obj, ok := findTrailingJSONObject(stripped)
+	if !ok {
 		return ""
 	}
 	apiErr, hasErr := obj["error"]
@@ -369,7 +389,7 @@ func summarizeGWSError(stderr, stdout string, rc int) (combined, summary string)
 	var parsed any
 	if err := json.Unmarshal([]byte(combined), &parsed); err == nil {
 		payload := parsed
-		if m, ok := parsed.(map[string]any); ok {
+		if m, ok := parsed.(map[string]any); ok { //allow:dynamic-map generic gws CLI JSON output parser and env scanner
 			if inner, has := m["error"]; has {
 				payload = inner
 			}
@@ -395,7 +415,7 @@ type RunOptions struct {
 }
 
 // Run executes `gws` with `--format json` in opts.Dir and parses its JSON response.
-func Run(ctx context.Context, r runner.Runner, args []string, opts RunOptions) (map[string]any, error) {
+func Run(ctx context.Context, r runner.Runner, args []string, opts RunOptions) (map[string]any, error) { //allow:dynamic-map generic gws CLI JSON output parser and env scanner
 	gwsBin, ok := r.Which("gws")
 	if !ok {
 		return nil, errors.New("`gws` not found on PATH; install github:googleworkspace/cli and run `dot login workspace`")

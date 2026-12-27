@@ -60,7 +60,6 @@ func ParseColorMode(raw string) (ColorMode, error) {
 type TableOptions struct {
 	RightCols []int
 	CellStyle func(row, col int, cell string) string
-	NoColor   bool
 	ColorMode ColorMode
 }
 
@@ -180,10 +179,15 @@ func WriteTable(w io.Writer, headers []string, rows [][]string, opts TableOption
 	if len(headers) == 0 {
 		return nil
 	}
+	mode := opts.ColorMode
+	if mode == "" {
+		mode = ColorAuto
+	}
+	color := UseColorMode(w, mode)
 	tty := IsTTY(w)
 	safeHeaders := headers
 	safeRows := rows
-	if tty {
+	if tty || color {
 		safeHeaders = make([]string, len(headers))
 		for i, h := range headers {
 			safeHeaders[i] = SanitizeText(h)
@@ -196,10 +200,6 @@ func WriteTable(w io.Writer, headers []string, rows [][]string, opts TableOption
 			}
 			safeRows[rIdx] = clean
 		}
-	}
-	color := UseColor(w, opts.NoColor)
-	if opts.ColorMode != "" {
-		color = UseColorMode(w, opts.ColorMode)
 	}
 	widths := computeColWidths(safeHeaders, safeRows)
 	last := len(safeHeaders) - 1
@@ -240,11 +240,14 @@ func DisplayPathInHome(p, home string) string {
 	if home == "" {
 		return p
 	}
-	for _, candidate := range []string{home, resolveNoErr(home)} {
-		if candidate == "" {
-			continue
+	if rel, ok := relWithin(home, p); ok {
+		if rel == "." {
+			return "~"
 		}
-		if rel, ok := relWithin(candidate, p); ok {
+		return filepath.Join("~", rel)
+	}
+	if resolved := resolveNoErr(home); resolved != "" && resolved != home {
+		if rel, ok := relWithin(resolved, p); ok {
 			if rel == "." {
 				return "~"
 			}

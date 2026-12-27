@@ -121,9 +121,9 @@ func DiscoverProfilePaths(home string) ([]string, error) {
 func checkOneConfig(arg, home string) CheckFileResult {
 	res, err := LoadInHome(arg, home)
 	if err != nil {
-		path := arg
-		if path == "" {
-			path = filepath.Join(home, ".config", "dot.yaml")
+		path, _, perr := filePathInHome(arg, home)
+		if perr != nil {
+			path = arg
 		}
 		return CheckFileResult{Path: path, Status: "error", Error: err.Error()}
 	}
@@ -240,7 +240,17 @@ func RunInit(opts InitOptions) error {
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return fmt.Errorf("create %s: %w", parent, err)
 	}
-	if err := fsx.WriteAtomicFile(target, []byte(StarterYAML), 0o600); err != nil {
+	if opts.Force {
+		if err := fsx.WriteAtomicFile(target, []byte(StarterYAML), 0o600); err != nil {
+			return fmt.Errorf("write %s: %w", target, err)
+		}
+	} else if err := fsx.WriteAtomicFileExclusive(target, []byte(StarterYAML), 0o600); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return errs.NewConflict(
+				"config file already exists: "+report.DisplayPathInHome(target, opts.Home),
+				"Pass --force to overwrite or inspect with `dot config`.",
+			)
+		}
 		return fmt.Errorf("write %s: %w", target, err)
 	}
 	if opts.AsJSON {

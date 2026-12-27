@@ -104,8 +104,8 @@ func runGit(ctx context.Context, s *app.State, dir string, args []string, deadli
 
 func fetchRepo(ctx context.Context, s *app.State, dir string, deadline time.Time) error {
 	if _, err := runGit(ctx, s, dir, []string{"fetch", "--prune"}, deadline); err != nil {
-		if errors.Is(err, context.Canceled) {
-			return err
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return cerr
 		}
 		return fmt.Errorf("failed to fetch repository: %w", err)
 	}
@@ -128,8 +128,8 @@ func GitRoot(ctx context.Context, s *app.State, cwd string) (string, error) {
 		Check:    false,
 	})
 	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			return "", err
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return "", cerr
 		}
 		return "", fmt.Errorf("failed to inspect %s with git: %w", loc, err)
 	}

@@ -140,6 +140,9 @@ func pythonDocstringLines(tokens []pyToken) map[int]bool {
 
 func isShellCallStart(tokens []pyToken, i int) (openParen int, ok bool) {
 	if i+1 < len(tokens) && shellCallNames[tokens[i].text] && tokens[i+1].text == "(" {
+		if i >= 2 && tokens[i-1].text == "." && tokens[i-2].text == "subprocess" {
+			return 0, false
+		}
 		return i + 1, true
 	}
 	if i+3 < len(tokens) && tokens[i].text == "subprocess" && tokens[i+1].text == "." && tokens[i+3].text == "(" {

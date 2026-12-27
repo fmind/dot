@@ -9,6 +9,7 @@ disable_update_warning = true
 env_cache = true
 # Reuse gh keyring auth so GitHub lookups avoid the 60 req/h anonymous limit.
 github.credential_command = 'gh auth token --hostname "$MISE_CREDENTIAL_HOST"'
+hook_env.chpwd_only = true
 # Require locked global installs so ad-hoc installs keep cross-platform entries.
 locked = true
 locked_scopes = ["global"]

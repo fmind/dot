@@ -17,6 +17,7 @@ Adopt maintained libraries when parsers, crypto, protocols, or algorithms earn t
 - **Modern idioms first**: Use current language and stdlib features on the pinned toolchain (such as Go `encoding/json/v2` and `go fix`) instead of legacy packages or compatibility shims.
 - **Functional core, imperative shell**: Keep pure logic on immutable values in the core and push HTTP, SQL, env, filesystem, and clocks behind narrow consumer-side interfaces at real I/O boundaries.
 - **Skip speculative layering**: Avoid empty `services/`, `repositories/`, `interfaces/`, and hidden DI containers until real consumers earn them.
+- **Subtract before adding**: Fix root causes and delete dead branches or stale workarounds before layering new code that future agents will copy.
 - **Disciplined public surface**: Export only intentional symbols and keep private plumbing minimal without hiding domain helpers behind unnecessary prefixes.
 
 ## Token-Efficient Code and Docs
@@ -51,3 +52,4 @@ Require every third-party dependency to clear its tier bar below unless justifie
 - [python/craft](../../python/references/craft/GUIDE.md)
 - [go/craft](../../go/references/craft/GUIDE.md)
 - [python/library-maintenance](../../python/references/craft/references/library-maintenance.md)
+- [No AI Slop: A Manifesto](https://gist.github.com/dexhorthy/4cc96f01be5b1208519e75dad250a948)

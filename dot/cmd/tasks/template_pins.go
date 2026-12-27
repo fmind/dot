@@ -55,7 +55,7 @@ var (
 	tomlPyPIPyPinRe    = regexp.MustCompile(`^("pypi:[^"]+"\s*=\s*\{[^}\n]*\bpython\s*=\s*")([^"]+)(".*)$`)
 	goModDirectiveRe   = regexp.MustCompile(`(?m)^(go\s+)(\d+\.\d+)(?:\.\d+)?(\s*)$`)
 	pyScriptReqRe      = regexp.MustCompile(`(?m)^(# requires-python = ">=\s*)(\d+\.\d+)(".*)$`)
-	checkPyVerFlagRe   = regexp.MustCompile(`(--python-version\s+)(\d+\.\d+)`)
+	tomlPyVerLineRe    = regexp.MustCompile(`^(python-version\s*=\s*")([^"]+)(")(.*)$`)
 	tomlSectionHdrRe   = regexp.MustCompile(`^\s*\[([^\]]+)\]\s*$`)
 	wfStepStartRe      = regexp.MustCompile(`^\s*-\s+`)
 	wfMiseActionSHARe  = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -122,7 +122,7 @@ func loadCanonicalPins(root string, repoRoot *os.Root) (canonicalPins, error) {
 	if err != nil {
 		return pins, fmt.Errorf("read dot_config/mise/mise.lock: %w", err)
 	}
-	var lock map[string]any
+	var lock map[string]any //allow:dynamic-map decodes dynamic workflow YAML and mise.lock TOML
 	if err := toml.Unmarshal(lockBytes, &lock); err != nil {
 		return pins, fmt.Errorf("parse dot_config/mise/mise.lock: %w", err)
 	}
@@ -269,17 +269,17 @@ func checkCloudRunDeployPins(rel, text string, pins canonicalPins, sync bool, dr
 }
 
 func inspectWorkflowMiseActions(rel, text string, shas map[string]string, workflows map[string]bool, drifts *[]string) {
-	var doc map[string]any
+	var doc map[string]any //allow:dynamic-map decodes dynamic workflow YAML and mise.lock TOML
 	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
 		*drifts = append(*drifts, fmt.Sprintf("%s: invalid YAML: %v", rel, err))
 		return
 	}
-	jobs, _ := doc["jobs"].(map[string]any)
+	jobs, _ := doc["jobs"].(map[string]any) //allow:dynamic-map decodes dynamic workflow YAML and mise.lock TOML
 	for name, rawJob := range jobs {
-		job, _ := rawJob.(map[string]any)
+		job, _ := rawJob.(map[string]any) //allow:dynamic-map decodes dynamic workflow YAML and mise.lock TOML
 		steps, _ := job["steps"].([]any)
 		for i, rawStep := range steps {
-			step, _ := rawStep.(map[string]any)
+			step, _ := rawStep.(map[string]any) //allow:dynamic-map decodes dynamic workflow YAML and mise.lock TOML
 			uses, _ := step["uses"].(string)
 			after, ok := strings.CutPrefix(uses, "jdx/mise-action@")
 			if !ok {
@@ -291,7 +291,7 @@ func inspectWorkflowMiseActions(rel, text string, shas map[string]string, workfl
 				continue
 			}
 			shas[after] = rel
-			withCfg, _ := step["with"].(map[string]any)
+			withCfg, _ := step["with"].(map[string]any) //allow:dynamic-map decodes dynamic workflow YAML and mise.lock TOML
 			if _, hasVer := withCfg["version"]; hasVer {
 				*drifts = append(*drifts, fmt.Sprintf("%s:%s:%d: unexpected exact version pin on jdx/mise-action", rel, name, i))
 			}
@@ -434,11 +434,15 @@ func checkLanguageAndGovulncheckPins(repoRoot *os.Root, root string, pins canoni
 		fn  func(string) (string, bool)
 	}{
 		{
+			rel: "ty.toml",
+			fn: func(s string) (string, bool) {
+				return syncTOMLSectionPins(s, "environment", tomlPyVerLineRe, pins.pyMinor, true, "ty.toml environment.python-version", sync, drifts)
+			},
+		},
+		{
 			rel: "mise.toml",
 			fn: func(s string) (string, bool) {
-				s1, c1 := syncTOMLSectionPins(s, `tasks."check:python"`, checkPyVerFlagRe, pins.pyMinor, true, "mise.toml check:python --python-version", sync, drifts)
-				s2, c2 := syncTOMLSectionPins(s1, "tools", tomlPyPIPyPinRe, pins.pyMinor, false, "mise.toml pypi python pin", sync, drifts)
-				return s2, c1 || c2
+				return syncTOMLSectionPins(s, "tools", tomlPyPIPyPinRe, pins.pyMinor, false, "mise.toml pypi python pin", sync, drifts)
 			},
 		},
 		{

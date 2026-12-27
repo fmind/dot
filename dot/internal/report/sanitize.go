@@ -28,7 +28,7 @@ func isUnicodeTag(r rune) bool {
 
 // IsBenignEmojiVS16 reports whether runes[idx] is a benign emoji presentation selector (U+FE0F).
 func IsBenignEmojiVS16(runes []rune, idx int) bool {
-	if runes[idx] != 0xFE0F || idx == 0 {
+	if idx <= 0 || idx >= len(runes) || runes[idx] != 0xFE0F {
 		return false
 	}
 	prev := runes[idx-1]
@@ -66,8 +66,31 @@ func UnsafeCharKind(r rune) string {
 	return ""
 }
 
+func isSafeASCII(s string) bool {
+	for i := range len(s) {
+		b := s[i]
+		if b >= 0x7F || (b < 0x20 && b != '\t' && b != '\n' && b != '\r') {
+			return false
+		}
+	}
+	return true
+}
+
+func isSafeSanitizeASCII(s string) bool {
+	for i := range len(s) {
+		b := s[i]
+		if b >= 0x7F || (b < 0x20 && b != '\t') {
+			return false
+		}
+	}
+	return true
+}
+
 // FindUnsafeChar returns the first unsafe rune in text, skipping benign emoji VS16 selectors.
 func FindUnsafeChar(text string) (r rune, kind string, ok bool) {
+	if isSafeASCII(text) {
+		return 0, "", false
+	}
 	runes := []rune(text)
 	for idx, ch := range runes {
 		k := UnsafeCharKind(ch)
@@ -81,6 +104,9 @@ func FindUnsafeChar(text string) (r rune, kind string, ok bool) {
 
 // SanitizeText escapes control, ANSI/ESC, CR/LF, bidi, tag, invisible, and unsafe-whitespace runes for safe terminal display.
 func SanitizeText(s string) string {
+	if isSafeSanitizeASCII(s) {
+		return s
+	}
 	runes := []rune(s)
 	var b strings.Builder
 	b.Grow(len(s))

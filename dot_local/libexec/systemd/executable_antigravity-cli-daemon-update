@@ -6,7 +6,11 @@ unit="antigravity-cli-daemon.service"
 bin="${HOME}/.local/bin/agy"
 
 pid=$(systemctl --user show -p MainPID --value "${unit}")
-if [ "${pid:-0}" -le 0 ] || [ ! -e "/proc/${pid}/exe" ] || [ ! -x "${bin}" ]; then
+case "${pid}" in
+'' | *[!0-9]* | 0) exit 0 ;;
+*) ;;
+esac
+if [ ! -e "/proc/${pid}/exe" ] || [ ! -x "${bin}" ]; then
   exit 0
 fi
 
@@ -16,10 +20,21 @@ if [ "/proc/${pid}/exe" -ef "${bin}" ]; then
 fi
 
 # Defer restart unless agy's shared server confirms zero active turns or not running.
-if ! server_status="$("${bin}" server status 2>/dev/null)"; then
-  echo "antigravity-cli-daemon-update: server status failed; skipping restart" >&2
+status_err="$(mktemp)"
+trap 'rm -f -- "${status_err}"' EXIT
+status_ok=0
+if command -v timeout >/dev/null 2>&1; then
+  server_status="$(timeout 15 "${bin}" server status 2>"${status_err}")" && status_ok=1
+else
+  server_status="$("${bin}" server status 2>"${status_err}")" && status_ok=1
+fi
+if [ "${status_ok}" -eq 0 ]; then
+  err_detail="$(tr '\n' ' ' <"${status_err}")"
+  echo "antigravity-cli-daemon-update: server status failed (${err_detail}); skipping restart" >&2
   exit 0
 fi
+rm -f -- "${status_err}"
+trap - EXIT
 if ! printf '%s\n' "${server_status}" | grep -Eq '^(Active turns: 0|Status: not running)$'; then
   echo "antigravity-cli-daemon-update: deferring restart (server busy or status unrecognized)" >&2
   exit 0

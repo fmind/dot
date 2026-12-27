@@ -1,5 +1,8 @@
-# :schema https://raw.githubusercontent.com/astral-sh/ty/main/ty.schema.json
+# :schema https://www.schemastore.org/ty.json
 # Docs: https://docs.astral.sh/ty/configuration/
+
+[environment]
+python-version = "3.15"
 
 [terminal]
 output-format = "concise"

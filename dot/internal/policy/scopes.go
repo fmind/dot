@@ -10,11 +10,8 @@ import (
 // WorkspaceScopeLimit matches Google's consent-screen ceiling (>50 hangs after Allow).
 const WorkspaceScopeLimit = 50
 
-var (
-	// ScopeRe validates OAuth scope identifiers.
-	ScopeRe      = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_:/.-]*$`)
-	multiSlashRe = regexp.MustCompile(`/+`)
-)
+// ScopeRe validates OAuth scope identifiers.
+var ScopeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_:/.-]*$`)
 
 var googleAliases = map[string]string{
 	"email":   gwsAuth + "userinfo.email",
@@ -41,7 +38,7 @@ func normalizeScopeURL(scope string) string {
 	}
 	normPath := ""
 	if u.Path != "" {
-		normPath = path.Clean(multiSlashRe.ReplaceAllString(u.Path, "/"))
+		normPath = path.Clean(u.Path)
 		if normPath == "." || normPath == "/" {
 			normPath = ""
 		} else if host == "www.googleapis.com" && strings.HasPrefix(strings.ToLower(normPath), "/auth/") {

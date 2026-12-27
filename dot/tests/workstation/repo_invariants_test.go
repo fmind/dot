@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
-	"github.com/pelletier/go-toml/v2"
 	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/buildinfo"
@@ -18,42 +17,17 @@ import (
 
 func readTOMLMap(tb testing.TB, path string) map[string]any {
 	tb.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		tb.Fatalf("read %s: %v", path, err)
-	}
-	var out map[string]any
-	if err := toml.Unmarshal(data, &out); err != nil {
-		tb.Fatalf("parse TOML %s: %v", path, err)
-	}
-	return out
+	return testkit.ReadTOMLMap(tb, path)
 }
 
 func readYAMLMap(tb testing.TB, path string) map[string]any {
 	tb.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		tb.Fatalf("read %s: %v", path, err)
-	}
-	var out map[string]any
-	if err := yaml.Unmarshal(data, &out); err != nil {
-		tb.Fatalf("parse YAML %s: %v", path, err)
-	}
-	return out
+	return testkit.ReadYAMLMap(tb, path)
 }
 
 func copyFile(tb testing.TB, src, dst string) {
 	tb.Helper()
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		tb.Fatalf("mkdir %s: %v", filepath.Dir(dst), err)
-	}
-	data, err := os.ReadFile(src)
-	if err != nil {
-		tb.Fatalf("read %s: %v", src, err)
-	}
-	if err := os.WriteFile(dst, data, 0o600); err != nil {
-		tb.Fatalf("write %s: %v", dst, err)
-	}
+	testkit.CopyFile(tb, src, dst)
 }
 
 func TestRuffCacheLivesOutsideChezmoiSourceTree(t *testing.T) {

@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 )
 
 // DefaultTimeout bounds subprocess execution inside tests so a hung tool fails fast.
@@ -154,7 +156,8 @@ func Run(tb testing.TB, opts RunOpts, name string, args ...string) Result {
 		}
 		// Retry transient Linux ETXTBSY caused by concurrent fork() in t.Parallel() tests,
 		// including when a shell wrapper fails to exec a freshly written stub.
-		if attempt < 4 && (errors.Is(err, syscall.ETXTBSY) || (filepath.Base(name) == "sh" && strings.Contains(stderr.String(), ": Text file busy"))) {
+		base := filepath.Base(name)
+		if attempt < 4 && (errors.Is(err, syscall.ETXTBSY) || ((base == "sh" || base == "bash") && strings.Contains(stderr.String(), ": Text file busy"))) {
 			time.Sleep(time.Duration(attempt+1) * 10 * time.Millisecond)
 			continue
 		}
@@ -187,6 +190,7 @@ func RunPythonScript(tb testing.TB, scriptPath string, opts RunOpts, args ...str
 var (
 	nativeCacheMu sync.Mutex
 	nativeCache   = make(map[string]nativeLookup)
+	nativeGroup   singleflight.Group
 )
 
 type nativeLookup struct {
@@ -203,10 +207,14 @@ func NativeBinary(name string) (string, bool) {
 	}
 	nativeCacheMu.Unlock()
 
-	res := resolveNativeBinary(name)
-	nativeCacheMu.Lock()
-	nativeCache[name] = res
-	nativeCacheMu.Unlock()
+	v, _, _ := nativeGroup.Do(name, func() (any, error) {
+		res := resolveNativeBinary(name)
+		nativeCacheMu.Lock()
+		nativeCache[name] = res
+		nativeCacheMu.Unlock()
+		return res, nil
+	})
+	res, _ := v.(nativeLookup)
 	return res.path, res.ok
 }
 

@@ -146,7 +146,9 @@ func (s *diffScanner) feed(line string) {
 		}
 		s.recordRemovedHardening(body)
 	case s.inHunk && strings.HasPrefix(line, "+"):
-		s.recordAddedLine(s.cur, s.newLine)
+		if isGoFile(s.cur) || isPyFile(s.cur) {
+			s.recordAddedLine(s.cur, s.newLine)
+		}
 		s.inspectAdded(line[1:])
 		s.newLine++
 	}
@@ -168,11 +170,9 @@ func (s *diffScanner) inspectAdded(body string) {
 	}
 	if isShellFile(s.cur) && shellcheckBadRe.MatchString(stripShellLine(body)) {
 		s.findings = append(s.findings, Finding{Path: s.cur, Kind: "lint_suppression", Detail: "+" + trimmed})
-		return
 	}
 	if isTrivyScanFile(s.cur) && trivyIgnoreRe.MatchString(stripShellLine(body)) {
 		s.findings = append(s.findings, Finding{Path: s.cur, Kind: "lint_suppression", Detail: "+" + trimmed})
-		return
 	}
 	s.inspectGateConfigLine(body, trimmed)
 }

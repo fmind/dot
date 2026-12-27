@@ -780,3 +780,28 @@ func TestRunDiffCheckStagedPreservesGitIndexFile(t *testing.T) {
 		t.Fatalf("expected test_suppression finding, got %+v", rep.Findings)
 	}
 }
+
+func TestDiffCheckSkipDirsSwapYAMLTrivyAndEscapedTripleQuotes(t *testing.T) {
+	t.Parallel()
+	base := []byte("run:\n  skip-dirs:\n    - vendor\n")
+	cur := []byte("run:\n  skip-dirs:\n    - internal\n")
+	findings := diffcheck.CompareGolangciYAML(".golangci.yml", base, cur)
+	if !slices.ContainsFunc(findings, func(f diffcheck.Finding) bool {
+		return f.Kind == "gate_weakening" && strings.Contains(f.Detail, "internal")
+	}) {
+		t.Fatalf("expected gate_weakening for same-length skip-dirs swap, got %+v", findings)
+	}
+
+	// Gate YAML config with trivy:ignore should be flagged.
+	trivyYAML := diffcheck.ScanUntrackedTest(".github/workflows/ci.yml", "name: ci\n# trivy:ignore:AVD-DS-0002\n")
+	if !slices.ContainsFunc(trivyYAML, func(f diffcheck.Finding) bool { return f.Kind == "lint_suppression" }) {
+		t.Fatalf("expected lint_suppression for # trivy:ignore in workflow YAML, got %+v", trivyYAML)
+	}
+
+	// Escaped triple quotes must not prematurely close a multiline Python string.
+	pySrc := "s = \"\"\"hello \\\"\"\" # noqa: S101\nworld\"\"\"  # noqa: F401\n"
+	pyFindings := diffcheck.InspectPySource("mod.py", pySrc, map[int]bool{1: true, 2: true})
+	if len(pyFindings) != 1 || !strings.Contains(pyFindings[0].Detail, "F401") {
+		t.Fatalf("expected only line 2 noqa outside escaped triple quotes, got %+v", pyFindings)
+	}
+}

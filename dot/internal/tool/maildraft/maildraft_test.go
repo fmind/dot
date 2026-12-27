@@ -373,3 +373,22 @@ func TestExtractReplyContextDecodesLegacyCharsets(t *testing.T) {
 		})
 	}
 }
+
+func TestComposeDraftRejectsControlCharAttachmentName(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	badPath := filepath.Join(dir, "evil\r\nname.txt")
+	if err := os.WriteFile(badPath, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := maildraft.ComposeDraftPayload(maildraft.ComposeInput{
+		BodyHTML:    "<p>Hi</p>",
+		Subject:     "Test",
+		SendAs:      map[string]any{"sendAsEmail": "me@example.com"},
+		To:          []string{"alice@example.com"},
+		Attachments: []string{badPath},
+	})
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "control") {
+		t.Fatalf("expected control-char attachment filename error, got %v", err)
+	}
+}

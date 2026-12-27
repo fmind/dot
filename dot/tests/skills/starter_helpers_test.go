@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
-	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -44,28 +43,12 @@ func mustJSON(tb testing.TB, v any) string {
 
 func readTOMLMap(tb testing.TB, path string) map[string]any {
 	tb.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		tb.Fatalf("read %s: %v", path, err)
-	}
-	var out map[string]any
-	if err := toml.Unmarshal(data, &out); err != nil {
-		tb.Fatalf("parse TOML %s: %v", path, err)
-	}
-	return out
+	return testkit.ReadTOMLMap(tb, path)
 }
 
 func readYAMLMap(tb testing.TB, path string) map[string]any {
 	tb.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		tb.Fatalf("read %s: %v", path, err)
-	}
-	var out map[string]any
-	if err := yaml.Unmarshal(data, &out); err != nil {
-		tb.Fatalf("parse YAML %s: %v", path, err)
-	}
-	return out
+	return testkit.ReadYAMLMap(tb, path)
 }
 
 func writeFile(tb testing.TB, root, rel, content string) string {
@@ -82,16 +65,7 @@ func writeFile(tb testing.TB, root, rel, content string) string {
 
 func copyFile(tb testing.TB, src, dst string) {
 	tb.Helper()
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		tb.Fatalf("mkdir %s: %v", filepath.Dir(dst), err)
-	}
-	data, err := os.ReadFile(src)
-	if err != nil {
-		tb.Fatalf("read %s: %v", src, err)
-	}
-	if err := os.WriteFile(dst, data, 0o600); err != nil {
-		tb.Fatalf("write %s: %v", dst, err)
-	}
+	testkit.CopyFile(tb, src, dst)
 }
 
 func parseTOMLTopLevelKeys(tb testing.TB, path, table string) []string {
@@ -252,38 +226,9 @@ func shortTaskAliases(cfg map[string]any) map[string]any {
 	return found
 }
 
-func shellSingleQuote(s string) string {
-	out := make([]byte, 0, len(s)+2)
-	out = append(out, '\'')
-	for i := range len(s) {
-		if s[i] == '\'' {
-			out = append(out, '\'', '\\', '\'', '\'')
-		} else {
-			out = append(out, s[i])
-		}
-	}
-	out = append(out, '\'')
-	return string(out)
-}
+func shellSingleQuote(s string) string { return testkit.ShellSingleQuote(s) }
 
-func splitLines(s string) []string {
-	if s == "" {
-		return nil
-	}
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	var out []string
-	start := 0
-	for i := range len(s) {
-		if s[i] == '\n' {
-			out = append(out, s[start:i])
-			start = i + 1
-		}
-	}
-	if start < len(s) {
-		out = append(out, s[start:])
-	}
-	return out
-}
+func splitLines(s string) []string { return testkit.SplitLines(s) }
 
 func containsStringSlice(haystack []any, target string) bool {
 	return slices.ContainsFunc(haystack, func(v any) bool {

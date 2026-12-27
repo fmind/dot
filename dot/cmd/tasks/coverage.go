@@ -286,6 +286,18 @@ func runCoverage(ctx context.Context, root string, r runner.Runner, opts coverag
 	if err := os.MkdirAll(blackboxDir, 0o700); err != nil {
 		return err
 	}
+	prebuiltDot := filepath.Join(tmp, "dot")
+	if _, err := r.Run(ctx, []string{
+		"go", "build", "-cover", "-covermode=atomic", "-coverpkg=./cmd/...,./internal/...",
+		"-o", prebuiltDot, "./cmd/dot",
+	}, runner.RunOptions{
+		Dir:     dotDir,
+		Env:     map[string]string{"CGO_ENABLED": "0", "GOTOOLCHAIN": "local"},
+		Timeout: 2 * time.Minute,
+		Check:   true,
+	}); err != nil {
+		return err
+	}
 	pkgParallel := strconv.Itoa(min(max(runtime.NumCPU()/2, 2), 4))
 	code, err := r.Interactive(ctx, []string{
 		"gotestsum", "--format", "pkgname", "--format-hide-empty-pkg", "--",
@@ -300,6 +312,7 @@ func runCoverage(ctx context.Context, root string, r runner.Runner, opts coverag
 		Env: map[string]string{
 			"TZ":                  "UTC",
 			"DOT_TEST_GOCOVERDIR": blackboxDir,
+			"DOT_TEST_BINARY":     prebuiltDot,
 		},
 	})
 	if err != nil {

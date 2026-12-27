@@ -190,7 +190,7 @@ func CompareGolangciYAML(path string, baseBytes, curBytes []byte) []Finding {
 	if !boolVal(cur.Run.Tests, true) && boolVal(base.Run.Tests, true) {
 		add("run.tests set to false")
 	}
-	if (cur.Linters.Default == "none" || cur.Linters.Default == "fast") && cur.Linters.Default != base.Linters.Default {
+	if (cur.Linters.Default == "none" || cur.Linters.Default == "fast" || (cur.Linters.Default == "standard" && base.Linters.Default == "all")) && cur.Linters.Default != base.Linters.Default {
 		add("linters.default set to " + cur.Linters.Default)
 	}
 	if cur.Linters.DisableAll && !base.Linters.DisableAll {
@@ -205,12 +205,8 @@ func CompareGolangciYAML(path string, baseBytes, curBytes []byte) []Finding {
 		}
 	}
 	checkExclusions(base, cur, add)
-	if len(cur.Run.SkipDirs) > len(base.Run.SkipDirs) {
-		add("added run.skip-dirs")
-	}
-	if len(cur.Run.SkipFiles) > len(base.Run.SkipFiles) {
-		add("added run.skip-files")
-	}
+	compareAddedStrings("run.skip-dirs", base.Run.SkipDirs, cur.Run.SkipDirs, add)
+	compareAddedStrings("run.skip-files", base.Run.SkipFiles, cur.Run.SkipFiles, add)
 	checkNolintlint(base, cur, add)
 	return out
 }

@@ -2,6 +2,7 @@
 package jsonc
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -29,7 +30,7 @@ func decodeAny(dec *jsontext.Decoder) (any, error) {
 	}
 	switch tok.Kind() {
 	case '{':
-		obj := make(map[string]any)
+		obj := make(map[string]any) //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
 		for dec.PeekKind() != '}' {
 			ktok, err := dec.ReadToken()
 			if err != nil {
@@ -80,16 +81,19 @@ func decodeAny(dec *jsontext.Decoder) (any, error) {
 // CloneValue deep-copies a JSON value.
 func CloneValue(v any) any {
 	switch x := v.(type) {
-	case map[string]any:
+	case map[string]any: //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
 		if x == nil {
 			return nil
 		}
-		out := make(map[string]any, len(x))
+		out := make(map[string]any, len(x)) //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
 		for k, val := range x {
 			out[k] = CloneValue(val)
 		}
 		return out
 	case []any:
+		if x == nil {
+			return nil
+		}
 		out := make([]any, len(x))
 		for i, item := range x {
 			out[i] = CloneValue(item)
@@ -101,14 +105,14 @@ func CloneValue(v any) any {
 }
 
 // DeepMerge recursively merges override over base without mutating either.
-func DeepMerge(base, override map[string]any) map[string]any {
-	merged := make(map[string]any, len(base)+len(override))
+func DeepMerge(base, override map[string]any) map[string]any { //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
+	merged := make(map[string]any, len(base)+len(override)) //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
 	for k, v := range base {
 		merged[k] = CloneValue(v)
 	}
 	for k, ov := range override {
-		if ovObj, ok := ov.(map[string]any); ok {
-			if baseObj, ok := merged[k].(map[string]any); ok {
+		if ovObj, ok := ov.(map[string]any); ok { //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
+			if baseObj, ok := merged[k].(map[string]any); ok { //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
 				merged[k] = DeepMerge(baseObj, ovObj)
 				continue
 			}
@@ -136,7 +140,7 @@ func Strip(text, label string) (string, error) {
 }
 
 // ParseObject parses a JSON or JSONC document and requires a top-level object.
-func ParseObject(text, label, format string) (map[string]any, error) {
+func ParseObject(text, label, format string) (map[string]any, error) { //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
 	payload := text
 	if format == "jsonc" {
 		var err error
@@ -146,7 +150,7 @@ func ParseObject(text, label, format string) (map[string]any, error) {
 		}
 	}
 	if strings.TrimSpace(payload) == "" {
-		return map[string]any{}, nil
+		return map[string]any{}, nil //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
 	}
 	dec := jsontext.NewDecoder(strings.NewReader(payload))
 	val, err := decodeAny(dec)
@@ -156,7 +160,7 @@ func ParseObject(text, label, format string) (map[string]any, error) {
 	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%s: invalid %s: unexpected trailing content", label, strings.ToUpper(format))
 	}
-	obj, ok := val.(map[string]any)
+	obj, ok := val.(map[string]any) //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
 	if !ok {
 		return nil, errors.New(label + ": existing configuration must be an object")
 	}
@@ -164,15 +168,16 @@ func ParseObject(text, label, format string) (map[string]any, error) {
 }
 
 // FormatObject renders obj deterministically with sorted keys and 2-space indentation, ending in newline.
-func FormatObject(obj map[string]any) string {
+func FormatObject(obj map[string]any) string { //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
 	if obj == nil {
-		obj = map[string]any{}
+		obj = map[string]any{} //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
 	}
-	data, err := json.Marshal(obj, jsontext.WithIndent("  "), jsontext.EscapeForHTML(false), json.Deterministic(true))
-	if err != nil {
+	var buf bytes.Buffer
+	if err := json.MarshalWrite(&buf, obj, jsontext.WithIndent("  "), jsontext.EscapeForHTML(false), json.Deterministic(true)); err != nil {
 		// Parsed JSON values contain only JSON-serializable primitives, slices, maps, and Number.
 		keys := slices.Sorted(maps.Keys(obj))
 		panic(fmt.Sprintf("format json object (%v): %v", keys, err))
 	}
-	return string(data) + "\n"
+	buf.WriteByte('\n')
+	return buf.String()
 }

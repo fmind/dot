@@ -2,7 +2,6 @@ package contextbudget
 
 import (
 	"errors"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -15,6 +14,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/config"
+	"github.com/fmind/dot/dot/internal/fsx"
 )
 
 // MaxInputBytes caps any measured instruction, skill, or subagent file at 1 MiB.
@@ -64,17 +64,11 @@ func makeEntry(scope, kind, name, p string, chars, discoveryChars int) Entry {
 
 // ReadContextInput reads a bounded regular UTF-8 file up to MaxInputBytes.
 func ReadContextInput(p string) (string, error) {
-	info, err := os.Stat(p)
-	if err != nil || !info.Mode().IsRegular() {
-		return "", errors.New("context input is not a regular file: " + p + "; repair the file or link")
-	}
-	f, err := os.Open(p) //nolint:gosec // G304: reads regular context file discovered under configured agent/project roots.
+	data, err := fsx.ReadRegularFollowingSafe(p, "context input", MaxInputBytes)
 	if err != nil {
-		return "", errors.New("cannot read context input: " + p + "; check its link, permissions, and UTF-8 encoding")
-	}
-	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, MaxInputBytes+1))
-	if err != nil {
+		if errors.Is(err, fsx.ErrNotRegular) {
+			return "", errors.New("context input is not a regular file: " + p + "; repair the file or link")
+		}
 		return "", errors.New("cannot read context input: " + p + "; check its link, permissions, and UTF-8 encoding")
 	}
 	if len(data) > MaxInputBytes {
@@ -87,7 +81,7 @@ func ReadContextInput(p string) (string, error) {
 }
 
 // ParseFrontmatter parses strict YAML frontmatter bounded by --- lines, rejecting duplicate keys and deep nesting.
-func ParseFrontmatter(text, label string) (map[string]any, string, error) {
+func ParseFrontmatter(text, label string) (map[string]any, string, error) { //allow:dynamic-map decodes dynamic Markdown YAML frontmatter
 	clean := strings.TrimPrefix(text, "\ufeff")
 	clean = strings.ReplaceAll(clean, "\r\n", "\n")
 	lines := strings.Split(clean, "\n")
@@ -113,7 +107,7 @@ func ParseFrontmatter(text, label string) (map[string]any, string, error) {
 	if !ok || root.Kind != yaml.MappingNode {
 		return nil, "", errors.New(label + ": frontmatter must be a string-keyed mapping")
 	}
-	var meta map[string]any
+	var meta map[string]any //allow:dynamic-map decodes dynamic Markdown YAML frontmatter
 	if err := root.Decode(&meta); err != nil || meta == nil {
 		return nil, "", errors.New(label + ": invalid frontmatter; repair its YAML")
 	}

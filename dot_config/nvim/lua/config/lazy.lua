@@ -38,6 +38,7 @@ require("lazy").setup({
       disabled_plugins = {
         "gzip",
         "netrwPlugin",
+        "rplugin",
         "tarPlugin",
         "tutor",
         "zip",

@@ -2,6 +2,7 @@ package misecheck
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -52,28 +53,35 @@ type AuditResult struct {
 
 type fixedVersions []string
 
-func (f *fixedVersions) UnmarshalJSON(data []byte) error {
-	trimmed := strings.TrimSpace(string(data))
-	if trimmed == "" || trimmed == "null" {
+func (f *fixedVersions) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	switch dec.PeekKind() {
+	case 'n':
+		_, err := dec.ReadToken()
 		*f = nil
-		return nil
-	}
-	if strings.HasPrefix(trimmed, "[") {
+		return err
+	case '[':
 		var list []string
-		if err := json.Unmarshal(data, &list); err != nil {
+		if err := json.UnmarshalDecode(dec, &list); err != nil {
 			return err
 		}
 		*f = list
 		return nil
+	case '"':
+		var single string
+		if err := json.UnmarshalDecode(dec, &single); err != nil {
+			return err
+		}
+		if single != "" {
+			*f = []string{single}
+		}
+		return nil
+	default:
+		val, err := dec.ReadValue()
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("unexpected fixed versions token %s", val)
 	}
-	var single string
-	if err := json.Unmarshal(data, &single); err != nil {
-		return err
-	}
-	if single != "" {
-		*f = []string{single}
-	}
-	return nil
 }
 
 // AuditVuln describes one raw vulnerability record decoded from `mise audit --json`.
@@ -99,7 +107,7 @@ func ParseAuditOutput(label string, res runner.CommandResult) ([]AuditVuln, erro
 	var payload struct {
 		Vulnerabilities []AuditVuln `json:"vulnerabilities"`
 	}
-	if err := json.Unmarshal([]byte(res.Stdout), &payload); err != nil {
+	if err := json.UnmarshalRead(strings.NewReader(res.Stdout), &payload); err != nil {
 		detail := runner.DiagnosticLine(res.Stderr, 200)
 		if res.ReturnCode != 0 && detail != "" {
 			return nil, fmt.Errorf("mise audit (%s): exit %d: %s", label, res.ReturnCode, detail)
@@ -117,8 +125,8 @@ func ParseAuditOutput(label string, res runner.CommandResult) ([]AuditVuln, erro
 
 func collectAuditFindings(label string, vulns []AuditVuln, seen map[string]struct{}, res *AuditResult) {
 	for _, v := range vulns {
-		key := strings.Join([]string{v.Source.Path, v.Tool, v.Version, v.ID}, "\x00")
 		if v.Source.Path != "" {
+			key := strings.Join([]string{v.Source.Path, v.Tool, v.Version, v.ID}, "\x00")
 			if _, dup := seen[key]; dup {
 				continue
 			}
@@ -154,7 +162,10 @@ func sortAuditFindings(items []AuditFinding) {
 		if c := strings.Compare(a.Tool, b.Tool); c != 0 {
 			return c
 		}
-		return strings.Compare(a.ID, b.ID)
+		if c := strings.Compare(a.ID, b.ID); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Version, b.Version)
 	})
 }
 
@@ -162,14 +173,15 @@ func sortAuditFindings(items []AuditFinding) {
 func RunAuditTargets(ctx context.Context, r runner.Runner, targets []AuditTarget) (AuditResult, error) {
 	res := AuditResult{
 		Passed:  true,
-		Targets: make([]string, 0, len(targets)),
+		Targets: make([]string, len(targets)),
 		Fixable: []AuditFinding{},
 		Unfixed: []AuditFinding{},
 	}
-	seen := make(map[string]struct{})
-	for _, t := range targets {
-		res.Targets = append(res.Targets, t.Label)
-		out, err := r.Run(ctx, t.Cmd, runner.RunOptions{
+	for i, t := range targets {
+		res.Targets[i] = t.Label
+	}
+	perTarget, err := runner.RunParallel(ctx, 4, targets, func(gctx context.Context, t AuditTarget) ([]AuditVuln, error) {
+		out, err := r.Run(gctx, t.Cmd, runner.RunOptions{
 			Dir:      t.Dir,
 			Env:      t.Env,
 			ExactEnv: len(t.Env) > 0,
@@ -177,13 +189,16 @@ func RunAuditTargets(ctx context.Context, r runner.Runner, targets []AuditTarget
 			Check:    false,
 		})
 		if err != nil {
-			return AuditResult{}, err
+			return nil, err
 		}
-		vulns, err := ParseAuditOutput(t.Label, out)
-		if err != nil {
-			return AuditResult{}, err
-		}
-		collectAuditFindings(t.Label, vulns, seen, &res)
+		return ParseAuditOutput(t.Label, out)
+	})
+	if err != nil {
+		return AuditResult{}, err
+	}
+	seen := make(map[string]struct{})
+	for i, t := range targets {
+		collectAuditFindings(t.Label, perTarget[i], seen, &res)
 	}
 	sortAuditFindings(res.Fixable)
 	sortAuditFindings(res.Unfixed)

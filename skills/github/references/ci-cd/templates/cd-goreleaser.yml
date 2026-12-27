@@ -53,9 +53,8 @@ jobs:
           set -euo pipefail
           cask="dist/homebrew/Casks/<slug>.rb"
           ruby -c "$cask"
-          mapfile -t members < <(
-            sed -nE 's/^[[:space:]]*(binary|bash_completion|zsh_completion|fish_completion)[[:space:]]+"([^"]+)".*/\2/p' "$cask"
-          )
+          member_lines="$(sed -nE 's/^[[:space:]]*(binary|bash_completion|zsh_completion|fish_completion)[[:space:]]+"([^"]+)".*/\2/p' "$cask")"
+          mapfile -t members <<<"$member_lines"
           test "${#members[@]}" -gt 0
           shopt -s nullglob
           tarballs=(dist/*.tar.gz)

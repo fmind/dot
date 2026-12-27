@@ -55,13 +55,13 @@ func TestAntigravityDaemonUpdateHelper(t *testing.T) {
 		"printf \"%s\\n\" \"$*\" >> \"${RESTART_LOG}\"\n"
 	testkit.WriteExecutable(t, filepath.Join(fakeBin, "systemctl"), systemctl, 0o755)
 
-	runHelper := func(mainPID int, serverStatus string, statusExit int) testkit.Result {
+	runHelper := func(mainPID, serverStatus string, statusExit int) testkit.Result {
 		t.Helper()
 		return testkit.Run(t, testkit.RunOpts{
 			Env: []string{
 				"HOME=" + home,
 				"PATH=" + fakeBin + string(os.PathListSeparator) + "/usr/bin:/bin",
-				"FAKE_MAIN_PID=" + strconv.Itoa(mainPID),
+				"FAKE_MAIN_PID=" + mainPID,
 				"RESTART_LOG=" + restarts,
 				"FAKE_SERVER_STATUS=" + serverStatus,
 				"FAKE_STATUS_EXIT=" + strconv.Itoa(statusExit),
@@ -70,11 +70,17 @@ func TestAntigravityDaemonUpdateHelper(t *testing.T) {
 		}, "/bin/sh", helper)
 	}
 
-	if res := runHelper(0, "", 0); res.ExitCode != 0 {
+	if res := runHelper("0", "", 0); res.ExitCode != 0 {
 		t.Fatalf("pid 0 exit %d: %s", res.ExitCode, res.Stderr)
 	}
 	if _, err := os.Stat(restarts); err == nil {
 		t.Fatal("unexpected restart for pid 0")
+	}
+	if res := runHelper("bad", "", 0); res.ExitCode != 0 {
+		t.Fatalf("non-numeric pid exit %d: %s", res.ExitCode, res.Stderr)
+	}
+	if _, err := os.Stat(restarts); err == nil {
+		t.Fatal("unexpected restart for non-numeric pid")
 	}
 
 	proc := exec.CommandContext(t.Context(), agy, "-c", "sleep 30")
@@ -86,7 +92,7 @@ func TestAntigravityDaemonUpdateHelper(t *testing.T) {
 		_ = proc.Wait()
 	})
 
-	if res := runHelper(proc.Process.Pid, "", 0); res.ExitCode != 0 {
+	if res := runHelper(strconv.Itoa(proc.Process.Pid), "", 0); res.ExitCode != 0 {
 		t.Fatalf("current binary exit %d: %s", res.ExitCode, res.Stderr)
 	}
 	if _, err := os.Stat(restarts); err == nil {
@@ -112,7 +118,7 @@ func TestAntigravityDaemonUpdateHelper(t *testing.T) {
 		{"Active turns: 0\n", 1},
 		{"Status: unknown\n", 0},
 	} {
-		if res := runHelper(proc.Process.Pid, tc.status, tc.exit); res.ExitCode != 0 {
+		if res := runHelper(strconv.Itoa(proc.Process.Pid), tc.status, tc.exit); res.ExitCode != 0 {
 			t.Fatalf("defer case exit %d: %s", res.ExitCode, res.Stderr)
 		}
 		if _, err := os.Stat(restarts); err == nil {
@@ -122,7 +128,7 @@ func TestAntigravityDaemonUpdateHelper(t *testing.T) {
 
 	for _, status := range []string{"Status: not running\n", "Status: running\nActive turns: 0\n"} {
 		_ = os.Remove(restarts)
-		if res := runHelper(proc.Process.Pid, status, 0); res.ExitCode != 0 {
+		if res := runHelper(strconv.Itoa(proc.Process.Pid), status, 0); res.ExitCode != 0 {
 			t.Fatalf("restart case exit %d: %s", res.ExitCode, res.Stderr)
 		}
 		data, err := os.ReadFile(restarts)

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -199,15 +200,21 @@ func TestCheckShellYAMLAndMiseAudit(t *testing.T) {
 	// Global target stages dot_config/mise in an isolated ExactEnv directory with MISE_LOCKED=1.
 	writeSkillFile(t, filepath.Join(root, "dot_config/mise/config.toml"), "[tools]\n")
 	writeSkillFile(t, filepath.Join(root, "dot_config/mise/mise.lock"), "[tools]\n")
+	var mu sync.Mutex
 	var globalOpts []runner.RunOptions
 	rGlobal := &testkit.FakeRunner{RunFn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
+		mu.Lock()
 		globalOpts = append(globalOpts, opts)
+		mu.Unlock()
 		return runner.CommandResult{Stdout: `{"vulnerabilities":[]}`}, nil
 	}}
 	if err := checkMiseAudit(t.Context(), root, rGlobal, &errBuf); err != nil {
 		t.Fatalf("global mise audit failed: %v", err)
 	}
-	if len(globalOpts) != 2 || !globalOpts[1].ExactEnv || globalOpts[1].Dir == "" || globalOpts[1].Env["MISE_LOCKED"] != "1" {
+	hasIsolated := slices.ContainsFunc(globalOpts, func(opts runner.RunOptions) bool {
+		return opts.ExactEnv && opts.Dir != "" && opts.Env["MISE_LOCKED"] == "1"
+	})
+	if len(globalOpts) != 2 || !hasIsolated {
 		t.Fatalf("global mise audit lacked isolation: %+v", globalOpts)
 	}
 

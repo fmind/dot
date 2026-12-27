@@ -117,6 +117,16 @@ type LoadResult struct {
 	Config    Config
 }
 
+// Clone returns an independent copy of r.
+func (r LoadResult) Clone() LoadResult {
+	return LoadResult{
+		Path:      r.Path,
+		Exists:    r.Exists,
+		Overrides: maps.Clone(r.Overrides),
+		Config:    r.Config.Clone(),
+	}
+}
+
 // ValidationError reports a config schema failure without echoing invalid input values.
 type ValidationError struct {
 	Path   []string
@@ -185,18 +195,11 @@ func checkNotExistConfig(resolved string, implicit bool, origErr error) error {
 }
 
 func readConfigFile(resolved string, implicit bool) ([]byte, bool, error) {
-	info, err := os.Stat(resolved)
+	fd, err := unix.Open(resolved, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, false, checkNotExistConfig(resolved, implicit, err)
 		}
-		return nil, false, fmt.Errorf("failed to read config file at %s: %w", resolved, err)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, false, fmt.Errorf("failed to read config file at %s: not a regular file", resolved)
-	}
-	fd, err := unix.Open(resolved, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
-	if err != nil {
 		return nil, false, fmt.Errorf("failed to read config file at %s: %w", resolved, err)
 	}
 	f := os.NewFile(uintptr(fd), resolved)

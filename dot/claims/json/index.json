@@ -1,0 +1,53 @@
+{
+  "counts": {
+    "broken": 0,
+    "implemented": 1,
+    "skipped": 0,
+    "todo": 0,
+    "total": 1
+  },
+  "formats": [
+    "json",
+    "markdown"
+  ],
+  "modules": [
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 1,
+        "skipped": 0,
+        "todo": 0,
+        "total": 1
+      },
+      "json": "json/hygiene.json",
+      "markdown": "hygiene.md",
+      "slug": "hygiene",
+      "summary": "AST typed-map enforcement and isolated Go tool module requirements enforced by dot check repo.",
+      "title": "Repository hygiene enforcement"
+    }
+  ],
+  "open_items": [],
+  "schema_version": 1,
+  "tags": [
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 1,
+        "skipped": 0,
+        "todo": 0,
+        "total": 1
+      },
+      "tag": "go"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 1,
+        "skipped": 0,
+        "todo": 0,
+        "total": 1
+      },
+      "tag": "hygiene"
+    }
+  ]
+}

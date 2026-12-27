@@ -2,6 +2,8 @@
 package fsx
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -74,32 +76,64 @@ func RejectSymlinkPath(path, home, label string) error {
 	rel, err := relWithinHome(home, path)
 	if err != nil {
 		if isSymlink(path) {
-			return errors.New("refusing symlinked " + label + ": " + path)
+			return fmt.Errorf("refusing symlinked %s: %s (%w)", label, path, ErrSymlink)
 		}
 		return nil
 	}
 	if rel == "." {
 		return nil
 	}
-	cur := home
+	cur := matchedHomeBase(home, path)
 	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
 		cur = filepath.Join(cur, part)
 		if isSymlink(cur) {
-			return errors.New("refusing symlinked " + label + ": " + cur)
+			return fmt.Errorf("refusing symlinked %s: %s (%w)", label, cur, ErrSymlink)
 		}
 	}
 	return nil
+}
+
+// RelWithin returns the slash-native relative path of target under base when target is within base.
+func RelWithin(base, target string) (string, bool) {
+	if base == "" {
+		return "", false
+	}
+	rel, err := filepath.Rel(base, target)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", false
+	}
+	return rel, true
+}
+
+// IsWithin reports whether target is equal to or nested inside base.
+func IsWithin(base, target string) bool {
+	_, ok := RelWithin(base, target)
+	return ok
+}
+
+func matchedHomeBase(home, path string) string {
+	if IsWithin(home, path) {
+		return home
+	}
+	if resolved, err := filepath.EvalSymlinks(home); err == nil && IsWithin(resolved, path) {
+		return resolved
+	}
+	return home
 }
 
 func relWithinHome(home, path string) (string, error) {
 	if home == "" {
 		return "", errors.New("empty home")
 	}
-	rel, err := filepath.Rel(home, path)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return "", errors.New("outside home")
+	if rel, ok := RelWithin(home, path); ok {
+		return rel, nil
 	}
-	return rel, nil
+	if resolved, err := filepath.EvalSymlinks(home); err == nil {
+		if rel, ok := RelWithin(resolved, path); ok {
+			return rel, nil
+		}
+	}
+	return "", errors.New("outside home")
 }
 
 func isSymlink(p string) bool {
@@ -117,10 +151,10 @@ func LstatRegular(path, label string) (os.FileInfo, bool, error) {
 		return nil, false, err
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return nil, false, errors.New("refusing symlinked " + label + ": " + path)
+		return nil, false, fmt.Errorf("refusing symlinked %s: %s (%w)", label, path, ErrSymlink)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, false, errors.New("refusing non-regular " + label + ": " + path)
+		return nil, false, fmt.Errorf("refusing non-regular %s: %s (%w)", label, path, ErrNotRegular)
 	}
 	return info, true, nil
 }
@@ -256,26 +290,37 @@ func tightenEntryInDir(dirFD int, dir, name string) string {
 	return ""
 }
 
-// WriteAtomicFile replaces path atomically via a synced temp file in the same directory.
-func WriteAtomicFile(path string, content []byte, mode os.FileMode) error {
-	if isSymlink(path) {
-		return errors.New("refusing to overwrite symlink: " + path)
-	}
+func writeAtomicInDir(path string, content []byte, mode os.FileMode, exclusive bool) error {
 	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
+	base := filepath.Base(path)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
-	tmpName := tmp.Name()
-	cleanup := func() {
-		_ = os.Remove(tmpName)
+	defer func() { _ = root.Close() }()
+	if info, lerr := root.Lstat(base); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to overwrite symlink: %s (%w)", path, ErrSymlink)
+	} else if exclusive && lerr == nil {
+		return os.ErrExist
 	}
-	if _, err := tmp.Write(content); err != nil {
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return err
+	}
+	tmpName := "." + base + "." + hex.EncodeToString(nonce[:]) + ".tmp"
+	tmp, err := root.OpenFile(tmpName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	cleanup := func() {
+		_ = root.Remove(tmpName)
+	}
+	if err := tmp.Chmod(mode); err != nil {
 		_ = tmp.Close()
 		cleanup()
 		return err
 	}
-	if err := tmp.Chmod(mode); err != nil {
+	if _, err := tmp.Write(content); err != nil {
 		_ = tmp.Close()
 		cleanup()
 		return err
@@ -289,15 +334,32 @@ func WriteAtomicFile(path string, content []byte, mode os.FileMode) error {
 		cleanup()
 		return err
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if exclusive {
+		if err := root.Link(tmpName, base); err != nil {
+			cleanup()
+			return err
+		}
+		cleanup()
+	} else if err := root.Rename(tmpName, base); err != nil {
 		cleanup()
 		return err
 	}
-	if dirFD, err := unix.Open(dir, dirFlags, 0); err == nil {
-		_ = unix.Fsync(dirFD)
-		_ = unix.Close(dirFD)
+	if d, derr := root.Open("."); derr == nil {
+		_ = d.Sync()
+		_ = d.Close()
 	}
 	return nil
+}
+
+// WriteAtomicFile replaces path atomically via a synced temp file inside an os.Root handle.
+func WriteAtomicFile(path string, content []byte, mode os.FileMode) error {
+	return writeAtomicInDir(path, content, mode, false)
+}
+
+// WriteAtomicFileExclusive creates path atomically without overwriting an existing entry.
+// Returns os.ErrExist if path already exists.
+func WriteAtomicFileExclusive(path string, content []byte, mode os.FileMode) error {
+	return writeAtomicInDir(path, content, mode, true)
 }
 
 // ResolveHome returns home when non-empty or os.UserHomeDir(), failing closed if unset or empty.
@@ -383,6 +445,38 @@ func ReadRootFile(baseDir, rel string) ([]byte, error) {
 	return root.ReadFile(rel)
 }
 
+// ReadRootFileBounded opens rel inside root without following symlinks or blocking on FIFOs,
+// verifies it is a regular file, and reads at most maxBytes bytes (returning an error if larger).
+func ReadRootFileBounded(root *os.Root, rel string, maxBytes int64) ([]byte, error) {
+	f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		if errors.Is(err, unix.ELOOP) {
+			return nil, fmt.Errorf("refusing symlinked file: %s (%w)", rel, ErrSymlink)
+		}
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("not a regular file: %s (%w)", rel, ErrNotRegular)
+	}
+	limit := maxBytes
+	if maxBytes >= 0 && maxBytes < math.MaxInt64 {
+		limit = maxBytes + 1
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit))
+	if err != nil {
+		return nil, err
+	}
+	if maxBytes >= 0 && int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("%s exceeds %d byte limit", rel, maxBytes)
+	}
+	return data, nil
+}
+
 // LookInPath searches pathList for an executable regular file named tool.
 func LookInPath(tool, pathList string) (string, bool) {
 	for dir := range strings.SplitSeq(pathList, string(os.PathListSeparator)) {
@@ -408,9 +502,8 @@ func isMacOSSystemSymlink(p string) bool {
 	return err == nil && resolved == "/private"+p
 }
 
-// RejectSymlinkChain rejects path or any ancestor symlink (except macOS system symlinks) and returns its resolved path.
-func RejectSymlinkChain(path, label string) (string, error) {
-	candidate := path
+func rejectSymlinkAncestors(raw, label string) (string, error) {
+	candidate := raw
 	if !filepath.IsAbs(candidate) {
 		cwd, err := os.Getwd()
 		if err != nil {
@@ -420,16 +513,25 @@ func RejectSymlinkChain(path, label string) (string, error) {
 	}
 	candidate = filepath.Clean(candidate)
 	if isSymlink(candidate) {
-		return "", fmt.Errorf("refusing symlinked %s: %s (%w)", label, path, ErrSymlink)
+		return "", fmt.Errorf("refusing symlinked %s: %s (%w)", label, raw, ErrSymlink)
 	}
 	for cur := filepath.Dir(candidate); ; cur = filepath.Dir(cur) {
 		if isSymlink(cur) && !isMacOSSystemSymlink(cur) {
-			return "", fmt.Errorf("refusing %s under symlinked directory: %s (%w)", label, path, ErrSymlink)
+			return "", fmt.Errorf("refusing %s under symlinked directory: %s (%w)", label, raw, ErrSymlink)
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
 			break
 		}
+	}
+	return candidate, nil
+}
+
+// RejectSymlinkChain rejects path or any ancestor symlink (except macOS system symlinks) and returns its resolved path.
+func RejectSymlinkChain(path, label string) (string, error) {
+	candidate, err := rejectSymlinkAncestors(path, label)
+	if err != nil {
+		return "", err
 	}
 	resolved, err := filepath.EvalSymlinks(candidate)
 	if err != nil {
@@ -461,6 +563,29 @@ func OpenRegularNoFollow(path, label string) (*os.File, error) {
 	return f, nil
 }
 
+// ReadRegularFollowingSafe opens path without blocking on FIFOs (following symlinks when present),
+// verifies via fstat that the opened descriptor is a regular file, and reads up to maxBytes+1 bytes.
+func ReadRegularFollowingSafe(path, label string, maxBytes int64) ([]byte, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	defer func() { _ = f.Close() }()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s must be a regular file: %s (%w)", label, path, ErrNotRegular)
+	}
+	limit := maxBytes
+	if maxBytes >= 0 && maxBytes < math.MaxInt64 {
+		limit = maxBytes + 1
+	}
+	return io.ReadAll(io.LimitReader(f, limit))
+}
+
 // ReadRegularSafe rejects symlink chains, opens path with O_NOFOLLOW|O_NONBLOCK, checks regular file mode,
 // and reads up to maxBytes+1 bytes so callers can detect oversized inputs explicitly.
 func ReadRegularSafe(path, label string, maxBytes int64) ([]byte, error) {
@@ -482,30 +607,13 @@ func ReadRegularSafe(path, label string, maxBytes int64) ([]byte, error) {
 
 // RejectSymlinkOutputPath validates a target output file path against symlink chains, existing directories, and forbidden inputs.
 func RejectSymlinkOutputPath(raw string, forbidden map[string]struct{}) (string, error) {
-	candidate := raw
-	if !filepath.IsAbs(candidate) {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return "", fmt.Errorf("resolve working directory: %w", err)
-		}
-		candidate = filepath.Join(cwd, candidate)
-	}
-	candidate = filepath.Clean(candidate)
-	if isSymlink(candidate) {
-		return "", errors.New("refusing symlinked output path: " + raw)
-	}
-	for cur := filepath.Dir(candidate); ; cur = filepath.Dir(cur) {
-		if isSymlink(cur) && !isMacOSSystemSymlink(cur) {
-			return "", errors.New("refusing output path under symlinked directory: " + raw)
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			break
-		}
+	candidate, err := rejectSymlinkAncestors(raw, "output path")
+	if err != nil {
+		return "", err
 	}
 	parentResolved := EvalRealAncestor(filepath.Dir(candidate))
 	resolved := filepath.Join(parentResolved, filepath.Base(candidate))
-	if info, statErr := os.Stat(resolved); statErr == nil && info.IsDir() {
+	if info, statErr := os.Lstat(resolved); statErr == nil && info.IsDir() {
 		return "", errors.New("output path must not be an existing directory: " + raw)
 	}
 	if _, hit := forbidden[resolved]; hit {

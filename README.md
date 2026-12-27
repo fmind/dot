@@ -135,6 +135,8 @@ See [authentication](skills/dot-cli/references/authentication.md), [commit signi
 
 Run `mise tasks` for the full list.
 
+Executable repository hygiene specifications live in [dot/claims/README.md](dot/claims/README.md).
+
 ## Security
 
 Report vulnerabilities via the [security policy](https://github.com/fmind/dot/security/policy).

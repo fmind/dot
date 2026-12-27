@@ -2,6 +2,7 @@
 package skillcheck
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -109,7 +110,10 @@ func newFindings() Findings {
 }
 
 // AuditDirectory inspects all entries under root without following symlinks or executing code.
-func AuditDirectory(root string) (Report, error) {
+func AuditDirectory(ctx context.Context, root string) (Report, error) {
+	if err := ctx.Err(); err != nil {
+		return Report{}, err
+	}
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return Report{}, err
@@ -131,6 +135,9 @@ func AuditDirectory(root string) (Report, error) {
 		stack:    []string{"."},
 	}
 	for len(s.stack) > 0 {
+		if err := ctx.Err(); err != nil {
+			return Report{}, err
+		}
 		cur := s.stack[len(s.stack)-1]
 		s.stack = s.stack[:len(s.stack)-1]
 		f, err := s.rootFS.Open(cur)
@@ -147,6 +154,9 @@ func AuditDirectory(root string) (Report, error) {
 		slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
 		var subdirs []string
 		for _, entry := range entries {
+			if err := ctx.Err(); err != nil {
+				return Report{}, err
+			}
 			child := entry.Name()
 			if cur != "." {
 				child = cur + "/" + child
@@ -362,7 +372,7 @@ func (s *scanner) scanRiskyBytes(rel string, raw []byte, extra []lineRule, unkno
 	if len(extra) > 0 {
 		rules = slices.Concat(baseRules, extra)
 	}
-	lines := lineSplitRE.Split(text, -1)
+	lines := splitTextLines(text)
 	for i, line := range lines {
 		if strings.TrimSpace(line) == "" {
 			continue
@@ -391,8 +401,18 @@ func bytesToASCII(raw []byte) []byte {
 	return out
 }
 
+func isSafeASCIIUnsafeCheck(s string) bool {
+	for i := range len(s) {
+		b := s[i]
+		if b >= 0x7F || (b < 0x20 && b != '\t' && b != '\n' && b != '\r') {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *scanner) scanLineUnsafeChars(rel string, lineNo int, line string, highHits, vsHits int) (newHigh, newVS int) {
-	if highHits >= maxUnsafeCharsPerFile && vsHits >= maxUnsafeCharsPerFile {
+	if (highHits >= maxUnsafeCharsPerFile && vsHits >= maxUnsafeCharsPerFile) || isSafeASCIIUnsafeCheck(line) {
 		return highHits, vsHits
 	}
 	runes := []rune(line)
@@ -526,7 +546,11 @@ func isPythonSource(rel string, lines []string) bool {
 	if ext == ".py" || ext == ".pyw" {
 		return true
 	}
-	return ext == "" && len(lines) > 0 && shebangTargetsPython(lines[0])
+	switch ext {
+	case ".md", ".markdown", ".txt", ".rst", ".json", ".yaml", ".yml", ".toml", ".html", ".htm", ".xml", ".csv":
+		return false
+	}
+	return len(lines) > 0 && shebangTargetsPython(lines[0])
 }
 
 func (s *scanner) scanTextFile(rel, text string, extra []lineRule) {
@@ -535,7 +559,7 @@ func (s *scanner) scanTextFile(rel, text string, extra []lineRule) {
 		rules = slices.Concat(baseRules, extra)
 	}
 	seen := make(map[ruleKey]bool)
-	lines := lineSplitRE.Split(text, -1)
+	lines := splitTextLines(text)
 	normLines := make([]string, len(lines))
 	for i, line := range lines {
 		normLines[i] = normalizeIdentifierRunes(line)
@@ -576,10 +600,10 @@ func (s *scanner) scanTextFile(rel, text string, extra []lineRule) {
 			}
 		}
 	}
-	s.scanMultilineRisks(rel, normLines, isPython, pyTokens, rules, seen)
+	s.scanMultilineRisks(rel, normLines, isPython, pyTokens, docLines, rules, seen)
 }
 
-func (s *scanner) scanMultilineRisks(rel string, lines []string, isPython bool, pyTokens []pyToken, rules []lineRule, seen map[ruleKey]bool) {
+func (s *scanner) scanMultilineRisks(rel string, lines []string, isPython bool, pyTokens []pyToken, docLines map[int]bool, rules []lineRule, seen map[ruleKey]bool) {
 	for i := 0; i < len(lines); i++ {
 		startLine := i + 1
 		parts := []string{lines[i]}
@@ -601,6 +625,9 @@ func (s *scanner) scanMultilineRisks(rel string, lines []string, isPython bool, 
 		}
 		buf := strings.Join(parts, "")
 		for _, r := range rules {
+			if isPython && docLines[startLine] && r.name == "eval_or_exec" {
+				continue
+			}
 			k := ruleKey{startLine, r.name}
 			if !seen[k] && r.match(buf) {
 				seen[k] = true
@@ -667,12 +694,12 @@ func FormatText(r Report) string {
 }
 
 // Run executes `dot check skill`, writing text or JSON output and returning SilentExitError(1) on findings.
-func Run(state *app.State, opts Options) error {
+func Run(ctx context.Context, state *app.State, opts Options) error {
 	info, err := os.Stat(opts.Root)
 	if err != nil || !info.IsDir() {
 		return errs.NewUsage("not a directory: " + opts.Root)
 	}
-	rep, err := AuditDirectory(opts.Root)
+	rep, err := AuditDirectory(ctx, opts.Root)
 	if err != nil {
 		return err
 	}

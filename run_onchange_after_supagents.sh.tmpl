@@ -2,7 +2,8 @@
 # Compile global supagents and prune retired reviewer definitions when sources change.
 # hash: {{ range (glob (joinPath .chezmoi.sourceDir "dot_agents/supagents/*.md")) }}{{ base . }}:{{ include . | sha256sum }} {{ end }}
 set -eu
-supagents="${HOME}/.local/share/mise/shims/supagents"
+mise_data="${MISE_DATA_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/mise}"
+supagents="${mise_data}/shims/supagents"
 [ -x "${supagents}" ] || supagents="$(command -v supagents 2>/dev/null || true)"
 [ -n "${supagents}" ] || exit 0
 src_dir="${CHEZMOI_SOURCE_DIR}/dot_agents/supagents"
@@ -11,7 +12,7 @@ installed_dir="${HOME}/.agents/supagents"
 if [ -d "${installed_dir}" ] && [ ! -L "${installed_dir}" ]; then
   for f in "${installed_dir}"/fmind-review-*.md; do
     [ -e "${f}" ] || [ -L "${f}" ] || continue
-    base="$(basename "${f}")"
+    base="${f##*/}"
     [ -f "${src_dir}/${base}" ] || rm -f -- "${f}"
   done
 fi

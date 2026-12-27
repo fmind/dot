@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	stdhtml "html"
-	"io"
 	"mime"
 	"net/mail"
 	"regexp"
@@ -100,10 +99,6 @@ func popSkipStack(stack *[]string, tag string) {
 	}
 }
 
-func containsTag(stack []string, tag string) bool {
-	return slices.Contains(stack, tag)
-}
-
 func attrValue(attrs []html.Attribute, name string) string {
 	for _, a := range attrs {
 		if strings.EqualFold(a.Key, name) {
@@ -139,7 +134,7 @@ func handleTextStartTag(tag string, attrs []html.Attribute, isSelfClosing bool, 
 
 func handleTextEndTag(tag string, out *strings.Builder, hrefs *[]hrefAnchor, skip *[]string) {
 	if len(*skip) > 0 {
-		if containsTag(*skip, tag) {
+		if slices.Contains(*skip, tag) {
 			popSkipStack(skip, tag)
 		}
 		return
@@ -174,9 +169,6 @@ func HTMLToText(fragment string) string {
 		tt := z.Next()
 		switch tt {
 		case html.ErrorToken:
-			if errors.Is(z.Err(), io.EOF) {
-				return normalizePlainText(out.String())
-			}
 			return normalizePlainText(out.String())
 		case html.StartTagToken:
 			tok := z.Token()
@@ -268,12 +260,12 @@ func (s *quoteSanitizer) selfClosing(tag string, attrs []html.Attribute) {
 
 func (s *quoteSanitizer) end(tag string) {
 	if len(s.drop) > 0 {
-		if containsTag(s.drop, tag) {
+		if slices.Contains(s.drop, tag) {
 			popSkipStack(&s.drop, tag)
 		}
 		return
 	}
-	if !containsTag(s.open, tag) {
+	if !slices.Contains(s.open, tag) {
 		return
 	}
 	for len(s.open) > 0 {
@@ -381,27 +373,21 @@ func validateDraftHTMLSafety(fragment string) error {
 	if err != nil {
 		return fmt.Errorf("invalid HTML fragment: %w", err)
 	}
-	var check func(*html.Node) error
-	check = func(n *html.Node) error {
-		if n.Type == html.ElementNode {
-			tag := strings.ToLower(n.Data)
-			if forbiddenDraftTags[tag] {
-				return fmt.Errorf("unsupported <%s> tag found in HTML body", tag)
-			}
-			for _, attr := range n.Attr {
-				if err := validateDraftAttr(attr); err != nil {
-					return err
-				}
-			}
+	for n := range doc.Descendants() {
+		if n.Type != html.ElementNode {
+			continue
 		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			if err := check(c); err != nil {
+		tag := strings.ToLower(n.Data)
+		if forbiddenDraftTags[tag] {
+			return fmt.Errorf("unsupported <%s> tag found in HTML body", tag)
+		}
+		for _, attr := range n.Attr {
+			if err := validateDraftAttr(attr); err != nil {
 				return err
 			}
 		}
-		return nil
 	}
-	return check(doc)
+	return nil
 }
 
 // ValidateHTMLFragment checks that the authored email body is rich HTML without raw Markdown syntax.
@@ -437,11 +423,11 @@ func DecodeB64URLBytes(data string) ([]byte, error) {
 	return base64.RawURLEncoding.DecodeString(strings.TrimRight(data, "="))
 }
 
-func headersMap(payload map[string]any) map[string]string {
+func headersMap(payload map[string]any) map[string]string { //allow:dynamic-map walks dynamic Gmail API MIME part trees
 	out := make(map[string]string)
 	items, _ := payload["headers"].([]any)
 	for _, raw := range items {
-		item, ok := raw.(map[string]any)
+		item, ok := raw.(map[string]any) //allow:dynamic-map walks dynamic Gmail API MIME part trees
 		if !ok {
 			continue
 		}
@@ -479,8 +465,8 @@ func decodeSingleByte(data []byte, win1252 bool) string {
 	return b.String()
 }
 
-func decodeMIMEBody(part map[string]any) (string, bool) {
-	body, ok := part["body"].(map[string]any)
+func decodeMIMEBody(part map[string]any) (string, bool) { //allow:dynamic-map walks dynamic Gmail API MIME part trees
+	body, ok := part["body"].(map[string]any) //allow:dynamic-map walks dynamic Gmail API MIME part trees
 	if !ok {
 		return "", false
 	}
@@ -511,7 +497,7 @@ func decodeMIMEBody(part map[string]any) (string, bool) {
 	}
 }
 
-func findMIMEPart(part map[string]any, targetMIME string) (string, bool) {
+func findMIMEPart(part map[string]any, targetMIME string) (string, bool) { //allow:dynamic-map walks dynamic Gmail API MIME part trees
 	if asString(part["filename"]) != "" {
 		return "", false
 	}
@@ -525,7 +511,7 @@ func findMIMEPart(part map[string]any, targetMIME string) (string, bool) {
 	}
 	children, _ := part["parts"].([]any)
 	for _, raw := range children {
-		child, ok := raw.(map[string]any)
+		child, ok := raw.(map[string]any) //allow:dynamic-map walks dynamic Gmail API MIME part trees
 		if !ok {
 			continue
 		}
@@ -537,14 +523,14 @@ func findMIMEPart(part map[string]any, targetMIME string) (string, bool) {
 }
 
 // ExtractAttachmentNames recursively collects non-empty MIME attachment filenames from a Gmail payload.
-func ExtractAttachmentNames(part map[string]any) []string {
+func ExtractAttachmentNames(part map[string]any) []string { //allow:dynamic-map walks dynamic Gmail API MIME part trees
 	names := []string{}
 	if fn := strings.TrimSpace(asString(part["filename"])); fn != "" {
 		names = append(names, fn)
 	}
 	children, _ := part["parts"].([]any)
 	for _, raw := range children {
-		if child, ok := raw.(map[string]any); ok {
+		if child, ok := raw.(map[string]any); ok { //allow:dynamic-map walks dynamic Gmail API MIME part trees
 			names = append(names, ExtractAttachmentNames(child)...)
 		}
 	}
@@ -552,11 +538,11 @@ func ExtractAttachmentNames(part map[string]any) []string {
 }
 
 // CollectPartMIMETypes recursively collects child MIME types from a Gmail payload.
-func CollectPartMIMETypes(part map[string]any) []string {
+func CollectPartMIMETypes(part map[string]any) []string { //allow:dynamic-map walks dynamic Gmail API MIME part trees
 	mimes := []string{}
 	children, _ := part["parts"].([]any)
 	for _, raw := range children {
-		child, ok := raw.(map[string]any)
+		child, ok := raw.(map[string]any) //allow:dynamic-map walks dynamic Gmail API MIME part trees
 		if !ok {
 			continue
 		}
@@ -586,9 +572,9 @@ type ReplyContext struct {
 }
 
 // ExtractReplyContext extracts threading headers and sanitized quoted content from a parent Gmail message.
-func ExtractReplyContext(parentMsg map[string]any) (ReplyContext, error) {
+func ExtractReplyContext(parentMsg map[string]any) (ReplyContext, error) { //allow:dynamic-map walks dynamic Gmail API MIME part trees
 	threadID := strings.TrimSpace(asString(parentMsg["threadId"]))
-	payload, ok := parentMsg["payload"].(map[string]any)
+	payload, ok := parentMsg["payload"].(map[string]any) //allow:dynamic-map walks dynamic Gmail API MIME part trees
 	if threadID == "" || !ok {
 		return ReplyContext{}, errors.New("parent message is missing threadId or payload; fetch with format=full")
 	}

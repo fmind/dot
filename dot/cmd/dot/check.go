@@ -117,11 +117,11 @@ func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *c
 				Metadata:     fishMeta(true),
 				Flags:        []cli.Flag{jsonFlag()},
 				OnUsageError: onUsage,
-				Action: func(_ context.Context, c *cli.Command) error {
+				Action: func(ctx context.Context, c *cli.Command) error {
 					if c.Args().Len() != 1 {
 						return errs.NewUsage("expected one skill directory")
 					}
-					return skillcheck.Run(stateFrom(c, stdin, flags), skillcheck.Options{
+					return skillcheck.Run(ctx, stateFrom(c, stdin, flags), skillcheck.Options{
 						Root:   c.Args().First(),
 						AsJSON: c.Bool("json"),
 					})

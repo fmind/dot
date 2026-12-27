@@ -83,26 +83,32 @@ func effectiveProbeTimeout(override, fallback time.Duration) time.Duration {
 	return fallback
 }
 
-func queryGoCacheDirs(ctx context.Context, r runner.Runner, timeout time.Duration) (modCache, buildCache string) {
+func queryGoCacheDirs(ctx context.Context, r runner.Runner, timeout time.Duration) (modCache, buildCache string, err error) {
 	if _, ok := r.Which("go"); !ok {
-		return "", ""
+		return "", "", nil
 	}
-	res, err := r.Run(ctx, []string{"go", "env", "GOMODCACHE", "GOCACHE"}, runner.RunOptions{Timeout: effectiveProbeTimeout(timeout, cacheProbeTimeout), Check: false})
-	if err != nil || res.ReturnCode != 0 {
-		return "", ""
+	res, runErr := r.Run(ctx, []string{"go", "env", "GOMODCACHE", "GOCACHE"}, runner.RunOptions{Timeout: effectiveProbeTimeout(timeout, cacheProbeTimeout), Check: false})
+	if cerr := runner.CanceledErr(ctx, runErr); cerr != nil {
+		return "", "", cerr
+	}
+	if runErr != nil || res.ReturnCode != 0 {
+		return "", "", nil //nolint:nilerr // fall back to default Go cache dirs when go env fails
 	}
 	lines := strings.Split(strings.TrimRight(res.Stdout, "\r\n"), "\n")
 	if len(lines) != 2 {
-		return "", ""
+		return "", "", nil
 	}
-	return strings.TrimSpace(lines[0]), strings.TrimSpace(lines[1])
+	return strings.TrimSpace(lines[0]), strings.TrimSpace(lines[1]), nil
 }
 
-func resolveGoCacheDirs(ctx context.Context, r runner.Runner, home string, timeout time.Duration) (modCache, buildCache string) {
+func resolveGoCacheDirs(ctx context.Context, r runner.Runner, home string, timeout time.Duration) (modCache, buildCache string, err error) {
 	modCache = strings.TrimSpace(os.Getenv("GOMODCACHE"))
 	buildCache = strings.TrimSpace(os.Getenv("GOCACHE"))
 	if modCache == "" || buildCache == "" {
-		qMod, qBuild := queryGoCacheDirs(ctx, r, timeout)
+		qMod, qBuild, qerr := queryGoCacheDirs(ctx, r, timeout)
+		if qerr != nil {
+			return "", "", qerr
+		}
 		if modCache == "" {
 			modCache = qMod
 		}
@@ -116,7 +122,7 @@ func resolveGoCacheDirs(ctx context.Context, r runner.Runner, home string, timeo
 	if buildCache == "" {
 		buildCache = filepath.Join(home, ".cache", "go-build")
 	}
-	return modCache, buildCache
+	return modCache, buildCache, nil
 }
 
 func inspectDirCache(ctx context.Context, name, home, p string) ([]CacheUsage, error) {
@@ -185,14 +191,17 @@ func dockerCacheUsage(ctx context.Context, r runner.Runner, timeout time.Duratio
 	return out, nil
 }
 
-func countPrunableMiseTools(ctx context.Context, r runner.Runner, timeout time.Duration) int {
+func countPrunableMiseTools(ctx context.Context, r runner.Runner, timeout time.Duration) (int, error) {
 	p, ok := r.Which("mise")
 	if !ok {
-		return 0
+		return 0, nil
 	}
 	res, err := r.Run(ctx, []string{p, "ls", "--prunable"}, runner.RunOptions{Timeout: effectiveProbeTimeout(timeout, cacheProbeTimeout), Check: false})
+	if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+		return 0, cerr
+	}
 	if err != nil || res.ReturnCode != 0 {
-		return 0
+		return 0, nil //nolint:nilerr // optional diagnostic count falls back to 0 on mise error
 	}
 	count := 0
 	for line := range strings.SplitSeq(res.Stdout, "\n") {
@@ -200,7 +209,7 @@ func countPrunableMiseTools(ctx context.Context, r runner.Runner, timeout time.D
 			count++
 		}
 	}
-	return count
+	return count, nil
 }
 
 func countAgySessions(home string) int {
@@ -218,7 +227,10 @@ func countAgySessions(home string) int {
 }
 
 func cacheDetails(ctx context.Context, home string, r runner.Runner, timeout time.Duration) ([]CacheUsage, error) {
-	modCache, buildCache := resolveGoCacheDirs(ctx, r, home, timeout)
+	modCache, buildCache, err := resolveGoCacheDirs(ctx, r, home, timeout)
+	if err != nil {
+		return nil, err
+	}
 	probes := []func(context.Context) ([]CacheUsage, error){
 		func(c context.Context) ([]CacheUsage, error) {
 			return inspectDirCache(c, "go-mod-cache", home, modCache)
@@ -235,7 +247,11 @@ func cacheDetails(ctx context.Context, home string, r runner.Runner, timeout tim
 			if err != nil || len(items) == 0 {
 				return items, err
 			}
-			if n := countPrunableMiseTools(c, r, timeout); n > 0 && items[0].Details == "" {
+			n, perr := countPrunableMiseTools(c, r, timeout)
+			if perr != nil {
+				return nil, perr
+			}
+			if n > 0 && items[0].Details == "" {
 				items[0].Details = fmt.Sprintf("%d prunable", n)
 			}
 			return items, nil

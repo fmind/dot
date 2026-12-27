@@ -30,12 +30,12 @@ var (
 	}
 )
 
-func validatePayload(raw string) (map[string]any, error) {
+func validatePayload(raw string) (map[string]any, error) { //allow:dynamic-map validates reviewer output against caller-supplied JSON schema
 	var parsed any
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		return nil, fmt.Errorf("invalid JSON in agy output: %w", err)
 	}
-	payload, ok := parsed.(map[string]any)
+	payload, ok := parsed.(map[string]any) //allow:dynamic-map validates reviewer output against caller-supplied JSON schema
 	if !ok {
 		return nil, errors.New("agy output is not a JSON object")
 	}
@@ -53,7 +53,7 @@ func validatePayload(raw string) (map[string]any, error) {
 			return nil, fmt.Errorf("agy review had %d denied_actions", len(denied))
 		}
 	}
-	structured, ok := payload["structured_output"].(map[string]any)
+	structured, ok := payload["structured_output"].(map[string]any) //allow:dynamic-map validates reviewer output against caller-supplied JSON schema
 	if !ok {
 		return nil, errors.New("agy review missing valid structured_output.verdict")
 	}
@@ -183,7 +183,7 @@ func formatAgyFailure(returnCode int, stdout, stderr string) error {
 	return fmt.Errorf("agy exited with status %d: %s", returnCode, detail)
 }
 
-func runSingleAgent(ctx context.Context, state *app.State, opts Options, agent, settingsJSON, schemaPath, prompt, workDir, runCwd string, timeout time.Duration) (map[string]any, error) {
+func runSingleAgent(ctx context.Context, state *app.State, opts Options, agent, settingsJSON, schemaPath, prompt, workDir, runCwd string, timeout time.Duration) (map[string]any, error) { //allow:dynamic-map validates reviewer output against caller-supplied JSON schema
 	agentOpts := opts
 	agentOpts.Agent = agent
 	args := buildAgyArgs(agentOpts, settingsJSON, schemaPath, prompt, workDir)
@@ -201,7 +201,7 @@ func runSingleAgent(ctx context.Context, state *app.State, opts Options, agent, 
 	return validatePayload(res.Stdout)
 }
 
-func worstVerdict(results []map[string]any) string {
+func worstVerdict(results []map[string]any) string { //allow:dynamic-map validates reviewer output against caller-supplied JSON schema
 	overall := "PASS"
 	for _, r := range results {
 		v, _ := r["verdict"].(string)
@@ -280,7 +280,7 @@ func executeAndRender(ctx context.Context, state *app.State, opts Options, setti
 		return executeSingleAndRender(ctx, state, opts, settingsJSON, schemaPath, prompt, workDir, runCwd, timeout)
 	}
 
-	results, err := runner.RunParallel(ctx, len(opts.Agents), opts.Agents, func(c context.Context, agent string) (map[string]any, error) {
+	results, err := runner.RunParallel(ctx, len(opts.Agents), opts.Agents, func(c context.Context, agent string) (map[string]any, error) { //allow:dynamic-map validates reviewer output against caller-supplied JSON schema
 		out, aerr := runSingleAgent(c, state, opts, agent, settingsJSON, schemaPath, prompt, workDir, runCwd, timeout)
 		if aerr != nil {
 			return nil, fmt.Errorf("%s: %w", agent, aerr)
@@ -290,18 +290,21 @@ func executeAndRender(ctx context.Context, state *app.State, opts Options, setti
 	if err != nil {
 		return err
 	}
-	agentReports := make([]map[string]any, len(opts.Agents))
+	agentReports := make([]map[string]any, len(opts.Agents)) //allow:dynamic-map validates reviewer output against caller-supplied JSON schema
 	for i, agent := range opts.Agents {
-		entry := make(map[string]any, len(results[i])+1)
+		entry := make(map[string]any, len(results[i])+1) //allow:dynamic-map validates reviewer output against caller-supplied JSON schema
 		maps.Copy(entry, results[i])
 		entry["agent"] = agent
 		agentReports[i] = entry
 	}
 	overall := worstVerdict(results)
 	if opts.AsJSON {
-		if err := report.WriteJSON(state.Stdout, map[string]any{
-			"verdict": overall,
-			"agents":  agentReports,
+		if err := report.WriteJSON(state.Stdout, struct {
+			Verdict string           `json:"verdict"`
+			Agents  []map[string]any `json:"agents"` //allow:dynamic-map structured reviewer output obeys external JSON schema
+		}{
+			Verdict: overall,
+			Agents:  agentReports,
 		}); err != nil {
 			return err
 		}

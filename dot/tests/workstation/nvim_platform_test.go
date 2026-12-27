@@ -160,6 +160,9 @@ for _, secret in ipairs({
   ".pi/agent/mcp-auth.json",
   ".sonar/sonarqube-cli/tokens.json",
   ".private.fish",
+  ".npmrc",
+  ".netrc",
+  ".kube/config",
   "tls.key",
 }) do
   vim.o.backup = true
@@ -173,6 +176,28 @@ for _, secret in ipairs({
   assert(vim.bo.modeline == false, secret .. " kept modeline")
   assert(vim.o.shada == "", secret .. " kept shada")
 end
+
+-- Off-window bufload must still protect the target buffer without mutating the current buffer.
+local safe_buf = vim.api.nvim_get_current_buf()
+vim.cmd.edit(vim.env.WORK_DIR .. "/app.py")
+safe_buf = vim.api.nvim_get_current_buf()
+local bg_buf = vim.fn.bufadd(vim.env.WORK_DIR .. "/.env.bg")
+vim.fn.bufload(bg_buf)
+assert(vim.bo[bg_buf].swapfile == false, "off-window bufload kept swapfile")
+assert(vim.bo[bg_buf].undofile == false, "off-window bufload kept undofile")
+assert(vim.bo[safe_buf].swapfile == true, "off-window bufload clobbered current buffer swapfile")
+
+-- Saving a safe buffer to a secret path via BufWritePre must trigger protection.
+vim.o.backup = true
+vim.o.writebackup = true
+vim.o.shada = "!,'100,<50,s10,h"
+local save_buf = vim.api.nvim_create_buf(true, false)
+vim.api.nvim_buf_set_name(save_buf, vim.env.WORK_DIR .. "/.env.saved")
+vim.api.nvim_exec_autocmds("BufWritePre", { buffer = save_buf })
+assert(vim.bo[save_buf].swapfile == false, "BufWritePre kept swapfile")
+assert(vim.bo[save_buf].undofile == false, "BufWritePre kept undofile")
+assert(vim.bo[save_buf].modeline == false, "BufWritePre kept modeline")
+assert(vim.o.shada == "", "BufWritePre kept shada")
 `, 30*time.Second,
 		"AUTOCMD_CONFIG="+filepath.Join(testkit.RepoRoot(t), "dot_config/nvim/lua/config/autocmds.lua"),
 		"WORK_DIR="+tmp,

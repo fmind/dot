@@ -43,8 +43,9 @@ if tool == "mise":
             record("global-install")
             if os.environ.get("FAIL_STEP") == "global-install":
                 raise SystemExit(42)
+            mise_data = Path(os.environ.get("MISE_DATA_DIR") or (home / ".local/share/mise"))
             for shim in ("bat", "supagents"):
-                target = home / ".local/share/mise/shims" / shim
+                target = mise_data / "shims" / shim
                 target.parent.mkdir(parents=True, exist_ok=True)
                 if not target.exists():
                     target.symlink_to(__file__)

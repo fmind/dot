@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 
@@ -46,8 +47,10 @@ func promptPasswordWithCancelReader(
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		fd := int(os.Stdin.Fd())
-		if f, ok := stdin.(*os.File); ok {
+		fd := -1
+		if stdin == nil {
+			fd = int(os.Stdin.Fd())
+		} else if f, ok := stdin.(*os.File); ok {
 			fd = int(f.Fd())
 		}
 		var savedTerm *term.State
@@ -59,9 +62,8 @@ func promptPasswordWithCancelReader(
 		var mu sync.Mutex
 		canceled := false
 		promptDone := make(chan struct{})
-		watcherDone := make(chan struct{})
-		go func() {
-			defer close(watcherDone)
+		var wg sync.WaitGroup
+		wg.Go(func() {
 			select {
 			case <-ctx.Done():
 				mu.Lock()
@@ -81,10 +83,10 @@ func promptPasswordWithCancelReader(
 				onExit(130)
 			case <-promptDone:
 			}
-		}()
+		})
 		b, err := readPassword(fd)
 		close(promptDone)
-		<-watcherDone
+		wg.Wait()
 		mu.Lock()
 		if !canceled {
 			_, _ = io.WriteString(stderr, "\n")
@@ -106,7 +108,7 @@ func secretDepsFrom(c *cli.Command, stdin io.Reader) secret.Deps {
 }
 
 func splitExecNamesAndCmd(rest []string) (names, cmd []string, ok bool) {
-	ddIdx := indexDashDash(rest)
+	ddIdx := slices.Index(rest, "--")
 	if ddIdx <= 0 {
 		return nil, nil, false
 	}
@@ -120,15 +122,6 @@ func splitExecNamesAndCmd(rest []string) (names, cmd []string, ok bool) {
 	return rest[:ddIdx], rest[ddIdx+1:], true
 }
 
-func indexDashDash(args []string) int {
-	for i, a := range args {
-		if a == "--" {
-			return i
-		}
-	}
-	return -1
-}
-
 func secretExecCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	return &cli.Command{
 		Name:            "exec",
@@ -136,7 +129,7 @@ func secretExecCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		ArgsUsage:       "NAME [NAME...] -- COMMAND [ARGS...]",
 		Description:     "Reads each secret from env first or a 0600/0400 file under ~/.config/dot/secrets/. Use '--' before COMMAND when injecting multiple secrets or child flags.\n\nExamples: dot secret exec API_KEY -- env · dot secret exec KEY_A KEY_B -- sh -c 'run'",
 		SkipFlagParsing: true,
-		Metadata:        map[string]any{metaStopPrescanAtPositional: true},
+		Metadata:        map[string]any{metaStopPrescanAtPositional: true}, //allow:dynamic-map required by urfave/cli/v3 Command.Metadata field type
 		OnUsageError:    onUsage,
 		Action: func(_ context.Context, c *cli.Command) error {
 			rest := c.Args().Slice()

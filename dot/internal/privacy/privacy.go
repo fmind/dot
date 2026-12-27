@@ -14,7 +14,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/sync/errgroup"
 
@@ -71,28 +73,38 @@ func isSkippedRel(rel string) bool {
 }
 
 func scanRegularFile(rootFS *os.Root, rel string, matcher tokenMatcher) []string {
-	info, err := rootFS.Lstat(rel)
+	linfo, lerr := rootFS.Lstat(rel)
+	if lerr != nil {
+		if errors.Is(lerr, os.ErrNotExist) {
+			return nil
+		}
+		return []string{fmt.Sprintf("%s: unreadable file (%v)", rel, lerr)}
+	}
+	if linfo.Mode()&os.ModeSymlink != 0 {
+		target, rerr := rootFS.Readlink(rel)
+		if rerr != nil {
+			return []string{fmt.Sprintf("%s: unreadable symlink (%v)", rel, rerr)}
+		}
+		return scanPathLabel(rel, target, matcher, "symlink target")
+	}
+	if !linfo.Mode().IsRegular() {
+		return nil
+	}
+	f, err := rootFS.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return []string{fmt.Sprintf("%s: unreadable file (%v)", rel, err)}
 	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		target, err := rootFS.Readlink(rel)
-		if err != nil {
-			return []string{fmt.Sprintf("%s: unreadable symlink (%v)", rel, err)}
-		}
-		return scanPathLabel(rel, target, matcher, "symlink target")
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return []string{fmt.Sprintf("%s: unreadable file (%v)", rel, err)}
 	}
 	if !info.Mode().IsRegular() {
 		return nil
 	}
-	f, err := rootFS.Open(rel)
-	if err != nil {
-		return []string{fmt.Sprintf("%s: unreadable file (%v)", rel, err)}
-	}
-	defer func() { _ = f.Close() }()
 	head := make([]byte, 8192)
 	n, err := io.ReadFull(f, head)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
@@ -101,6 +113,12 @@ func scanRegularFile(rootFS *os.Root, rel string, matcher tokenMatcher) []string
 	head = head[:n]
 	if bytes.IndexByte(head, 0) >= 0 {
 		return nil
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		if !utf8.Valid(head) {
+			return nil
+		}
+		return scanTextWith(rel, string(head), matcher)
 	}
 	var buf bytes.Buffer
 	if info.Size() > int64(n) && info.Size() <= maxTextBlobSize {
@@ -116,8 +134,11 @@ func scanRegularFile(rootFS *os.Root, rel string, matcher tokenMatcher) []string
 	return scanBlobBytes(rel, buf.Bytes(), matcher)
 }
 
-func walkNonGitFiles(root string) (rels, errsOut []string) {
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+func walkNonGitFiles(ctx context.Context, root string) (rels, errsOut []string, err error) {
+	walkErr := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
 		if err != nil {
 			errsOut = append(errsOut, fmt.Sprintf("%s: unreadable directory (%v)", p, err))
 			return nil
@@ -134,8 +155,11 @@ func walkNonGitFiles(root string) (rels, errsOut []string) {
 		}
 		return nil
 	})
+	if walkErr != nil {
+		return nil, nil, walkErr
+	}
 	slices.Sort(rels)
-	return rels, errsOut
+	return rels, errsOut, nil
 }
 
 func scanWorktreeFiles(ctx context.Context, root string, rels []string, matcher tokenMatcher) ([]string, error) {
@@ -206,7 +230,11 @@ func scanRoot(ctx context.Context, root string, matcher tokenMatcher, r runner.R
 			return nil, err
 		}
 	} else {
-		rels, listErrs = walkNonGitFiles(root)
+		var err error
+		rels, listErrs, err = walkNonGitFiles(ctx, root)
+		if err != nil {
+			return nil, err
+		}
 	}
 	findings = append(findings, listErrs...)
 	slices.Sort(rels)

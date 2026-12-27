@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -123,12 +124,7 @@ func driftFor(st repoState, opts BaselineOptions) (drift, notes []string, writes
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	keys := make([]string, 0, len(expected))
-	for k := range expected {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(expected)) {
 		wantJSON := mustJSONString(expected[k])
 		gotJSON := mustJSONString(st.report[k])
 		if wantJSON != gotJSON {
@@ -164,13 +160,9 @@ func resolveRequestedSecrets(state *app.State, names []string) (map[string]strin
 	return resolved, nil
 }
 
-func applyState(ctx context.Context, c *client, st repoState, opts BaselineOptions, writeBaseline bool, resolvedSecrets map[string]string) error {
+func applyState(ctx context.Context, c *client, st repoState, opts BaselineOptions, writeBaseline bool, writes []plannedWrite, secretWrites []string, resolvedSecrets map[string]string) error {
 	if prob := duplicates(st); prob != "" {
 		return errors.New(prob + "; nothing was changed")
-	}
-	_, _, writes, secretWrites, err := plan(st, opts)
-	if err != nil {
-		return err
 	}
 	if writeBaseline {
 		args := []string{"repo", "edit", st.repository}
@@ -230,7 +222,7 @@ func applyOrCheckRepo(ctx context.Context, state *app.State, c *client, before r
 			return repoCheckResult{}, err
 		}
 	}
-	if err := applyState(ctx, c, before, opts, len(drift) > 0, resolvedSecrets); err != nil {
+	if err := applyState(ctx, c, before, opts, len(drift) > 0, writes, secretWrites, resolvedSecrets); err != nil {
 		return repoCheckResult{}, err
 	}
 	synced := slices.Clone(secretWrites)
@@ -349,9 +341,8 @@ func runOwner(ctx context.Context, state *app.State, c *client, opts BaselineOpt
 			if cerr := runner.CanceledErr(gctx, rerr); cerr != nil {
 				return outcome{}, cerr
 			}
-			okFalse := false
 			return outcome{
-				rep:    RepoReport{Repository: repo, OK: &okFalse, Error: rerr.Error()},
+				rep:    RepoReport{Repository: repo, OK: new(false), Error: rerr.Error()},
 				failed: true,
 			}, nil
 		}

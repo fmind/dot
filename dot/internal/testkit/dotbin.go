@@ -43,6 +43,13 @@ func DotBinary(tb testing.TB) string {
 // When version is non-empty it overrides buildinfo.VersionTarget via -ldflags.
 func DotBinaryWithVersion(tb testing.TB, version string) string {
 	tb.Helper()
+	if version == "" {
+		if prebuilt := strings.TrimSpace(os.Getenv("DOT_TEST_BINARY")); prebuilt != "" {
+			if info, err := os.Stat(prebuilt); err == nil && info.Mode().IsRegular() { //nolint:gosec // G703: test helper honors caller-supplied DOT_TEST_BINARY.
+				return prebuilt
+			}
+		}
+	}
 	root := RepoRoot(tb)
 	env := RealHomeEnv(tb, "GOTOOLCHAIN=local")
 	cover := strings.TrimSpace(os.Getenv("DOT_TEST_GOCOVERDIR")) != ""
@@ -98,7 +105,7 @@ func buildDotBinary(root string, env []string, version string, cover bool) cache
 
 	//nolint:gosec // G204: compiles this repository's dot/cmd/dot binary once for integration tests.
 	cmd := exec.CommandContext(ctx, goBin, args...)
-	cmd.Env = env
+	cmd.Env = EnvWith(env, "CGO_ENABLED=0")
 	var output bytes.Buffer
 	cmd.Stdout = &output
 	cmd.Stderr = &output

@@ -244,6 +244,15 @@ type attachmentData struct {
 	data      []byte
 }
 
+func hasControlChar(s string) bool {
+	for i := range len(s) {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
 func validateAttachment(path string) (string, os.FileInfo, error) {
 	resolved, err := fsx.RejectSymlinkChain(path, "attachment")
 	if err != nil {
@@ -251,6 +260,9 @@ func validateAttachment(path string) (string, os.FileInfo, error) {
 			return "", nil, fmt.Errorf("attachment not found: %s", path)
 		}
 		return "", nil, err
+	}
+	if hasControlChar(filepath.Base(path)) {
+		return "", nil, fmt.Errorf("attachment filename must not contain control characters: %s", filepath.Base(path))
 	}
 	info, err := os.Stat(resolved)
 	if err != nil || !info.Mode().IsRegular() {
@@ -359,13 +371,13 @@ type ComposedDraft struct {
 // ComposeInput holds parameters for ComposeDraftPayload.
 type ComposeInput struct {
 	BodyHTML    string
-	SendAs      map[string]any
+	SendAs      map[string]any //allow:dynamic-map carries opaque Gmail API sendAs and parent message JSON
 	To          []string
 	Cc          []string
 	Bcc         []string
 	Remove      []string
 	Subject     string
-	ParentMsg   map[string]any
+	ParentMsg   map[string]any //allow:dynamic-map carries opaque Gmail API sendAs and parent message JSON
 	ReplyAll    bool
 	Attachments []string
 }
@@ -492,10 +504,15 @@ func ComposeDraftPayload(in ComposeInput) (ComposedDraft, error) {
 		msg.Write(buildAlternativePart(altBoundary, plainBody, htmlBody))
 		msg.WriteString("\r\n")
 		for _, att := range atts {
+			ct := mime.FormatMediaType(att.mediaType, map[string]string{"name": att.name})
+			cd := mime.FormatMediaType("attachment", map[string]string{"filename": att.name})
+			if ct == "" || cd == "" {
+				return ComposedDraft{}, fmt.Errorf("invalid attachment MIME header for %q", att.name)
+			}
 			fmt.Fprintf(&msg, "--%s\r\n", mixedBoundary)
-			fmt.Fprintf(&msg, "Content-Type: %s\r\n", mime.FormatMediaType(att.mediaType, map[string]string{"name": att.name}))
+			fmt.Fprintf(&msg, "Content-Type: %s\r\n", ct)
 			msg.WriteString("Content-Transfer-Encoding: base64\r\n")
-			fmt.Fprintf(&msg, "Content-Disposition: %s\r\n\r\n", mime.FormatMediaType("attachment", map[string]string{"filename": att.name}))
+			fmt.Fprintf(&msg, "Content-Disposition: %s\r\n\r\n", cd)
 			writeWrappedBase64(&msg, att.data)
 		}
 		fmt.Fprintf(&msg, "--%s--\r\n", mixedBoundary)

@@ -11,7 +11,7 @@ Use modern Go standard library features instead of legacy helpers or avoidable d
 
 ### Modern stdlib additions
 
-- **`encoding/json/v2`**: Default JSON engine (`Marshal`, `Unmarshal`, `MarshalWrite`, `UnmarshalRead`), choosing `omitzero` vs `omitempty` deliberately against the wire contract.
+- **`encoding/json/v2`**: Default JSON engine (`Marshal`, `Unmarshal`, `MarshalWrite`, `UnmarshalRead`). Pick `omitzero` vs `omitempty` deliberately and decode into typed structs.
 - **Stdlib `uuid`**: Use `import "uuid"` (`uuid.New()`, `uuid.NewV7()`, `uuid.Parse()`) per RFC 9562 instead of direct `github.com/google/uuid` imports.
 - **`new(expr)`**: Construct pointers to initialized values directly (such as `new("hello")` or `new(42)`) instead of writing `ptr[T]` helpers.
 - **Generic methods and promoted selectors**: Attach type parameters directly to methods on concrete types when natural (interface methods still forbid them) and use promoted field selectors in composite literals.

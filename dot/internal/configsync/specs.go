@@ -12,6 +12,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/jsonc"
 	"github.com/fmind/dot/dot/internal/policy"
@@ -88,8 +90,8 @@ func expandValue(val any, home, specPath string) (any, error) {
 			out[i] = v
 		}
 		return out, nil
-	case map[string]any:
-		out := make(map[string]any, len(x))
+	case map[string]any: //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
+		out := make(map[string]any, len(x)) //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
 		for k, val := range x {
 			v, err := expandValue(val, home, specPath)
 			if err != nil {
@@ -103,7 +105,7 @@ func expandValue(val any, home, specPath string) (any, error) {
 	}
 }
 
-func validateSpecObject(specPath string, obj map[string]any) error {
+func validateSpecObject(specPath string, obj map[string]any) error { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
 	var unknown []string
 	for k := range obj {
 		if !slices.Contains(allowedSpecKeys, k) {
@@ -133,7 +135,7 @@ func validateSpecObject(specPath string, obj map[string]any) error {
 	}
 	for _, field := range []string{"defaults", "managed"} {
 		if fv, ok := obj[field]; ok && fv != nil {
-			if _, ok := fv.(map[string]any); !ok {
+			if _, ok := fv.(map[string]any); !ok { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
 				return errors.New(specPath + ": " + field + " must be an object")
 			}
 		}
@@ -141,7 +143,7 @@ func validateSpecObject(specPath string, obj map[string]any) error {
 	return validateSpecRemove(specPath, obj)
 }
 
-func validateSpecEnum(specPath string, obj map[string]any, key, errPrefix string, allowed ...string) error {
+func validateSpecEnum(specPath string, obj map[string]any, key, errPrefix string, allowed ...string) error { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
 	val, ok := obj[key]
 	if !ok {
 		return nil
@@ -153,7 +155,7 @@ func validateSpecEnum(specPath string, obj map[string]any, key, errPrefix string
 	return nil
 }
 
-func validateSpecRemove(specPath string, obj map[string]any) error {
+func validateSpecRemove(specPath string, obj map[string]any) error { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
 	rv, ok := obj["remove"]
 	if !ok || rv == nil {
 		return nil
@@ -170,7 +172,7 @@ func validateSpecRemove(specPath string, obj map[string]any) error {
 	return nil
 }
 
-func loadSpec(specPath string) (map[string]any, error) {
+func loadSpec(specPath string) (map[string]any, error) { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
 	data, err := fsx.ReadRootFile(filepath.Dir(specPath), filepath.Base(specPath))
 	if err != nil {
 		return nil, err
@@ -185,7 +187,7 @@ func loadSpec(specPath string) (map[string]any, error) {
 	return obj, nil
 }
 
-func mergeLoadedSpec(specPath, target string, spec map[string]any, existingText, home string) (rendered, status string, err error) {
+func mergeLoadedSpec(specPath, target string, spec map[string]any, existingText, home string) (rendered, status string, err error) { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
 	format := "json"
 	if fv, ok := spec["format"].(string); ok {
 		format = fv
@@ -194,23 +196,23 @@ func mergeLoadedSpec(specPath, target string, spec map[string]any, existingText,
 	if err != nil {
 		return "", "", err
 	}
-	defaults := map[string]any{}
-	if dv, ok := spec["defaults"].(map[string]any); ok {
+	defaults := map[string]any{}                         //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
+	if dv, ok := spec["defaults"].(map[string]any); ok { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
 		exp, err := expandValue(dv, home, specPath)
 		if err != nil {
 			return "", "", err
 		}
-		if obj, ok := exp.(map[string]any); ok {
+		if obj, ok := exp.(map[string]any); ok { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
 			defaults = obj
 		}
 	}
-	managed := map[string]any{}
-	if mv, ok := spec["managed"].(map[string]any); ok {
+	managed := map[string]any{}                         //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
+	if mv, ok := spec["managed"].(map[string]any); ok { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
 		exp, err := expandValue(mv, home, specPath)
 		if err != nil {
 			return "", "", err
 		}
-		if obj, ok := exp.(map[string]any); ok {
+		if obj, ok := exp.(map[string]any); ok { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
 			managed = obj
 		}
 	}
@@ -228,8 +230,15 @@ func mergeLoadedSpec(specPath, target string, spec map[string]any, existingText,
 	return jsonc.FormatObject(desired), "changed", nil
 }
 
+const maxSpecFileBytes = 4 << 20
+
 func readRegularUTF8(p, label string) (string, error) {
-	data, err := fsx.ReadRootFile(filepath.Dir(p), filepath.Base(p))
+	root, err := os.OpenRoot(filepath.Dir(p))
+	if err != nil {
+		return "", fmt.Errorf("failed to read %s %s: %w", label, p, err)
+	}
+	defer func() { _ = root.Close() }()
+	data, err := fsx.ReadRootFileBounded(root, filepath.Base(p), maxSpecFileBytes)
 	if err != nil {
 		return "", fmt.Errorf("failed to read %s %s: %w", label, p, err)
 	}
@@ -243,13 +252,13 @@ func ensurePrivateParents(dir, home string) error {
 	if err := fsx.RejectSymlinkPath(dir, home, "config directory"); err != nil {
 		return err
 	}
-	if info, err := os.Stat(dir); err == nil && info.IsDir() {
+	if info, err := os.Lstat(dir); err == nil && info.IsDir() {
 		return nil
 	}
 	var missing []string
 	cur := dir
 	for cur != home && cur != filepath.Dir(cur) {
-		if _, err := os.Stat(cur); err == nil {
+		if _, err := os.Lstat(cur); err == nil {
 			break
 		}
 		missing = append(missing, cur)
@@ -259,9 +268,17 @@ func ensurePrivateParents(dir, home string) error {
 		if err := os.Mkdir(part, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 			return err
 		}
-		if err := os.Chmod(part, 0o700); err != nil { //nolint:gosec // G302: private parent directory requires execute bit
+		dirFD, st, err := fsx.OpenOwnedDir(part)
+		if err != nil {
 			return err
 		}
+		if st.Mode&0o7777 != 0o700 {
+			if cerr := unix.Fchmod(dirFD, 0o700); cerr != nil {
+				_ = unix.Close(dirFD)
+				return cerr
+			}
+		}
+		_ = unix.Close(dirFD)
 	}
 	return nil
 }
@@ -270,7 +287,7 @@ func displayTargetLabel(target, home string) string {
 	return filepath.ToSlash(report.DisplayPathInHome(target, home))
 }
 
-func parseSpecMode(specPath string, spec map[string]any) (os.FileMode, error) {
+func parseSpecMode(specPath string, spec map[string]any) (os.FileMode, error) { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
 	modeStr := "0600"
 	if ms, ok := spec["mode"].(string); ok {
 		modeStr = ms

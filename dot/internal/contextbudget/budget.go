@@ -156,11 +156,7 @@ func resolveGlobalRoots(globalRoot, source, home string) (agents, skills, subage
 			return "", "", "", err
 		}
 		if !isValidContextSource(src) {
-			hint := "Pass --source <dir> pointing to the fmind/dot repository root."
-			if filepath.Base(src) == "dot" && isValidContextSource(filepath.Dir(src)) {
-				hint = "Pass --source .. when running with go -C dot."
-			}
-			return "", "", "", errs.NewNotFound("invalid dot source: "+src+"; expected skills/ and dot_agents/AGENTS.md", hint)
+			return "", "", "", app.SourceNotFoundError("invalid dot source: "+src+"; expected skills/ and dot_agents/AGENTS.md", src, isValidContextSource)
 		}
 		return filepath.Join(src, "dot_agents", "AGENTS.md"), filepath.Join(src, "skills"), filepath.Join(src, "dot_agents", "supagents"), nil
 	}
@@ -174,8 +170,43 @@ func resolveGlobalRoots(globalRoot, source, home string) (agents, skills, subage
 	return filepath.Join(root, "AGENTS.md"), filepath.Join(root, "skills"), filepath.Join(root, "supagents"), nil
 }
 
+// GlobalScope caches resolved global instruction, skill, and subagent paths and entries across multiple BuildReportWithGlobal calls.
+type GlobalScope struct {
+	Agents    string
+	Skills    string
+	Subagents string
+	Entries   []Entry
+}
+
+// LoadGlobalScope resolves and measures the global context scope once for reuse across repositories.
+func LoadGlobalScope(globalRoot, source, home string) (GlobalScope, error) {
+	globalAgents, globalSkills, globalSubagents, err := resolveGlobalRoots(globalRoot, source, home)
+	if err != nil {
+		return GlobalScope{}, err
+	}
+	entries, err := scopeEntries(globalAgents, globalSkills, globalSubagents, "global")
+	if err != nil {
+		return GlobalScope{}, err
+	}
+	return GlobalScope{
+		Agents:    globalAgents,
+		Skills:    globalSkills,
+		Subagents: globalSubagents,
+		Entries:   entries,
+	}, nil
+}
+
 // BuildReport computes discovery token budgets and duplicate names across global and project scopes.
 func BuildReport(project, globalRoot, source, home string) (Report, error) {
+	global, err := LoadGlobalScope(globalRoot, source, home)
+	if err != nil {
+		return Report{}, err
+	}
+	return BuildReportWithGlobal(project, global, home)
+}
+
+// BuildReportWithGlobal computes discovery token budgets and duplicates reusing a preloaded GlobalScope.
+func BuildReportWithGlobal(project string, global GlobalScope, home string) (Report, error) {
 	if project == "" {
 		project = "."
 	}
@@ -186,18 +217,11 @@ func BuildReport(project, globalRoot, source, home string) (Report, error) {
 	if !isDirFollowing(proj) {
 		return Report{}, errors.New("project directory does not exist: " + proj)
 	}
-	globalAgents, globalSkills, globalSubagents, err := resolveGlobalRoots(globalRoot, source, home)
-	if err != nil {
-		return Report{}, err
-	}
+	globalAgents, globalSkills, globalSubagents, globalEntries := global.Agents, global.Skills, global.Subagents, global.Entries
 	localAgents := filepath.Join(proj, "AGENTS.md")
 	localSkills := filepath.Join(proj, ".agents", "skills")
 	localSubagents := filepath.Join(proj, ".agents", "supagents")
 
-	globalEntries, err := scopeEntries(globalAgents, globalSkills, globalSubagents, "global")
-	if err != nil {
-		return Report{}, err
-	}
 	localEntries, err := scopeEntries(localAgents, localSkills, localSubagents, "local")
 	if err != nil {
 		return Report{}, err

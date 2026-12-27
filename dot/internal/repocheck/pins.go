@@ -5,11 +5,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/fmind/dot/dot/internal/errs"
+)
+
+var (
+	goToolReqCapslockRe = regexp.MustCompile(`(?m)\bgithub\.com/google/capslock\s+(v\d+\.\d+\.\d+)\b`)
+	goToolReqGovulnRe   = regexp.MustCompile(`(?m)\bgolang\.org/x/vuln\s+(v\d+\.\d+\.\d+)\b`)
 )
 
 var canonicalTools = []string{
@@ -38,6 +44,7 @@ var canonicalTools = []string{
 type CanonicalPins struct {
 	MinMiseVersion       string
 	GovulncheckVersion   string
+	CapslockVersion      string
 	CanonicalGoMinor     string
 	CanonicalPythonMinor string
 	Tools                map[string]string
@@ -62,13 +69,13 @@ func isValidDotSource(dir string) bool {
 }
 
 // ReadSingleLockedVersion returns the locked version string when lock contains exactly one entry for name.
-func ReadSingleLockedVersion(lock map[string]any, name string) string {
-	tools, _ := lock["tools"].(map[string]any)
+func ReadSingleLockedVersion(lock map[string]any, name string) string { //allow:dynamic-map decodes dynamic mise.toml and mise.lock TOML tables
+	tools, _ := lock["tools"].(map[string]any) //allow:dynamic-map decodes dynamic mise.toml and mise.lock TOML tables
 	entries, ok := tools[name].([]any)
 	if !ok || len(entries) != 1 {
 		return ""
 	}
-	entry, ok := entries[0].(map[string]any)
+	entry, ok := entries[0].(map[string]any) //allow:dynamic-map decodes dynamic mise.toml and mise.lock TOML tables
 	if !ok {
 		return ""
 	}
@@ -98,7 +105,7 @@ func LoadCanonicalPins(source string) (CanonicalPins, error) {
 	if err != nil {
 		return CanonicalPins{}, fmt.Errorf("read %s/mise.toml: %w", source, err)
 	}
-	var miseDoc map[string]any
+	var miseDoc map[string]any //allow:dynamic-map decodes dynamic mise.toml and mise.lock TOML tables
 	if err := toml.Unmarshal(miseRaw, &miseDoc); err != nil {
 		return CanonicalPins{}, fmt.Errorf("parse %s/mise.toml: %w", source, err)
 	}
@@ -106,9 +113,19 @@ func LoadCanonicalPins(source string) (CanonicalPins, error) {
 	if mv, ok := miseDoc["min_version"].(string); ok {
 		pins.MinMiseVersion = strings.TrimSpace(mv)
 	}
-	if vars, ok := miseDoc["vars"].(map[string]any); ok {
+	if vars, ok := miseDoc["vars"].(map[string]any); ok { //allow:dynamic-map TOML config table decoded dynamically
 		if gv, ok := vars["govulncheck_version"].(string); ok {
 			pins.GovulncheckVersion = strings.TrimSpace(gv)
+		}
+	}
+	if raw, err := rootFS.ReadFile(filepath.FromSlash("dot/tools/govulncheck.mod")); err == nil {
+		if m := goToolReqGovulnRe.FindSubmatch(raw); m != nil {
+			pins.GovulncheckVersion = string(m[1])
+		}
+	}
+	if raw, err := rootFS.ReadFile(filepath.FromSlash("dot/tools/capslock.mod")); err == nil {
+		if m := goToolReqCapslockRe.FindSubmatch(raw); m != nil {
+			pins.CapslockVersion = string(m[1])
 		}
 	}
 
@@ -116,7 +133,7 @@ func LoadCanonicalPins(source string) (CanonicalPins, error) {
 	if err != nil {
 		return CanonicalPins{}, fmt.Errorf("read %s/mise.lock: %w", source, err)
 	}
-	var lockDoc map[string]any
+	var lockDoc map[string]any //allow:dynamic-map decodes dynamic mise.toml and mise.lock TOML tables
 	if err := toml.Unmarshal(lockRaw, &lockDoc); err != nil {
 		return CanonicalPins{}, fmt.Errorf("parse %s/mise.lock: %w", source, err)
 	}

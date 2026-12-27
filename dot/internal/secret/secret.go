@@ -80,7 +80,7 @@ func defaultDeps(d *Deps) {
 	}
 	if d.PromptFn == nil {
 		d.PromptFn = func(prompt string) (string, error) {
-			fd := int(os.Stdin.Fd())
+			fd := -1
 			if f, ok := d.Stdin.(*os.File); ok {
 				fd = int(f.Fd())
 			}
@@ -130,6 +130,21 @@ func decodeSecret(name string, raw []byte) (string, error) {
 	return val, nil
 }
 
+func validateAndDedupeNames(names []string) ([]string, error) {
+	deduped := make([]string, 0, len(names))
+	seen := make(map[string]struct{}, len(names))
+	for _, n := range names {
+		if err := ValidateName(n); err != nil {
+			return nil, err
+		}
+		if _, ok := seen[n]; !ok {
+			seen[n] = struct{}{}
+			deduped = append(deduped, n)
+		}
+	}
+	return deduped, nil
+}
+
 func openSecretsDir(home, name string, create bool) (int, error) {
 	secretsDir := filepath.Join(home, secretsRel)
 	if err := fsx.RejectSymlinkPath(secretsDir, home, "secret directory"); err != nil {
@@ -143,7 +158,7 @@ func openSecretsDir(home, name string, create bool) (int, error) {
 	fd, st, err := fsx.OpenOwnedDir(secretsDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return -1, errors.New(name + ": cannot read personal secret; configure ~/.config/dot/secrets/" + name)
+			return -1, fmt.Errorf("%s: cannot read personal secret; configure ~/.config/dot/secrets/%s: %w", name, name, os.ErrNotExist)
 		}
 		return -1, errors.New(name + ": personal secret directory must be an owner-only directory (chmod 700)")
 	}
@@ -235,14 +250,13 @@ func Check(names []string, asJSON bool, d Deps) error {
 	if len(names) == 0 {
 		return errs.NewUsage("usage: dot secret check [-j|--json] NAME [NAME...]")
 	}
-	for _, n := range names {
-		if err := ValidateName(n); err != nil {
-			return err
-		}
+	deduped, err := validateAndDedupeNames(names)
+	if err != nil {
+		return err
 	}
-	entries := make([]Entry, 0, len(names))
+	entries := make([]Entry, 0, len(deduped))
 	passed := true
-	for _, n := range names {
+	for _, n := range deduped {
 		_, src, err := resolveSecret(d.Home, n)
 		if err != nil {
 			passed = false
@@ -484,7 +498,7 @@ func writeSecretAt(ctx context.Context, dirFD int, name string, content []byte) 
 }
 
 func handleDeleteDirError(names []string, dirErr error, asJSON bool, d Deps) error {
-	isMissing := strings.Contains(dirErr.Error(), "cannot read personal secret")
+	isMissing := errors.Is(dirErr, os.ErrNotExist)
 	entries := make([]Entry, 0, len(names))
 	for _, n := range names {
 		if !asJSON {
@@ -530,16 +544,9 @@ func Delete(names []string, asJSON bool, d Deps) error {
 	if len(names) == 0 {
 		return errs.NewUsage("usage: dot secret delete [-j|--json] NAME [NAME...]")
 	}
-	deduped := make([]string, 0, len(names))
-	seen := make(map[string]struct{}, len(names))
-	for _, n := range names {
-		if err := ValidateName(n); err != nil {
-			return err
-		}
-		if _, ok := seen[n]; !ok {
-			seen[n] = struct{}{}
-			deduped = append(deduped, n)
-		}
+	deduped, err := validateAndDedupeNames(names)
+	if err != nil {
+		return err
 	}
 	dirFD, dirErr := openSecretsDir(d.Home, deduped[0], false)
 	if dirErr != nil {
@@ -651,16 +658,9 @@ func RunExecMany(names, cmd []string, d Deps) error {
 	if len(names) == 0 {
 		return errs.NewUsage("usage: dot secret exec NAME [NAME...] -- COMMAND [ARGS...]")
 	}
-	deduped := make([]string, 0, len(names))
-	seen := make(map[string]struct{}, len(names))
-	for _, n := range names {
-		if err := ValidateName(n); err != nil {
-			return err
-		}
-		if _, ok := seen[n]; !ok {
-			seen[n] = struct{}{}
-			deduped = append(deduped, n)
-		}
+	deduped, err := validateAndDedupeNames(names)
+	if err != nil {
+		return err
 	}
 	if len(cmd) == 0 {
 		return errs.NewUsage("missing COMMAND after --")

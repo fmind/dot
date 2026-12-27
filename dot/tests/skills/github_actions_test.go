@@ -125,7 +125,7 @@ func TestCITemplateSupportsReusableNonEditableReleaseGating(t *testing.T) {
 			gotOS[osName] = true
 		}
 	}
-	for _, wantOS := range []string{"ubuntu-26.04", "macos-15", "windows-2025"} {
+	for _, wantOS := range []string{"ubuntu-26.04", "macos-26", "windows-2025"} {
 		if !gotOS[wantOS] {
 			t.Fatalf("ci-go.yml matrix missing %s (got %v)", wantOS, gotOS)
 		}

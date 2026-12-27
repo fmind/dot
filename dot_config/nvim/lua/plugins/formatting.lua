@@ -32,6 +32,8 @@ return {
         opts.formatters_by_ft[filetype] = { "dprint", lsp_format = "fallback" }
       end
       -- Ruff is the single Python formatting and import-order owner.
+      opts.formatters.ruff_organize_imports = guarded_formatter("ruff")
+      opts.formatters.ruff_format = guarded_formatter("ruff")
       opts.formatters_by_ft.python = { "ruff_organize_imports", "ruff_format" }
       -- golangci-lint v2 fmt owns both gofumpt and goimports in one precompiled binary;
       -- omit go.mod so repos without .golangci.* fall back to gopls instead of silent no-op.

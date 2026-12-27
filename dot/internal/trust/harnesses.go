@@ -24,14 +24,25 @@ var (
 )
 
 func readTrustText(p string) (string, error) {
-	_, exists, err := fsx.LstatRegular(p, "trust file")
-	if err != nil || !exists {
-		return "", err
-	}
-	data, err := fsx.ReadRootFile(filepath.Dir(p), filepath.Base(p))
+	const maxTrustFileBytes = 4 << 20
+	root, err := os.OpenRoot(filepath.Dir(p))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", nil
+		}
+		return "", fmt.Errorf("failed to read trust file %s: %w", p, err)
+	}
+	defer func() { _ = root.Close() }()
+	data, err := fsx.ReadRootFileBounded(root, filepath.Base(p), maxTrustFileBytes)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", nil
+		}
+		if errors.Is(err, fsx.ErrSymlink) {
+			return "", fmt.Errorf("refusing symlinked trust file: %s (%w)", p, fsx.ErrSymlink)
+		}
+		if errors.Is(err, fsx.ErrNotRegular) {
+			return "", fmt.Errorf("refusing non-regular trust file: %s (%w)", p, fsx.ErrNotRegular)
 		}
 		return "", fmt.Errorf("failed to read trust file %s: %w", p, err)
 	}
@@ -188,7 +199,7 @@ func agyProjectFolders(p, text string) (map[string]struct{}, error) {
 	if !exists || pr == nil {
 		return out, nil
 	}
-	prObj, ok := pr.(map[string]any)
+	prObj, ok := pr.(map[string]any) //allow:dynamic-map edits arbitrary harness project JSONC objects via jsonc.FormatObject
 	if !ok {
 		return nil, errors.New(p + ": projectResources.resources must be a JSON array of objects")
 	}
@@ -201,13 +212,13 @@ func agyProjectFolders(p, text string) (map[string]struct{}, error) {
 		return nil, errors.New(p + ": projectResources.resources must be a JSON array of objects")
 	}
 	for _, entry := range resources {
-		obj, ok := entry.(map[string]any)
+		obj, ok := entry.(map[string]any) //allow:dynamic-map edits arbitrary harness project JSONC objects via jsonc.FormatObject
 		if !ok {
 			return nil, errors.New(p + ": projectResources.resources must be a JSON array of objects")
 		}
 		uriStr, _ := obj["folderUri"].(string)
 		if uriStr == "" {
-			if gfObj, ok := obj["gitFolder"].(map[string]any); ok {
+			if gfObj, ok := obj["gitFolder"].(map[string]any); ok { //allow:dynamic-map edits arbitrary harness project JSONC objects via jsonc.FormatObject
 				uriStr, _ = gfObj["folderUri"].(string)
 			}
 		}
@@ -331,11 +342,11 @@ func registerAgyProjects(folders, include []string, home string, write bool) ([]
 		}
 		if write {
 			u := url.URL{Scheme: "file", Path: folder}
-			payload := map[string]any{
+			payload := map[string]any{ //allow:dynamic-map edits arbitrary harness project JSONC objects via jsonc.FormatObject
 				"id":   projectID,
 				"name": name,
-				"projectResources": map[string]any{
-					"resources": []any{map[string]any{"folderUri": u.String()}},
+				"projectResources": map[string]any{ //allow:dynamic-map edits arbitrary harness project JSONC objects via jsonc.FormatObject
+					"resources": []any{map[string]any{"folderUri": u.String()}}, //allow:dynamic-map edits arbitrary harness project JSONC objects via jsonc.FormatObject
 				},
 			}
 			if err := writeTrustText(target, jsonc.FormatObject(payload), home, 0, false); err != nil {

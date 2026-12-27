@@ -57,7 +57,7 @@ jobs:
           cache: false
           # The project's mise.toml and mise.lock own the exact cosign, go, and Trivy versions.
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         id: auth
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
@@ -66,7 +66,7 @@ jobs:
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         with:
           # The action installs latest otherwise; keep it equal to gcloud_version below.
-          version: 596.0.1
+          version: 596.0.2
       - name: Configure Artifact Registry
         env:
           GCP_PROJECT: ${{ steps.auth.outputs.project_id }}
@@ -126,7 +126,7 @@ jobs:
         id: deploy
         uses: google-github-actions/deploy-cloudrun@2028e2d7d30a78c6910e0632e48dd561b064884d # v3.0.1
         with:
-          gcloud_version: 596.0.1
+          gcloud_version: 596.0.2
           project_id: ${{ steps.auth.outputs.project_id }}
           service: ${{ vars.CLOUDRUN_SERVICE }}
           region: ${{ vars.GCP_REGION }}
@@ -166,7 +166,7 @@ jobs:
           cat "$RUNNER_TEMP/candidate.env" >> "$GITHUB_OUTPUT"
       - name: Mint invoker ID token for candidate probe
         id: probe_auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SA }}

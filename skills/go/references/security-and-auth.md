@@ -35,8 +35,8 @@ Shared auth, webhook, cookie, header, SSRF, and upload rules live in [engineerin
 ### Continuous scanning
 
 - **Static linting**: Keep `gosec` enabled in `.golangci.yml` with exclusions scoped to `_test.go` only.
-- **Dependency and secret scans**: Run `govulncheck` (`mise run vuln`, `-format sarif` in CI) and betterleaks ([code-security](../../code-security/SKILL.md)).
-- **Capability audit**: Add [Google Capslock](https://github.com/google/capslock) (`mise run caps`) to audit transitive dependency capabilities (network, filesystem, `unsafe`).
+- **Dependency and secret scans**: Run `govulncheck` via `tools/govulncheck.mod` (`mise run vuln`, `-format sarif` in CI) and betterleaks ([code-security](../../code-security/SKILL.md)).
+- **Capability audit**: Pin [Google Capslock](https://github.com/google/capslock) in `tools/capslock.mod` (`mise run caps`) to audit transitive dependency capabilities (network, filesystem, `unsafe`).
 - **Capability diff on upgrades**: Record JSON baselines with `-output=json` and compare via `-output=compare <baseline.json>`.
 - **Git diff check**: Run `go run github.com/google/capslock/cmd/capslock-git-diff@<ver> main .` before merging Go dependency bumps.
 

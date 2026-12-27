@@ -48,10 +48,7 @@ type GitHubEntry struct {
 }
 
 func probeTimeoutFor(s *app.State) time.Duration {
-	if s != nil && s.Timeout > 0 {
-		return s.Timeout
-	}
-	return probeTimeout
+	return s.TimeoutOr(probeTimeout)
 }
 
 // ADCCmd returns the gcloud application-default command with bundled ADC scopes.
@@ -90,7 +87,7 @@ func WorkspaceStatus(ctx context.Context, s *app.State) (scopes map[string]struc
 	if err != nil {
 		return nil, "", false, err
 	}
-	var generic map[string]any
+	var generic map[string]any //allow:dynamic-map decodes external CLI JSON auth probe responses
 	if err := json.Unmarshal(raw, &generic); err != nil || generic == nil {
 		if err != nil {
 			return nil, "", false, errors.New("gws returned invalid status JSON; inspect the provider directly and retry")
@@ -165,7 +162,7 @@ func WorkspaceReady(ctx context.Context, s *app.State, grants []string) (bool, e
 // ParseGitHubEntry extracts the active github.com entry from `gh auth status --json hosts`.
 func ParseGitHubEntry(raw []byte) (*GitHubEntry, bool, error) {
 	var top struct {
-		Hosts map[string][]map[string]any `json:"hosts"`
+		Hosts map[string][]map[string]any `json:"hosts"` //allow:dynamic-map decodes external CLI JSON auth probe responses
 	}
 	if err := json.Unmarshal(raw, &top); err != nil {
 		return nil, false, unknownProvider("github")

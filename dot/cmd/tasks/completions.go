@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/runner"
 )
@@ -109,7 +111,7 @@ func resolveCompletionPath(ctx context.Context, r runner.Runner, home string) (p
 func lookupCompletionTool(tool, home, pathEnv, miseBin string) (string, bool) {
 	if tool == "dot" {
 		localDot := filepath.Join(home, ".local", "bin", "dot")
-		if info, err := os.Stat(localDot); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+		if info, err := os.Stat(localDot); err == nil && info.Mode().IsRegular() && unix.Access(localDot, unix.X_OK) == nil {
 			return localDot, true
 		}
 		return "", false
@@ -232,7 +234,7 @@ func runOneCompletion(ctx context.Context, r runner.Runner, spec completionSpec,
 	if err := os.WriteFile(stage, data, 0o644); err != nil { //nolint:gosec // G306: public completion script
 		return completionOutcome{}, err
 	}
-	chk, err := r.Run(ctx, []string{fishBin, "--no-config", "--no-execute", stage}, runner.RunOptions{
+	chk, err := r.Run(ctx, []string{fishBin, "--no-config", "--no-execute", "--", stage}, runner.RunOptions{
 		Timeout: completionTimeout,
 		Check:   false,
 	})

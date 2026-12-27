@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -145,10 +147,10 @@ var copiedThemes = []copiedThemeSpec{
 }
 
 // parseThemeConfig parses a theme or native config in the upstream file's format.
-func parseThemeConfig(text, upstream string) (map[string]any, error) {
+func parseThemeConfig(text, upstream string) (map[string]any, error) { //allow:dynamic-map decodes arbitrary theme JSON/YAML palette trees
 	switch filepath.Ext(upstream) {
 	case ".toml":
-		var out map[string]any
+		var out map[string]any //allow:dynamic-map decodes arbitrary theme JSON/YAML palette trees
 		if err := toml.Unmarshal([]byte(text), &out); err != nil {
 			return nil, err
 		}
@@ -160,16 +162,16 @@ func parseThemeConfig(text, upstream string) (map[string]any, error) {
 				colors = append(colors, line)
 			}
 		}
-		return map[string]any{"colors": colors}, nil
+		return map[string]any{"colors": colors}, nil //allow:dynamic-map decodes arbitrary theme JSON/YAML palette trees
 	default:
 		return nil, errors.New("unsupported theme format: " + upstream)
 	}
 }
 
-func digMap(m map[string]any, keys []string) (any, bool) {
+func digMap(m map[string]any, keys []string) (any, bool) { //allow:dynamic-map decodes arbitrary theme JSON/YAML palette trees
 	var cur any = m
 	for _, k := range keys {
-		cm, ok := cur.(map[string]any)
+		cm, ok := cur.(map[string]any) //allow:dynamic-map decodes arbitrary theme JSON/YAML palette trees
 		if !ok {
 			return nil, false
 		}
@@ -226,8 +228,20 @@ func fetchThemeArchiveSHA256(ctx context.Context, revision string) (string, erro
 		return "", errors.New("invalid theme revision: " + revision)
 	}
 	u := themeRepository + "/archive/" + revision + ".tar.gz"
+	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	transport := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           dialer.DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          10,
+		IdleConnTimeout:       30 * time.Second,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
+	}
 	client := &http.Client{
 		Timeout:       60 * time.Second,
+		Transport:     transport,
 		CheckRedirect: validateArchiveRedirect,
 	}
 	return fetchArchiveSHA256(ctx, client, u, maxArchiveBytes)
@@ -353,6 +367,9 @@ func checkoutThemeRepo(runGit func(string, ...string) (string, error), repoDir, 
 	if err != nil || !sha40Re.MatchString(sha) {
 		return "", errors.New("cannot resolve " + themeRepository)
 	}
+	if sha40Re.MatchString(revision) && sha != revision {
+		return "", fmt.Errorf("checked out %s does not match requested %s", sha, revision)
+	}
 	return sha, nil
 }
 
@@ -451,7 +468,12 @@ func checkCopiedThemeBlocks(ctx context.Context, root string, r runner.Runner, r
 		}
 		localText := string(localBytes)
 		if filepath.Ext(localRel) == ".tmpl" {
-			res, err := r.Run(ctx, []string{"chezmoi", "--source", ".", "execute-template"}, runner.RunOptions{Dir: root, Input: localText, Timeout: 30 * time.Second, Check: true})
+			tmp, _, cfg, state, cerr := initTempChezmoiConfig(ctx, root, r)
+			if cerr != nil {
+				return nil, cerr
+			}
+			res, err := r.Run(ctx, []string{"chezmoi", "--source", ".", "--config", cfg, "--persistent-state", state, "execute-template"}, runner.RunOptions{Dir: root, Input: localText, Timeout: 30 * time.Second, Check: true})
+			_ = os.RemoveAll(tmp)
 			if err != nil {
 				return nil, err
 			}

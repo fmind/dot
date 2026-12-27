@@ -155,11 +155,7 @@ func checkSkillsDir(skillsRoot string) (bool, error) {
 }
 
 func missingConfigsErr(resolvedSource, configDir string) error {
-	hint := "Pass --source <dir> pointing to the fmind/dot repository root."
-	if filepath.Base(resolvedSource) == "dot" && isValidSyncSource(filepath.Dir(resolvedSource)) {
-		hint = "Pass --source .. when running with go -C dot."
-	}
-	return errs.NewNotFound("config specs directory not found: "+configDir, hint)
+	return app.SourceNotFoundError("config specs directory not found: "+configDir, resolvedSource, isValidSyncSource)
 }
 
 // SyncConfigs validates and plans all JSON/JSONC specs, shell blocks, and skill links before applying any write.
@@ -184,8 +180,14 @@ func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 		activeOS = currentOS()
 	}
 	configDir := filepath.Join(resolvedSource, "configs")
-	info, err := os.Stat(configDir)
-	if err != nil || !info.IsDir() {
+	info, err := os.Lstat(configDir)
+	if err != nil {
+		return nil, missingConfigsErr(resolvedSource, configDir)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("refusing symlinked configs directory: " + configDir)
+	}
+	if !info.IsDir() {
 		return nil, missingConfigsErr(resolvedSource, configDir)
 	}
 
@@ -217,18 +219,26 @@ func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 
 	// Phase 2: apply only after every spec, shell entry, and skill link validates cleanly.
 	if opts.Write {
-		for _, pw := range writes {
-			if err := pw.apply(resolvedHome); err != nil {
-				return nil, err
-			}
-		}
-		if hasSkills {
-			if err := applySkillChanges(resolvedHome, skillPlan); err != nil {
-				return nil, err
-			}
+		if err := applyPlannedSync(ctx, resolvedHome, writes, hasSkills, skillPlan); err != nil {
+			return nil, err
 		}
 	}
 	return results, nil
+}
+
+func applyPlannedSync(ctx context.Context, resolvedHome string, writes []plannedWrite, hasSkills bool, skillPlan plannedSkills) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for _, pw := range writes {
+		if err := pw.apply(resolvedHome); err != nil {
+			return err
+		}
+	}
+	if !hasSkills {
+		return nil
+	}
+	return applySkillChanges(resolvedHome, skillPlan)
 }
 
 func writeSyncOutput(s *app.State, results []Result, home string, opts Options, changed bool) error {

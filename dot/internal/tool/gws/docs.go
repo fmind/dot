@@ -1,6 +1,7 @@
 package gws
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -60,7 +61,7 @@ func chipLabel(kind, label string) string {
 	return "[" + kind + "]"
 }
 
-func hasNonEmptySlice(m map[string]any, key string) bool {
+func hasNonEmptySlice(m map[string]any, key string) bool { //allow:dynamic-map walks dynamic Google Docs REST API JSON trees
 	if m == nil {
 		return false
 	}
@@ -78,7 +79,7 @@ func hasNonEmptySlice(m map[string]any, key string) bool {
 	}
 }
 
-func annotateSuggestion(elem map[string]any, text string) string {
+func annotateSuggestion(elem map[string]any, text string) string { //allow:dynamic-map walks dynamic Google Docs REST API JSON trees
 	if text == "" {
 		return text
 	}
@@ -91,8 +92,8 @@ func annotateSuggestion(elem map[string]any, text string) string {
 	return text
 }
 
-func asMap(v any) map[string]any {
-	m, _ := v.(map[string]any)
+func asMap(v any) map[string]any { //allow:dynamic-map walks dynamic Google Docs REST API JSON trees
+	m, _ := v.(map[string]any) //allow:dynamic-map walks dynamic Google Docs REST API JSON trees
 	return m
 }
 
@@ -101,7 +102,7 @@ func asSlice(v any) []any {
 	return s
 }
 
-func paragraphRunText(run map[string]any) string {
+func paragraphRunText(run map[string]any) string { //allow:dynamic-map walks dynamic Google Docs REST API JSON trees
 	if raw, has := run["textRun"]; has {
 		tr := asMap(raw)
 		content, _ := tr["content"].(string)
@@ -166,9 +167,9 @@ func structuralText(elements []any) string {
 	return b.String()
 }
 
-func addDocSections(sections *[]DocsSection, content map[string]any, tabID, tabTitle *string) error {
+func addDocSections(sections *[]DocsSection, content map[string]any, tabID, tabTitle *string) error { //allow:dynamic-map walks dynamic Google Docs REST API JSON trees
 	bodyRaw, hasBody := content["body"]
-	body, okB := bodyRaw.(map[string]any)
+	body, okB := bodyRaw.(map[string]any) //allow:dynamic-map walks dynamic Google Docs REST API JSON trees
 	if !hasBody || !okB {
 		return errors.New("body missing; fetch document content without a metadata-only field mask")
 	}
@@ -194,12 +195,12 @@ func addDocSections(sections *[]DocsSection, content map[string]any, tabID, tabT
 	return nil
 }
 
-func requireMapField(m map[string]any, key string) (map[string]any, error) {
+func requireMapField(m map[string]any, key string) (map[string]any, error) { //allow:dynamic-map walks dynamic Google Docs REST API JSON trees
 	raw, has := m[key]
 	if !has {
 		return nil, fmt.Errorf("missing required Docs field %q; fetch full tab content", key)
 	}
-	out, ok := raw.(map[string]any)
+	out, ok := raw.(map[string]any) //allow:dynamic-map walks dynamic Google Docs REST API JSON trees
 	if !ok {
 		return nil, fmt.Errorf("invalid Docs field %q (expected object); fetch full tab content", key)
 	}
@@ -208,7 +209,7 @@ func requireMapField(m map[string]any, key string) (map[string]any, error) {
 
 func visitDocsTabs(sections *[]DocsSection, tabs []any) error {
 	for _, tRaw := range tabs {
-		tab, okT := tRaw.(map[string]any)
+		tab, okT := tRaw.(map[string]any) //allow:dynamic-map walks dynamic Google Docs REST API JSON trees
 		if !okT {
 			return errors.New("invalid Docs tab entry (expected object); fetch full tab content")
 		}
@@ -244,7 +245,7 @@ func visitDocsTabs(sections *[]DocsSection, tabs []any) error {
 
 // ExtractDocsText extracts labeled body, header, footer, and footnote sections from a Docs JSON object.
 func ExtractDocsText(doc any) (DocsReport, error) {
-	root, ok := doc.(map[string]any)
+	root, ok := doc.(map[string]any) //allow:dynamic-map walks dynamic Google Docs REST API JSON trees
 	if !ok {
 		return DocsReport{}, errors.New("expected a successful documents.get object")
 	}
@@ -313,7 +314,7 @@ func RunDocsText(state *app.State, source string) error {
 	if !utf8.Valid(data) {
 		return errors.New("invalid UTF-8 in Docs input; fetch full tab content")
 	}
-	dec := jsontext.NewDecoder(strings.NewReader(string(data)))
+	dec := jsontext.NewDecoder(bytes.NewReader(data))
 	var doc any
 	if err := json.UnmarshalDecode(dec, &doc); err != nil {
 		pos := utf8.RuneCount(data[:min(int(dec.InputOffset()), len(data))])

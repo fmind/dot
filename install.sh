@@ -37,7 +37,7 @@ install_mise() {
   trap 'trap - EXIT; cleanup_mise; trap - INT; kill -INT $$' INT
   trap 'trap - EXIT; cleanup_mise; trap - TERM; kill -TERM $$' TERM
   mise_installer="$(mktemp)"
-  curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 \
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 120 \
     -o "${mise_installer}" \
     "https://github.com/jdx/mise/releases/download/v${MINIMUM_MISE_VERSION}/install.sh"
   verify_sha256 "${mise_installer}" "${MISE_INSTALLER_SHA256}"
@@ -53,7 +53,7 @@ command -v mise >/dev/null || install_mise
 
 if [ ! -d "${SOURCE_DIR}" ]; then
   echo "=> Cloning dot repository..."
-  git clone "${DOT_REPO_URL}" "${SOURCE_DIR}"
+  git clone -- "${DOT_REPO_URL}" "${SOURCE_DIR}"
 else
   echo "=> Updating dot repository..."
   if [ "${SKIP_GIT_PULL:-}" = "true" ]; then
@@ -70,7 +70,8 @@ mise trust -y "${SOURCE_DIR}/mise.toml"
 # Initialize chezmoi using the repository-locked release when chezmoi is absent.
 # Ignore any pre-existing global mise config so bootstrap uses only this repo's locked version.
 repo_mise() {
-  MISE_IGNORED_CONFIG_PATHS="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-${HOME}/.config}/mise}" \
+  env -u MISE_GLOBAL_CONFIG_FILE -u MISE_SYSTEM_CONFIG_FILE \
+    MISE_IGNORED_CONFIG_PATHS="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-${HOME}/.config}/mise}" \
     mise -C "${SOURCE_DIR}" "$@"
 }
 
@@ -89,6 +90,6 @@ fi
 
 # Complete the ordered bootstrap: full (install, apply, deploy), hooks, and editor.
 echo "=> Completing environment bootstrap..."
-mise -C "${SOURCE_DIR}" run install
+repo_mise run install
 
 echo "=> Install complete! You are ready to go."

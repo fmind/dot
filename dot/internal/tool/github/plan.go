@@ -1,6 +1,7 @@
 package github
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -11,7 +12,7 @@ import (
 )
 
 type (
-	record    map[string]any
+	record    map[string]any //allow:dynamic-map preserves full GitHub REST API repository JSON objects
 	rawRecord map[string]jsontext.Value
 )
 
@@ -73,12 +74,11 @@ type plannedWrite struct {
 }
 
 func isJSONNull(raw jsontext.Value) bool {
-	return len(raw) == 0 || strings.TrimSpace(string(raw)) == "null"
+	return len(raw) == 0 || raw.Kind() == 'n'
 }
 
 func decodeRecord(raw jsontext.Value, where string) (rawRecord, error) {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed[0] != '{' {
+	if raw.Kind() != '{' {
 		return nil, fmt.Errorf("%s: expected a JSON object", where)
 	}
 	var rec rawRecord
@@ -94,8 +94,7 @@ func decodeRecordOpt(raw jsontext.Value) (rawRecord, bool) {
 }
 
 func decodeSlice(raw jsontext.Value, where string) ([]jsontext.Value, error) {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed[0] != '[' {
+	if raw.Kind() != '[' {
 		return nil, fmt.Errorf("%s: expected a JSON array", where)
 	}
 	var out []jsontext.Value
@@ -127,8 +126,7 @@ func decodeRecords(raw jsontext.Value, where string) ([]rawRecord, error) {
 }
 
 func decodeString(raw jsontext.Value) (string, bool) {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed[0] != '"' {
+	if raw.Kind() != '"' {
 		return "", false
 	}
 	var s string
@@ -139,20 +137,26 @@ func decodeString(raw jsontext.Value) (string, bool) {
 }
 
 func decodeBool(raw jsontext.Value) (val, ok bool) {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed != "true" && trimmed != "false" {
+	switch raw.Kind() {
+	case 't':
+		return true, true
+	case 'f':
+		return false, true
+	default:
 		return false, false
 	}
-	return trimmed == "true", true
 }
 
 func decodeStrictInt(raw jsontext.Value) (int64, bool) {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed == "true" || trimmed == "false" || trimmed == "null" || strings.ContainsAny(trimmed, ".eE\"'") {
+	if raw.Kind() != '0' {
+		return 0, false
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if bytes.ContainsAny(trimmed, ".eE") {
 		return 0, false
 	}
 	var n int64
-	if err := json.Unmarshal(raw, &n); err != nil {
+	if err := json.Unmarshal(trimmed, &n); err != nil {
 		return 0, false
 	}
 	return n, true
@@ -358,7 +362,7 @@ func mergeRuleset(existing rawRecord, tmpl record) (record, error) {
 		if !okT || rt == "" {
 			return nil, fmt.Errorf("ruleset '%s': rule missing type string; refusing to overwrite", name)
 		}
-		var full map[string]any
+		var full map[string]any //allow:dynamic-map preserves full GitHub REST API repository JSON objects
 		if err := json.Unmarshal(rr, &full); err != nil {
 			return nil, fmt.Errorf("ruleset '%s': unexpected rule entry; refusing to overwrite", name)
 		}

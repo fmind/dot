@@ -93,7 +93,7 @@ if status is-interactive
     # n:npm
     abbr -a n npm
     # o:open
-    if test (uname -s) = Darwin
+    if test -d /System/Library/CoreServices
         abbr -a o open
     else if command -q xdg-open
         alias open=xdg-open

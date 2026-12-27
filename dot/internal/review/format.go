@@ -43,26 +43,26 @@ func severityTone(sev string) string {
 	}
 }
 
-func strField(m map[string]any, key string) string {
+func strField(m map[string]any, key string) string { //allow:dynamic-map formats reviewer output matching caller-supplied JSON schema
 	v, _ := m[key].(string)
 	return v
 }
 
-func mapSlice(m map[string]any, key string) []map[string]any {
+func mapSlice(m map[string]any, key string) []map[string]any { //allow:dynamic-map formats reviewer output matching caller-supplied JSON schema
 	raw, ok := m[key].([]any)
 	if !ok {
 		return nil
 	}
-	out := make([]map[string]any, 0, len(raw))
+	out := make([]map[string]any, 0, len(raw)) //allow:dynamic-map formats reviewer output matching caller-supplied JSON schema
 	for _, item := range raw {
-		if obj, ok := item.(map[string]any); ok {
+		if obj, ok := item.(map[string]any); ok { //allow:dynamic-map formats reviewer output matching caller-supplied JSON schema
 			out = append(out, obj)
 		}
 	}
 	return out
 }
 
-func stringSlice(m map[string]any, key string) []string {
+func stringSlice(m map[string]any, key string) []string { //allow:dynamic-map formats reviewer output matching caller-supplied JSON schema
 	raw, ok := m[key].([]any)
 	if !ok {
 		return nil
@@ -91,7 +91,7 @@ func writeStringListSection(w io.Writer, title string, items []string, color boo
 	return nil
 }
 
-func writeFindingsSection(state *app.State, findings []map[string]any, quiet, color bool) error {
+func writeFindingsSection(state *app.State, findings []map[string]any, quiet, color bool) error { //allow:dynamic-map formats reviewer output matching caller-supplied JSON schema
 	if len(findings) == 0 {
 		return nil
 	}
@@ -136,7 +136,7 @@ func writeFindingsSection(state *app.State, findings []map[string]any, quiet, co
 	return nil
 }
 
-func writeSingleReviewText(state *app.State, agent string, result map[string]any, quiet bool) error {
+func writeSingleReviewText(state *app.State, agent string, result map[string]any, quiet bool) error { //allow:dynamic-map formats reviewer output matching caller-supplied JSON schema
 	w := state.Stdout
 	color := state.UseColor(w)
 	verdict := strField(result, "verdict")
@@ -160,7 +160,7 @@ func writeSingleReviewText(state *app.State, agent string, result map[string]any
 	return writeStringListSection(w, "Unverified", stringSlice(result, "unverified"), color)
 }
 
-func writeMultiReviewText(state *app.State, overall string, agentReports []map[string]any, quiet bool) error {
+func writeMultiReviewText(state *app.State, overall string, agentReports []map[string]any, quiet bool) error { //allow:dynamic-map formats reviewer output matching caller-supplied JSON schema
 	w := state.Stdout
 	color := state.UseColor(w)
 	if _, err := fmt.Fprintf(w, "%s review (%d agents)\n", report.Style(overall, verdictTone(overall), color), len(agentReports)); err != nil {

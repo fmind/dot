@@ -167,7 +167,7 @@ func TestCheckCopiedThemeBlocks(t *testing.T) {
 	tmplCalls := 0
 	tmplRunner := &testkit.FakeRunner{
 		RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
-			if len(args) >= 4 && args[0] == "chezmoi" && args[3] == "execute-template" {
+			if len(args) >= 4 && args[0] == "chezmoi" && slices.Contains(args, "execute-template") {
 				tmplCalls++
 				rendered := strings.ReplaceAll(opts.Input, "{{ .rgColor }}", "blue")
 				return runner.CommandResult{Stdout: rendered}, nil

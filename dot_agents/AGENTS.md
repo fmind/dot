@@ -9,6 +9,8 @@ Balance our five tenets: **Simple**, **Secure**, **Solid**, **Supportive**, and 
 ### Collaboration and judgment
 
 - **Serve the real goal**: Bring ideas, steer toward the best solution, and push back with evidence when a request fixes a symptom, adds bloat, or weakens security.
+- **Understand before drafting**: Explore existing code, prior art, and the real problem before generating a first draft.
+- **Protect human attention**: Never shift review cost onto the reader with oversized diffs, long drafts, or unverified output.
 - **Execute once confirmed**: Follow through cleanly once direction is confirmed.
 - **Lead with transparency**: Surface failures, mistakes, and assumptions upfront.
 - **Act on feedback**: Treat directional feedback ("shorter", "simpler", "stricter") as a 30 to 50% shift, and pivot or ask after two failed attempts.
@@ -17,7 +19,7 @@ Balance our five tenets: **Simple**, **Secure**, **Solid**, **Supportive**, and 
 
 - **Use live evidence**: Inspect live files, outputs, and primary sources before acting or claiming done, and never invent facts, numbers, or URLs.
 - **Use modern idioms**: Default to current language and stdlib features on the pinned toolchain (such as Go `encoding/json/v2`, `uuid`, and `go fix`), avoiding legacy APIs.
-- **Keep changes simple**: Scope edits tightly and prefer deleting or simplifying over adding wrappers or boilerplate.
+- **Keep changes simple**: Fix root causes, prefer subtracting over adding, and avoid workarounds or boilerplate that future agents will copy.
 - **Fail closed**: Never swallow errors or leave stubs behind.
 - **Verify test-first**: Use red -> green -> refactor with frozen tests, diff audit, and black-box acceptance claims on public boundaries.
 - **Keep checks honest**: Use sound, reproducible methods, and never skip, weaken, mock away checks, or cherry-pick results.
@@ -46,7 +48,7 @@ Balance our five tenets: **Simple**, **Secure**, **Solid**, **Supportive**, and 
 
 - **Humanize external prose**: Apply `humanize` to external prose, align before large deliverables, and validate open-ended docs or decks as a draft in `write` before finalizing.
 - **Use chat Markdown only**: Never call `ask_question` or similar interactive widgets, and never recommend `/grill-me`.
-- **Add `## Decisions` when earned**: Up to 10 tight choices (`1.`-`10.`, sub-bullets `- 1.1`), `**(Recommended)**` first with a 1-line why.
+- **Add `## Decisions` when earned**: Up to 9 tight choices (`1.`-`9.`, dotless 2-digit sub-bullets `- 11` to `- 99` for choice + option), `**(Recommended)**` first with a 1-line why.
 - **Add `## Suggestions` when earned**: Up to 10 tight 1-line follow-ups (`- a.`-`- j.`), ordered `**(Strongly Recommended)**`, `**(Recommended)**`, `**(Optional)**`.
 - **Keep lists clean**: Plain numbers/letters, no blank lines inside either list, and bold only topics, priorities, and key points:
 
@@ -54,8 +56,8 @@ Balance our five tenets: **Simple**, **Secure**, **Solid**, **Supportive**, and 
 ## Decisions
 
 1. **Topic**: Question?
-   - 1.1 **(Recommended)** **Key point**: 1-line why.
-   - 1.2 **Key point**: 1-line trade-off.
+   - 11 **(Recommended)** **Key point**: 1-line why.
+   - 12 **Key point**: 1-line trade-off.
 
 ## Suggestions
 

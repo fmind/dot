@@ -42,7 +42,7 @@ with Path(os.environ["BOOTSTRAP_LOG"]).open("a", encoding="utf-8") as stream:
     stream.write(json.dumps({"tool": tool, "args": args, "ignored_mise": os.environ.get("MISE_IGNORED_CONFIG_PATHS")}) + "\n")
 
 if tool == "git" and len(args) >= 3 and args[0] == "clone":
-    Path(args[2]).mkdir(parents=True)
+    Path(args[-1]).mkdir(parents=True)
 elif tool == "mise" and "which" in args and args[-1] == "chezmoi":
     print(os.environ["FAKE_CHEZMOI_BIN"])
 elif tool == "curl" and "FAKE_MISE_STOCK" in os.environ:
@@ -166,14 +166,15 @@ func TestFirstInstallAndRerunUseBoundedTaskSequence(t *testing.T) {
 	if second.ExitCode != 0 {
 		t.Fatalf("second install failed (%d): %s%s", second.ExitCode, second.Stdout, second.Stderr)
 	}
+	ignored := filepath.Join(f.home, ".config", "mise")
 	want := []bootstrapCall{
-		{Tool: "git", Args: []string{"clone", "https://github.com/fmind/dot.git", f.source}},
+		{Tool: "git", Args: []string{"clone", "--", "https://github.com/fmind/dot.git", f.source}},
 		{Tool: "mise", Args: []string{"trust", "-y", f.source + "/mise.toml"}},
 		{Tool: "chezmoi", Args: []string{"init", "--force", "--source", f.source}},
-		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}},
+		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}, IgnoredMise: &ignored},
 		{Tool: "mise", Args: []string{"trust", "-y", f.source + "/mise.toml"}},
 		{Tool: "chezmoi", Args: []string{"init", "--force", "--source", f.source}},
-		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}},
+		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}, IgnoredMise: &ignored},
 	}
 	got := f.calls(t)
 	if diff := cmp.Diff(want, got); diff != "" {
@@ -195,7 +196,7 @@ func TestFirstInstallAndRerunUseBoundedTaskSequence(t *testing.T) {
 		{Tool: "git", Args: []string{"-C", f.source, "pull", "--ff-only"}},
 		{Tool: "mise", Args: []string{"trust", "-y", f.source + "/mise.toml"}},
 		{Tool: "chezmoi", Args: []string{"init", "--force", "--source", f.source}},
-		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}},
+		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}, IgnoredMise: &ignored},
 	}
 	got = f.calls(t)
 	if diff := cmp.Diff(wantRerun, got); diff != "" {
@@ -212,12 +213,12 @@ func TestMissingChezmoiUsesLockedRepositoryInstall(t *testing.T) {
 	}
 	ignored := filepath.Join(f.home, ".config", "mise")
 	want := []bootstrapCall{
-		{Tool: "git", Args: []string{"clone", "https://github.com/fmind/dot.git", f.source}},
+		{Tool: "git", Args: []string{"clone", "--", "https://github.com/fmind/dot.git", f.source}},
 		{Tool: "mise", Args: []string{"trust", "-y", f.source + "/mise.toml"}},
 		{Tool: "mise", Args: []string{"-C", f.source, "--locked", "install", "-y", "chezmoi"}, IgnoredMise: &ignored},
 		{Tool: "mise", Args: []string{"-C", f.source, "which", "chezmoi"}, IgnoredMise: &ignored},
 		{Tool: "chezmoi", Args: []string{"init", "--force", "--source", f.source}},
-		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}},
+		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}, IgnoredMise: &ignored},
 	}
 	got := f.calls(t)
 	if diff := cmp.Diff(want, got); diff != "" {
@@ -413,7 +414,7 @@ func TestBootstrapHonorsDotRepoURLOverride(t *testing.T) {
 	if got[0].Tool != "git" {
 		t.Fatalf("first call tool = %q, want %q", got[0].Tool, "git")
 	}
-	if diff := cmp.Diff([]string{"clone", overrideURL, f.source}, got[0].Args); diff != "" {
+	if diff := cmp.Diff([]string{"clone", "--", overrideURL, f.source}, got[0].Args); diff != "" {
 		t.Fatalf("first call args mismatch (-want +got):\n%s", diff)
 	}
 }

@@ -19,7 +19,6 @@ const (
 )
 
 var (
-	lineSplitRE       = regexp.MustCompile(`\r\n|\n|\r`)
 	curlPipeRE        = regexp.MustCompile(`(?i)(?:\b(?:curl|wget|invoke-webrequest)\b[^\n]*\|\s*(?:(?:/[\w.-]+)*/?env(?:\s+-[\w-]+)*\s+)?(?:(?:/[\w.-]+)*/)?(?:bash|zsh|dash|fish|sh|python3?|perl|ruby|node|iex|invoke-expression)\b|\b(?:bash|zsh|dash|fish|sh)\s+(?:<\(\s*(?:curl|wget)\b|-c\s+['"]?\$\(\s*(?:curl|wget)\b))`)
 	evalBaseRE        = regexp.MustCompile(`\b(?:eval|exec)\s*\(|(?:^|[;&|]\s*)eval\s+|\bos\.(?:system|popen)\s*\(|\bpickle\.loads?\s*\(|\byaml\.(?:unsafe_load|full_load)(?:_all)?\s*\(|\b(?:sh|bash|zsh|dash|fish)\s+-c\b|\bsubprocess\.[^\n]*\bshell\s*=\s*(?:True|[1-9][0-9]*)\b`)
 	yamlLoadRE        = regexp.MustCompile(`\byaml\.(?:load|load_all)\s*\(([^\n)]*)`)
@@ -205,7 +204,41 @@ func isConfusableLetter(r rune) bool {
 	return r >= 0x80 && isASCIILettersOnly(norm.NFKC.String(string(r)))
 }
 
+func isASCIIOnly(s string) bool {
+	for i := range len(s) {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func splitTextLines(s string) []string {
+	if s == "" {
+		return []string{""}
+	}
+	var out []string
+	start := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\r':
+			out = append(out, s[start:i])
+			if i+1 < len(s) && s[i+1] == '\n' {
+				i++
+			}
+			start = i + 1
+		case '\n':
+			out = append(out, s[start:i])
+			start = i + 1
+		}
+	}
+	return append(out, s[start:])
+}
+
 func hasMixedScriptHomoglyph(line string) bool {
+	if isASCIIOnly(line) {
+		return false
+	}
 	hasLatin, hasOther := false, false
 	for _, r := range line {
 		if r == '_' {

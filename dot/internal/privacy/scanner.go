@@ -52,6 +52,9 @@ func isBlockedEmailPrefix(text string, start int) bool {
 }
 
 func findEmails(text string) []emailHit {
+	if strings.IndexByte(text, '@') < 0 {
+		return nil
+	}
 	var hits []emailHit
 	for _, loc := range emailRe.FindAllStringIndex(text, -1) {
 		start, end := loc[0], loc[1]
@@ -159,11 +162,13 @@ func scanTextWith(rel, text string, matcher tokenMatcher) []string {
 			findings = append(findings, fmt.Sprintf("%s: unapproved email domain %q in %q; %s", rel, hit.domain, hit.full, emailHint))
 		}
 	}
-	for _, m := range sshKeyCommentRe.FindAllStringSubmatch(text, -1) {
-		comment := m[1]
-		at := strings.LastIndexByte(comment, '@')
-		if at <= 0 || !isAllowedEmailDomain(comment[at+1:]) {
-			findings = append(findings, fmt.Sprintf("%s: SSH key comment %q %s", rel, comment, sshHint))
+	if strings.Contains(text, "AAAA") {
+		for _, m := range sshKeyCommentRe.FindAllStringSubmatch(text, -1) {
+			comment := m[1]
+			at := strings.LastIndexByte(comment, '@')
+			if at <= 0 || !isAllowedEmailDomain(comment[at+1:]) {
+				findings = append(findings, fmt.Sprintf("%s: SSH key comment %q %s", rel, comment, sshHint))
+			}
 		}
 	}
 	for _, tok := range matcher.find(text) {

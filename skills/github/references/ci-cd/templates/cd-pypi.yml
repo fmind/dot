@@ -42,7 +42,7 @@ jobs:
           install_args: --locked
           cache: false
       - name: Verify tag matches package version
-        run: test "$GITHUB_REF_NAME" = "v$(uv version --short)"
+        run: pkg_ver="$(uv version --short)" && test "$GITHUB_REF_NAME" = "v${pkg_ver}"
       - name: Build distributions
         run: mise run build
       - name: Upload distributions

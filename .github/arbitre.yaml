@@ -10,3 +10,8 @@ rules:
   action-release-cooldown: warn
   # GitHub Actions pins stay synchronized across .github/workflows/ and skills/**/templates/ via `mise run upgrade` (`arbitre update`).
   dependabot-missing-actions-update: off
+shellcheck:
+  enable:
+    - check-extra-masked-returns
+    - check-set-e-suppressed
+    - deprecate-which

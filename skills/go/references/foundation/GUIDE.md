@@ -21,7 +21,8 @@ Preserve existing conventions on existing repos and route specialists to their d
 ### Module and task hygiene
 
 - **Keep `install`, `check`, and `test` honest**: `mise run install` runs `go mod download`, `check` runs `go mod tidy -diff` and `go mod verify`, and `test` runs `-race -count=1 -shuffle=on`.
-- **Isolate tool deps on libraries**: Run `govulncheck` via `go run` or `-modfile=tools.mod` on zero-dep libraries rather than adding `tool` directives to `go.mod`.
+- **Isolate tool deps in `tools/*.mod`**: Pin `govulncheck` and `capslock` via `go get -modfile=tools/<tool>.mod -tool` and run via `go tool -modfile=tools/<tool>.mod`.
+- **Never tidy tool mods from root**: Running `go mod tidy -modfile=tools/*.mod` scans parent repo `.go` files and fails.
 - **Exclude non-Go dirs with `ignore`**: Add `ignore` directives in `go.mod` (`static/`, `tmp/`, `claims/`) so `go list ./...` and module archives skip non-Go assets.
 - **Internal task CLIs (`cmd/<repo>-ops`)**: Replace growing Python or Bash maintenance scripts with a small internal Go CLI such as `cmd/<repo>-ops` or `cmd/tasks`.
 

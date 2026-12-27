@@ -447,11 +447,38 @@ func TestDiagnosticTailAndStopAfterStdoutBytes(t *testing.T) {
 	if err != nil || res.ReturnCode != 0 || res.Stdout != "ABCDEFGH" {
 		t.Fatalf("StopAfterStdoutBytes = (%+v, %v), want ABCDEFGH", res, err)
 	}
-	shortRes, err := r.Run(t.Context(), []string{"sh", "-c", "printf 'hi'"}, runner.RunOptions{
+	if shortRes, err := r.Run(t.Context(), []string{"sh", "-c", "printf 'hi'"}, runner.RunOptions{
 		StopAfterStdoutBytes: 64,
 		Timeout:              5 * time.Second,
-	})
-	if err != nil || shortRes.Stdout != "hi" {
+	}); err != nil || shortRes.Stdout != "hi" {
 		t.Fatalf("short StopAfterStdoutBytes = (%+v, %v), want hi", shortRes, err)
 	}
+	// ANSI-only leading line must not mask error text on subsequent line.
+	if got := runner.DiagnosticLine("\x1b[31m   \x1b[0m\nreal error here\n", 80); got != "real error here" {
+		t.Fatalf("DiagnosticLine ANSI-only line = %q, want 'real error here'", got)
+	}
+	// CRLF must be normalized before stripping controls so DiagnosticBlock preserves line breaks.
+	if got := runner.DiagnosticBlock("first\r\nsecond\r\n", 10, 100); got != "first\nsecond" {
+		t.Fatalf("DiagnosticBlock CRLF = %q, want %q", got, "first\nsecond")
+	}
+}
+
+func BenchmarkDiagnosticAndRedact(b *testing.B) {
+	plain := "error: failed to open /home/user/project/config.yaml: permission denied\n"
+	mixed := "\x1b[31mERROR\x1b[0m Authorization: Bearer secretTokenValue99\r\nsecond line of diagnostic output\r\n"
+	b.Run("DiagnosticLine_plain", func(b *testing.B) {
+		for b.Loop() {
+			_ = runner.DiagnosticLine(plain, 160)
+		}
+	})
+	b.Run("DiagnosticBlock_mixed", func(b *testing.B) {
+		for b.Loop() {
+			_ = runner.DiagnosticBlock(mixed, 40, 4000)
+		}
+	})
+	b.Run("RedactText_plain", func(b *testing.B) {
+		for b.Loop() {
+			_ = runner.RedactText(plain)
+		}
+	})
 }

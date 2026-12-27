@@ -61,25 +61,40 @@ local secret_templates = {
   [".env.template"] = true,
   [".env.dist"] = true,
 }
-vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile" }, {
+vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile", "BufWritePre", "FileReadPre" }, {
   group = vim.api.nvim_create_augroup("dot_secret_buffer", { clear = true }),
   pattern = {
     "*/.aws/credentials",
-    "*/.config/dot/secrets/*",
+    "*/.cache/huggingface/*",
+    "*/.config/antigravity/plugin-secrets.json",
     "*/.config/bf/credentials/*",
     "*/.config/chezmoi/key.txt",
+    "*/.config/configstore/firebase-tools.json",
+    "*/.config/dot/secrets/*",
     "*/.config/gcloud/*",
+    "*/.config/gh/hosts.yml",
     "*/.config/gws/*",
     "*/.config/gws-*/*",
-    "*/.config/gh/hosts.yml",
     "*/.config/pup/*",
     "*/.copilot/*",
+    "*/.docker/config.json",
     "*/.gemini/antigravity-cli/*",
+    "*/.gemini/antigravity/mcp_oauth_tokens.json",
+    "*/.gemini/oauth_creds.json",
+    "*/.git-credentials",
+    "*/.gnupg/*",
+    "*/.kube/config",
+    "*/.netrc",
+    "*/.npmrc",
+    "*/.pgpass",
     "*/.pi/agent/auth.json",
     "*/.pi/agent/mcp-auth.json",
-    "*/.sonar/sonarqube-cli/tokens.json",
     "*/.private.fish",
+    "*/.pypirc",
+    "*/.sonar/sonarqube-cli/tokens.json",
     "*/.ssh/id_*",
+    "*/.terraform.d/credentials.tfrc.json",
+    "*/.vault-token",
     ".env",
     ".env.*",
     "*.pem",
@@ -90,9 +105,9 @@ vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile" }, {
     if secret_templates[name] or name:sub(-4) == ".pub" then
       return
     end
-    vim.opt_local.swapfile = false
-    vim.opt_local.undofile = false
-    vim.opt_local.modeline = false
+    vim.bo[event.buf].swapfile = false
+    vim.bo[event.buf].undofile = false
+    vim.bo[event.buf].modeline = false
     vim.o.backup = false
     vim.o.writebackup = false
     vim.o.shada = ""

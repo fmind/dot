@@ -210,7 +210,7 @@ func TestWriteTableSanitizesUntrustedCellsOnTTY(t *testing.T) {
 		{"ok\u2705\ufe0f", "clean"},
 	}
 	var tty testkit.TTYBuffer
-	if err := report.WriteTable(&tty, []string{"NAME", "DETAIL"}, rows, report.TableOptions{NoColor: true}); err != nil {
+	if err := report.WriteTable(&tty, []string{"NAME", "DETAIL"}, rows, report.TableOptions{ColorMode: report.ColorNever}); err != nil {
 		t.Fatal(err)
 	}
 	out := tty.String()
@@ -264,15 +264,18 @@ func TestColorModeParsingAndResolution(t *testing.T) {
 		t.Fatal("ColorNever must disable color even with FORCE_COLOR=1 on TTY")
 	}
 
-	// WriteTable honors ColorMode: ColorAlways emits ANSI on pipe.
+	// WriteTable honors ColorMode: ColorAlways emits ANSI on pipe and still sanitizes untrusted cells.
 	var pipe bytes.Buffer
-	if err := report.WriteTable(&pipe, []string{"K", "V"}, [][]string{{"a", "b"}}, report.TableOptions{
+	if err := report.WriteTable(&pipe, []string{"K", "V"}, [][]string{{"a", "bad\x1b[31m\r\n"}}, report.TableOptions{
 		ColorMode: report.ColorAlways,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(pipe.String(), "\x1b[1;34mK\x1b[0m") {
 		t.Fatalf("expected ANSI header with ColorAlways on pipe, got %q", pipe.String())
+	}
+	if strings.Contains(pipe.String(), "bad\x1b[31m") || strings.Count(pipe.String(), "\n") != 2 {
+		t.Fatalf("ColorAlways pipe table leaked raw control/newline: %q", pipe.String())
 	}
 
 	// StatusLineMode honors ColorAlways on interactive TTY even with NO_COLOR=1.

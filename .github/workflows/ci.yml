@@ -36,7 +36,7 @@ jobs:
             full: true
           - name: Test on macOS
             # Exercise native process, filesystem, shell behavior, template rendering, and macOS locks.
-            os: macos-15
+            os: macos-26
             fetch_depth: 1
             full: false
     steps:
@@ -52,19 +52,33 @@ jobs:
           minimum_release_age: 2d
           install_args: --locked
           cache_key: "{{cache_key_prefix}}-{{platform}}-p{{cache_period}}-${{ hashFiles('mise.lock') }}"
+      - name: Configure Go cache paths
+        run: |
+          {
+            echo "GOCACHE=$RUNNER_TEMP/go-build"
+            echo "GOMODCACHE=$RUNNER_TEMP/go-mod"
+            echo "GOLANGCI_LINT_CACHE=$RUNNER_TEMP/golangci-lint"
+          } >>"$GITHUB_ENV"
+      - name: Cache Go build and lint artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/go-build
+            ${{ runner.temp }}/go-mod
+            ${{ runner.temp }}/golangci-lint
+          key: ${{ runner.os }}-go-${{ hashFiles('dot/go.sum', 'dot/.golangci.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
       - name: Download Go modules
         run: go -C dot mod download
       - name: Run canonical gate
         if: ${{ matrix.full }}
         run: mise run all
-      - name: Render chezmoi and shell templates
+      - name: Check chezmoi and Go code
         if: ${{ !matrix.full }}
-        run: mise run check:chezmoi
-      - name: Check Go code
-        if: ${{ !matrix.full }}
-        run: mise run check:go
+        run: "mise run check:chezmoi ::: check:go"
       - name: Run repository tests
         if: ${{ !matrix.full }}
         run: mise run test
       - name: Verify clean tree
-        run: git status --short && [ -z "$(git status --porcelain)" ]
+        run: git status --short && status="$(git status --porcelain)" && [ -z "$status" ]

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fmind/dot/dot/internal/config"
+	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
@@ -71,12 +72,29 @@ func (s *State) UseColor(w io.Writer) bool {
 	return report.UseColorMode(w, s.EffectiveColorMode())
 }
 
-// LoadResult lazily loads and caches dot.yaml metadata and validated configuration.
+// TimeoutOr returns s.Timeout when positive, otherwise fallback.
+func (s *State) TimeoutOr(fallback time.Duration) time.Duration {
+	if s != nil && s.Timeout > 0 {
+		return s.Timeout
+	}
+	return fallback
+}
+
+// SourceNotFoundError builds a not-found error with a hint pointing to --source .. when invoked under go -C dot.
+func SourceNotFoundError(msg, source string, valid func(string) bool) error {
+	hint := "Pass --source <dir> pointing to the fmind/dot repository root."
+	if filepath.Base(source) == "dot" && valid != nil && valid(filepath.Dir(source)) {
+		hint = "Pass --source .. when running with go -C dot."
+	}
+	return errs.NewNotFound(msg, hint)
+}
+
+// LoadResult lazily loads and caches a cloned copy of dot.yaml metadata and validated configuration.
 func (s *State) LoadResult() (config.LoadResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.loaded {
-		return s.cfg, nil
+		return s.cfg.Clone(), nil
 	}
 	res, err := config.LoadInHome(s.ConfigArg, s.Home)
 	if err != nil {
@@ -84,7 +102,7 @@ func (s *State) LoadResult() (config.LoadResult, error) {
 	}
 	s.cfg = res
 	s.loaded = true
-	return s.cfg, nil
+	return s.cfg.Clone(), nil
 }
 
 // Config lazily loads and returns a cloned copy of the validated Config.

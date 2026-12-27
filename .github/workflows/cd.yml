@@ -14,6 +14,7 @@ defaults:
 env:
   GOTOOLCHAIN: local
   MISE_LOCKED: "1"
+  MISE_LOCKED_VERIFY_PROVENANCE: "1"
 jobs:
   # A tag can point at a commit whose CI is still running or red: rerun the full
   # Linux and macOS CI workflow on the tagged commit before publishing.

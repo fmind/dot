@@ -95,9 +95,14 @@ func truncateManifest(raw string) string {
 }
 
 func presentRootDocs(repoRoot string) string {
+	root, err := os.OpenRoot(repoRoot)
+	if err != nil {
+		return "none"
+	}
+	defer func() { _ = root.Close() }()
 	var found []string
 	for _, name := range rootDocCandidates {
-		info, err := os.Stat(filepath.Join(repoRoot, name))
+		info, err := root.Stat(name)
 		if err == nil && info.Mode().IsRegular() {
 			found = append(found, name)
 		}
@@ -108,18 +113,27 @@ func presentRootDocs(repoRoot string) string {
 	return strings.Join(found, ", ")
 }
 
-func resolveBaseDiffRef(ctx context.Context, r runner.Runner, repoRoot, base string) string {
+func resolveBaseDiffRef(ctx context.Context, r runner.Runner, repoRoot, base string) (string, error) {
 	mb, err := runGit(ctx, r, repoRoot, "merge-base", base, "HEAD")
-	if err == nil && mb.ReturnCode == 0 {
+	if err != nil {
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return "", cerr
+		}
+		return base, nil
+	}
+	if mb.ReturnCode == 0 {
 		if trimmed := strings.TrimSpace(mb.Stdout); trimmed != "" {
-			return trimmed
+			return trimmed, nil
 		}
 	}
-	return base
+	return base, nil
 }
 
 func captureBaseDiff(ctx context.Context, r runner.Runner, repoRoot, base string) (diff, status runner.CommandResult, resolvedBase string, err error) {
-	resolvedBase = resolveBaseDiffRef(ctx, r, repoRoot, base)
+	resolvedBase, err = resolveBaseDiffRef(ctx, r, repoRoot, base)
+	if err != nil {
+		return diff, status, "", err
+	}
 	diffArgs := append([]string{"-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", resolvedBase, "--"}, reviewDiffPathspecs...)
 	diff, err = runGit(ctx, r, repoRoot, diffArgs...)
 	if err != nil {
@@ -138,6 +152,17 @@ func captureBaseDiff(ctx context.Context, r runner.Runner, repoRoot, base string
 	return diff, status, resolvedBase, nil
 }
 
+func isUnbornHead(ctx context.Context, r runner.Runner, repoRoot string) (bool, error) {
+	headCheck, cerr := runGit(ctx, r, repoRoot, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	if cerr != nil {
+		if cancelErr := runner.CanceledErr(ctx, cerr); cancelErr != nil {
+			return false, cancelErr
+		}
+		return false, nil
+	}
+	return headCheck.ReturnCode == 1, nil
+}
+
 func captureHeadDiff(ctx context.Context, r runner.Runner, repoRoot string) (diff, status runner.CommandResult, err error) {
 	headArgs := append([]string{"-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "HEAD", "--"}, reviewDiffPathspecs...)
 	diff, err = runGit(ctx, r, repoRoot, headArgs...)
@@ -145,6 +170,14 @@ func captureHeadDiff(ctx context.Context, r runner.Runner, repoRoot string) (dif
 		return diff, status, fmt.Errorf("git diff failed: %w", err)
 	}
 	if diff.ReturnCode != 0 {
+		// Only fall back to --cached when HEAD is genuinely unborn (no commits yet).
+		unborn, uerr := isUnbornHead(ctx, r, repoRoot)
+		if uerr != nil {
+			return diff, status, uerr
+		}
+		if !unborn {
+			return diff, status, errors.New("git diff failed: " + gitErrorDetail(diff))
+		}
 		cachedArgs := append([]string{"-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "--cached", "--"}, reviewDiffPathspecs...)
 		diff, err = runGit(ctx, r, repoRoot, cachedArgs...)
 		if err != nil {
@@ -196,11 +229,11 @@ func captureEvidence(ctx context.Context, r runner.Runner, repoRoot, workDir, ba
 }
 
 func extractSettingsDeny(data []byte, settingsPath string) ([]string, error) {
-	var parsed map[string]any
+	var parsed map[string]any //allow:dynamic-map merges arbitrary host settings.json objects
 	if err := json.Unmarshal(data, &parsed); err != nil {
 		return nil, fmt.Errorf("invalid JSON in %s: %w", settingsPath, err)
 	}
-	perms, ok := parsed["permissions"].(map[string]any)
+	perms, ok := parsed["permissions"].(map[string]any) //allow:dynamic-map merges arbitrary host settings.json objects
 	if !ok {
 		return nil, nil
 	}
@@ -252,9 +285,15 @@ func buildSettingsWithDeny(home string, extraDeny []string) (string, error) {
 	merged = append(merged, extraDeny...)
 	slices.Sort(merged)
 	merged = slices.Compact(merged)
-	outMap := map[string]any{
-		"allowNonWorkspaceAccess": false,
-		"permissions":             map[string]any{"deny": merged},
+	type denyPermissions struct {
+		Deny []string `json:"deny"`
+	}
+	outMap := struct {
+		AllowNonWorkspaceAccess bool            `json:"allowNonWorkspaceAccess"`
+		Permissions             denyPermissions `json:"permissions"`
+	}{
+		AllowNonWorkspaceAccess: false,
+		Permissions:             denyPermissions{Deny: merged},
 	}
 	out, err := json.Marshal(outMap)
 	if err != nil {
@@ -275,13 +314,23 @@ func resolveSchemaPath(customSchema, workDir string) (string, error) {
 		}
 		return path, nil
 	}
-	abs, err := filepath.Abs(customSchema)
+	data, err := fsx.ReadRegularSafe(customSchema, "schema file", maxAgySettingsBytes)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", errors.New("schema file not found: " + customSchema)
+		}
+		return "", fmt.Errorf("invalid schema file %s: %w", customSchema, err)
+	}
+	if len(data) > maxAgySettingsBytes {
+		return "", fmt.Errorf("schema file exceeds 1 MiB limit: %s", customSchema)
+	}
+	var obj map[string]any //allow:dynamic-map merges arbitrary host settings.json objects
+	if err := json.Unmarshal(data, &obj); err != nil || obj == nil {
+		return "", fmt.Errorf("schema file must be a valid JSON object: %s", customSchema)
+	}
+	abs, err := fsx.RejectSymlinkChain(customSchema, "schema file")
 	if err != nil {
 		return "", err
-	}
-	info, err := os.Stat(abs)
-	if err != nil || !info.Mode().IsRegular() {
-		return "", errors.New("schema file not found: " + customSchema)
 	}
 	return abs, nil
 }

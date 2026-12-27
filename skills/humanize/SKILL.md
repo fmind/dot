@@ -7,7 +7,7 @@ description: "Write, simplify, or calibrate non-code prose with slice variants a
 
 Human-facing voice, clarity, and restraint across chat, email, PRs, briefs, docs, proposals, slides, sheets, and posts.
 
-Keep prose clear, simple, easy to understand, with opt-in depth, treating these rules and [examples](references/examples.md) as principles rather than rigid templates.
+Keep prose clear and simple with opt-in depth, using these rules and [examples](references/examples.md) as principles, not rigid templates.
 
 ## Core principles
 
@@ -22,14 +22,14 @@ Keep prose clear, simple, easy to understand, with opt-in depth, treating these 
 
 - **Anchor claims**: Never invent metrics, dates, or commitments, using placeholders (`[TARGET]`, `[DATE - TBC]`, `[$ TBC]`).
 - **Protect boundaries**: Pair risks with safeguards and strip private context externally.
-- **Use visual features**: Apply supported **bold**, _italics_, semantic color (`~/.agents/DESIGN.md`), callouts, pills, tables, and diagrams to aid scanning instead of plain text.
+- **Use visual features**: Apply supported **bold**, _italics_, semantic color (`~/.agents/DESIGN.md`), callouts, pills, tables, and diagrams to aid scanning.
 - **Link both ways**: Link internal files/sections and external claims, sources or solutions by human name on first mention, plus closing **Sources**, tabs, or footnotes.
 - **Keep emphasis clean**: Use backticks for code/commands/flags/paths, plain text for IDs, restrained color (no rainbows or raw HTML), and move telemetry to **Technical details**.
 - **Keep layout airy**: Use short titles, 1 to 2 sentence paragraphs, and bold leads (`~/.agents/DESIGN.md`).
 
 ## Channel packs & templates
 
-Load only the active guide below alongside [examples](references/examples.md), [primitives](references/primitives.md), or [report.md](templates/report.md) (`write/draft` before `write` for slides).
+Load only the active guide with [examples](references/examples.md), [primitives](references/primitives.md), or [report.md](templates/report.md) (`write/draft` before `write` for slides).
 
 - Never copy one channel's habits onto another (exec tables on emails, Executive Summaries on story decks, or Page 1 disclaimers).
 - Report cuts in chat, never inside the deliverable.
@@ -73,3 +73,4 @@ vale --no-global --config ~/.config/vale/.vale.ini --output=JSON <draft.md>
 - [Google style guide](https://developers.google.com/style)
 - [DESIGN.md](https://github.com/fmind/theme/blob/main/DESIGN.md)
 - [WCAG 2.2](https://www.w3.org/WAI/WCAG22/quickref/)
+- [No AI Slop: A Manifesto](https://gist.github.com/dexhorthy/4cc96f01be5b1208519e75dad250a948)

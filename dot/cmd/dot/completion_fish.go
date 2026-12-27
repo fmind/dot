@@ -20,8 +20,8 @@ const (
 	metaStopPrescanAtPositional = "stop_prescan_at_positional"
 )
 
-func fishMeta(pathArgs bool, pathFlags ...string) map[string]any {
-	m := make(map[string]any, 2)
+func fishMeta(pathArgs bool, pathFlags ...string) map[string]any { //allow:dynamic-map required by urfave/cli/v3 Command.Metadata field type
+	m := make(map[string]any, 2) //allow:dynamic-map required by urfave/cli/v3 Command.Metadata field type
 	if pathArgs {
 		m[metaFishPathArgs] = true
 	}
@@ -35,7 +35,7 @@ func fishMeta(pathArgs bool, pathFlags ...string) map[string]any {
 	return m
 }
 
-func alwaysJSONMeta(pathArgs bool, pathFlags ...string) map[string]any {
+func alwaysJSONMeta(pathArgs bool, pathFlags ...string) map[string]any { //allow:dynamic-map required by urfave/cli/v3 Command.Metadata field type
 	m := fishMeta(pathArgs, pathFlags...)
 	m[metaAlwaysJSON] = true
 	return m
@@ -236,7 +236,9 @@ func fishNoPathCondition(idx fishTreeIndex) string {
 	}
 	slices.Sort(simple)
 	parts := make([]string, 0, 1+len(collided))
-	parts = append(parts, "not __fish_seen_subcommand_from "+strings.Join(simple, " "))
+	if len(simple) > 0 {
+		parts = append(parts, "not __fish_seen_subcommand_from "+strings.Join(simple, " "))
+	}
 	for _, chain := range collided {
 		checks := make([]string, len(chain))
 		for i, name := range chain {

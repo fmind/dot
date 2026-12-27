@@ -48,6 +48,9 @@ func TestRunCoverageMergesAndEnforcesFloors(t *testing.T) {
 				if len(args) >= 2 && args[0] == "go" && args[1] == "list" {
 					return runner.CommandResult{Stdout: baseList}, nil
 				}
+				if len(args) >= 2 && args[0] == "go" && args[1] == "build" {
+					return runner.CommandResult{}, nil
+				}
 				if len(args) >= 4 && args[2] == "covdata" && args[3] == "percent" {
 					return runner.CommandResult{Stdout: pctOut}, nil
 				}
@@ -80,10 +83,10 @@ func TestRunCoverageMergesAndEnforcesFloors(t *testing.T) {
 			t.Fatalf("unexpected summary: %q", out.String())
 		}
 		calls := r.Calls()
-		if len(calls) != 3 {
-			t.Fatalf("expected go list + 2 covdata calls, got %d", len(calls))
+		if len(calls) != 4 {
+			t.Fatalf("expected go list + go build + 2 covdata calls, got %d", len(calls))
 		}
-		for _, c := range calls[1:] {
+		for _, c := range calls[2:] {
 			joined := strings.Join(c.Args, " ")
 			if strings.Contains(joined, "internal/testkit") {
 				t.Fatalf("internal/testkit leaked into covdata -pkg: %s", joined)

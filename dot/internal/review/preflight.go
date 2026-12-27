@@ -89,7 +89,7 @@ func validateRepoMCPConfig(agentsDir, mcpPath string) error {
 	if len(data) > maxMCPConfigBytes {
 		return fmt.Errorf("refusing oversized repo agent path: %s", mcpPath)
 	}
-	var parsed map[string]any
+	var parsed map[string]any //allow:dynamic-map decodes external CLI JSON preflight payload
 	if err := json.Unmarshal(data, &parsed); err != nil || parsed == nil {
 		return errors.New("refusing invalid JSON in repo agent path: " + mcpPath)
 	}

@@ -108,17 +108,50 @@ func redact(text string) string {
 // RedactText masks PEM private keys, credential headers, bearer/basic tokens, URL credentials,
 // key-value secrets, prefixed tokens, and opaque high-entropy segments.
 func RedactText(text string) string {
-	s := pemBlockRe.ReplaceAllString(text, "<redacted>")
-	s = pemTruncRe.ReplaceAllString(s, "<redacted>")
-	s = jsonKVSecretRe.ReplaceAllString(s, "${1}<redacted>${3}")
-	s = headerSecretRe.ReplaceAllString(s, "${1}${2}${3}<redacted>")
-	s = bearerRe.ReplaceAllString(s, "${1} <redacted>")
-	s = credentialURLRe.ReplaceAllString(s, "${1}<redacted>@")
-	s = tokenKVRe.ReplaceAllString(s, "${1}${2}${3}<redacted>")
+	if text == "" {
+		return ""
+	}
+	s := text
+	if strings.Contains(s, "-----BEGIN ") {
+		s = pemBlockRe.ReplaceAllString(s, "<redacted>")
+		s = pemTruncRe.ReplaceAllString(s, "<redacted>")
+	}
+	hasColon := strings.IndexByte(s, ':') >= 0
+	if hasColon {
+		if strings.IndexByte(s, '"') >= 0 {
+			s = jsonKVSecretRe.ReplaceAllString(s, "${1}<redacted>${3}")
+		}
+		s = headerSecretRe.ReplaceAllString(s, "${1}${2}${3}<redacted>")
+	}
+	if strings.IndexByte(s, ' ') >= 0 || strings.IndexByte(s, '\t') >= 0 {
+		s = bearerRe.ReplaceAllString(s, "${1} <redacted>")
+	}
+	if strings.Contains(s, "://") && strings.IndexByte(s, '@') >= 0 {
+		s = credentialURLRe.ReplaceAllString(s, "${1}<redacted>@")
+	}
+	if hasColon || strings.IndexByte(s, '=') >= 0 {
+		s = tokenKVRe.ReplaceAllString(s, "${1}${2}${3}<redacted>")
+	}
 	return redact(s)
 }
 
+func isPrintableASCII(text string, keepNewline bool) bool {
+	for i := range len(text) {
+		b := text[i]
+		if b >= 0x7F {
+			return false
+		}
+		if b < 0x20 && (!keepNewline || (b != '\n' && b != '\t')) {
+			return false
+		}
+	}
+	return true
+}
+
 func stripANSIAndControls(text string, keepNewline bool) string {
+	if isPrintableASCII(text, keepNewline) {
+		return text
+	}
 	stripped := ansiRe.ReplaceAllString(text, "")
 	var clean strings.Builder
 	clean.Grow(len(stripped))
@@ -137,12 +170,13 @@ func DiagnosticLine(text string, limit int) string {
 	}
 	first := ""
 	for line := range strings.SplitSeq(text, "\n") {
-		if s := strings.TrimSpace(line); s != "" {
+		cleaned := stripANSIAndControls(line, false)
+		if s := strings.TrimSpace(cleaned); s != "" {
 			first = s
 			break
 		}
 	}
-	redacted := RedactText(stripANSIAndControls(first, false))
+	redacted := RedactText(first)
 	if utf8.RuneCountInString(redacted) <= limit {
 		return redacted
 	}
@@ -173,7 +207,7 @@ func DiagnosticBlock(text string, maxLines, maxBytes int) string {
 	if maxBytes <= 0 {
 		maxBytes = 4000
 	}
-	cleaned := strings.ReplaceAll(stripANSIAndControls(text, true), "\r\n", "\n")
+	cleaned := stripANSIAndControls(strings.ReplaceAll(text, "\r\n", "\n"), true)
 	redacted := strings.Trim(RedactText(cleaned), "\n")
 	if strings.TrimSpace(redacted) == "" {
 		return ""

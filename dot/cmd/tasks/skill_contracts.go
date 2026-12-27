@@ -22,7 +22,7 @@ type skillSource struct {
 	path    string
 	rawText string
 	body    string
-	meta    map[string]any
+	meta    map[string]any //allow:dynamic-map decodes dynamic SKILL.md YAML frontmatter
 }
 
 func hasNonCacheFiles(dir string) bool {
@@ -120,7 +120,7 @@ var (
 	frontmatterFields            = map[string]struct{}{"description": {}, "name": {}}
 )
 
-func parseSkillFrontmatter(p, root string) (meta map[string]any, body, rawText string, ok bool, findings []string) {
+func parseSkillFrontmatter(p, root string) (meta map[string]any, body, rawText string, ok bool, findings []string) { //allow:dynamic-map decodes dynamic SKILL.md YAML frontmatter
 	rel := relativePOSIX(root, p)
 	text, ok, errsOut := readUTF8(p, rel, "cannot read")
 	if !ok || len(errsOut) > 0 {
@@ -178,7 +178,7 @@ func badMarkers(text string) bool {
 
 type guideEntry struct {
 	path string
-	meta map[string]any
+	meta map[string]any //allow:dynamic-map decodes dynamic SKILL.md YAML frontmatter
 }
 
 func collectGuideEntries(dir, root string) ([]guideEntry, []string) {

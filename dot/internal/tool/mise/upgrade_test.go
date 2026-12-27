@@ -117,6 +117,7 @@ func TestRunUpgradeDryRunAndExclude(t *testing.T) {
 
 func TestRunUpgradeLocksBeforeInstalling(t *testing.T) {
 	t.Parallel()
+	dir := t.TempDir()
 	var out, errBuf bytes.Buffer
 	fr := &testkit.FakeRunner{
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
@@ -128,7 +129,7 @@ func TestRunUpgradeLocksBeforeInstalling(t *testing.T) {
 	}
 	st := app.New("", true, strings.NewReader(""), &out, &errBuf)
 	st.Runner = fr
-	if err := mise.RunUpgrade(t.Context(), st, mise.UpgradeOptions{Dir: "/repo", AsJSON: true}); err != nil {
+	if err := mise.RunUpgrade(t.Context(), st, mise.UpgradeOptions{Dir: dir, AsJSON: true}); err != nil {
 		t.Fatalf("RunUpgrade failed: %v", err)
 	}
 	calls := fr.Calls()
@@ -138,12 +139,15 @@ func TestRunUpgradeLocksBeforeInstalling(t *testing.T) {
 	wantSeq := [][]string{
 		{"mise", "outdated", "--bump", "--no-global", "--json"},
 		{"mise", "lock", "--yes", "dprint@0.67.2", "lefthook@2.3.4"},
-		{"mise", "install"},
+		{"mise", "install", "--locked"},
 	}
 	for i, want := range wantSeq {
-		if !slices.Equal(calls[i].Args, want) || calls[i].Opts.Dir != "/repo" {
-			t.Fatalf("call[%d] = (%v, dir=%q), want (%v, dir=/repo)", i, calls[i].Args, calls[i].Opts.Dir, want)
+		if !slices.Equal(calls[i].Args, want) || calls[i].Opts.Dir != dir {
+			t.Fatalf("call[%d] = (%v, dir=%q), want (%v, dir=%q)", i, calls[i].Args, calls[i].Opts.Dir, want, dir)
 		}
+	}
+	if calls[2].Opts.Env["MISE_LOCKED"] != "1" {
+		t.Fatalf("mise install missing MISE_LOCKED=1: %v", calls[2].Opts.Env)
 	}
 	var rep mise.UpgradeReport
 	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {

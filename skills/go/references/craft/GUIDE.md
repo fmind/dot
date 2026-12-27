@@ -15,6 +15,7 @@ Apply [engineering/craft](../../../engineering/references/craft.md) for shared r
 
 - **Flat domain layout**: Put core types and domain logic in the root package (or `internal/<domain>` once it grows), and keep entry points thin under `cmd/<slug>/main.go`.
 - **No speculative layering**: Skip `pkg/`, empty `interfaces/`, and DI containers, accepting small consumer-side interfaces at real I/O boundaries and returning concrete structs.
+- **Avoid untyped `map[string]any`**: Use typed structs for known schemas, adding `//allow:dynamic-map <reason>` only on schema-less boundaries (`dot check repo`).
 - **Zero-value usability**: Design structs with useful zero values when valid, and otherwise keep fields unexported behind a validating `New*` constructor so invalid states cannot exist.
 - **Closed sum types (`//sumtype:decl`)**: Annotate sealed domain-variant interfaces with `//sumtype:decl` so `gochecksumtype` enforces exhaustive type switches at lint time.
 - **Options structs before functional options**: Prefer plain `Config` or `Options` structs with usable zero values over variadic functional options unless extensible hooks earn them.

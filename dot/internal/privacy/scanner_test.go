@@ -81,3 +81,12 @@ func FuzzScanText(f *testing.F) {
 		_ = scanText("fuzz.txt", input, []string{"acmehost"})
 	})
 }
+
+func BenchmarkScanText(b *testing.B) {
+	matcher := compileTokens([]string{"secretcorp", "workhost", "internal-client", "my-laptop", "acme-prod"})
+	sample := strings.Repeat("func process(ctx context.Context) error { return nil }\ncontact: dev@fmind.dev\n", 120) +
+		"contact: dev@fmind.dev ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI dev@fmind.dev\n"
+	for b.Loop() {
+		_ = scanTextWith("bench.go", sample, matcher)
+	}
+}

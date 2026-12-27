@@ -406,6 +406,9 @@ func TestStagedBetterleaksHookCatchesSecretAndPassesCleanDiff(t *testing.T) {
 	if res := runStarterCmd(t, repo, gitEnv, "git", "add", ".gitattributes", "secret.env", "blob.bin"); res.ExitCode != 0 {
 		t.Fatalf("git add binary/nodiff failed: %s", res.Stderr)
 	}
+	// Overwrite working tree with clean bytes without re-staging: hook must scan the staged index.
+	writeFile(t, repo, "secret.env", "CLEAN=1\n")
+	writeFile(t, repo, "blob.bin", "\x00CLEAN=1\n")
 	binRes := runHook()
 	if binRes.ExitCode == 0 || !strings.Contains(binRes.Stdout+binRes.Stderr, "leaks found: 2") || strings.Contains(binRes.Stdout+binRes.Stderr, fakeTok) {
 		t.Fatalf("expected both -diff and NUL-byte staged secrets to be caught without disclosure: %+v", binRes)

@@ -171,12 +171,25 @@ func stripGoCodeOnly(line string) string {
 	return stripGoLineMode(line, false)
 }
 
+func findTripleQuoteEnd(s string, start int, delim string) int {
+	for i := start; i <= len(s)-len(delim); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			i++
+			continue
+		}
+		if s[i:i+len(delim)] == delim {
+			return i
+		}
+	}
+	return -1
+}
+
 func stripPyLineStatefulMode(line, openDelim string, keepComment bool) (stripped, nextDelim string) {
 	var b strings.Builder
 	b.Grow(len(line))
 	i := 0
 	if openDelim != "" {
-		idx := strings.Index(line, openDelim)
+		idx := findTripleQuoteEnd(line, 0, openDelim)
 		if idx < 0 {
 			return "", openDelim
 		}
@@ -191,11 +204,11 @@ func stripPyLineStatefulMode(line, openDelim string, keepComment bool) (stripped
 		}
 		if strings.HasPrefix(line[i:], `"""`) || strings.HasPrefix(line[i:], "'''") {
 			delim := line[i : i+3]
-			end := strings.Index(line[i+3:], delim)
+			end := findTripleQuoteEnd(line, i+3, delim)
 			if end < 0 {
 				return b.String(), delim
 			}
-			i += 3 + end + 3
+			i = end + 3
 			continue
 		}
 		if q := line[i]; q == '"' || q == '\'' {

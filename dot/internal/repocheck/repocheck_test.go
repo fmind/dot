@@ -58,6 +58,14 @@ version = "2.3.3"
 `)
 	writeFile(t, filepath.Join(dir, "dot_agents/AGENTS.md"), "# Global\n")
 	writeFile(t, filepath.Join(dir, "skills/demo/SKILL.md"), "---\nname: demo\ndescription: Demo.\n---\n")
+	writeFile(t, filepath.Join(dir, "dot/tools/govulncheck.mod"), "module example.com/dot/tools/govulncheck\n\ngo 1.27\n\nrequire golang.org/x/vuln v1.11.0 // indirect\n")
+	writeFile(t, filepath.Join(dir, "dot/tools/capslock.mod"), "module example.com/dot/tools/capslock\n\ngo 1.27\n\nrequire github.com/google/capslock v0.3.4 // indirect\n")
+}
+
+func writeCleanGoTools(t *testing.T, repo string) {
+	t.Helper()
+	writeFile(t, filepath.Join(repo, "tools/govulncheck.mod"), "module example.com/tools/govulncheck\n\ngo 1.27\n\nrequire golang.org/x/vuln v1.11.0 // indirect\n")
+	writeFile(t, filepath.Join(repo, "tools/capslock.mod"), "module example.com/tools/capslock\n\ngo 1.27\n\nrequire github.com/google/capslock v0.3.4 // indirect\n")
 }
 
 func TestRunRepoCheckDetectsDriftAndMinimalRepos(t *testing.T) {
@@ -68,6 +76,7 @@ func TestRunRepoCheckDetectsDriftAndMinimalRepos(t *testing.T) {
 
 	cleanRepo := filepath.Join(home, "clean")
 	writeFile(t, filepath.Join(cleanRepo, "go.mod"), "module example.com/clean\n")
+	writeCleanGoTools(t, cleanRepo)
 	writeFile(t, filepath.Join(cleanRepo, "mise.toml"), `
 min_version = "2026.12.12"
 [settings]
@@ -165,6 +174,7 @@ func TestRunRepoCheckTextStacksContextAndSourceResolution(t *testing.T) {
 	// Clean Go repo (PASS).
 	cleanRepo := filepath.Join(home, "clean")
 	writeFile(t, filepath.Join(cleanRepo, "go.mod"), "module example.com/clean\n")
+	writeCleanGoTools(t, cleanRepo)
 	writeFile(t, filepath.Join(cleanRepo, "mise.toml"), `
 min_version = "2026.12.12"
 [settings]
@@ -439,6 +449,7 @@ version = "3.15.2"
 	clean := makeBase("clean")
 	writeFile(t, filepath.Join(clean, "mise.toml"), "min_version = \"2026.12.12\"\n[settings]\nminimum_release_age = \"2d\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n[tasks.secure]\nrun = [\"echo ok\"]\n")
 	writeFile(t, filepath.Join(clean, "go.mod"), "module example.com/clean\n\ngo 1.27\n")
+	writeCleanGoTools(t, clean)
 	writeFile(t, filepath.Join(clean, ".golangci.yml"), canonicalGolangciYAML)
 	writeFile(t, filepath.Join(clean, "pyproject.toml"), "[project]\nname = \"clean\"\nrequires-python = \">=3.12\"\n")
 	writeFile(t, filepath.Join(clean, ".github/workflows/ci.yml"), "name: ci\n")
@@ -457,6 +468,7 @@ version = "3.15.2"
 	ahead := makeBase("ahead")
 	writeFile(t, filepath.Join(ahead, "mise.toml"), "min_version = \"2026.12.12\"\n[settings]\nminimum_release_age = \"2d\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
 	writeFile(t, filepath.Join(ahead, "go.mod"), "module example.com/ahead\n\ngo 1.28\n")
+	writeCleanGoTools(t, ahead)
 	writeFile(t, filepath.Join(ahead, ".golangci.yml"), canonicalGolangciYAML)
 	writeFile(t, filepath.Join(ahead, "pyproject.toml"), "[project]\nname = \"future\"\nrequires-python = \">=3.16\"\n")
 
@@ -545,6 +557,7 @@ func TestRunRepoCheckTiersAndInvalidTier(t *testing.T) {
 
 	leanGo := filepath.Join(home, "lean-go")
 	writeFile(t, filepath.Join(leanGo, "go.mod"), "module example.com/lean\n")
+	writeCleanGoTools(t, leanGo)
 	writeFile(t, filepath.Join(leanGo, "mise.toml"), "min_version = \"2026.12.12\"\n[settings]\nminimum_release_age = \"2d\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
 	writeFile(t, filepath.Join(leanGo, "mise.lock"), "")
 	writeFile(t, filepath.Join(leanGo, ".betterleaks.toml"), "")
@@ -552,6 +565,7 @@ func TestRunRepoCheckTiersAndInvalidTier(t *testing.T) {
 
 	stdGo := filepath.Join(home, "std-go")
 	writeFile(t, filepath.Join(stdGo, "go.mod"), "module example.com/std\n")
+	writeCleanGoTools(t, stdGo)
 	writeFile(t, filepath.Join(stdGo, "mise.toml"), "min_version = \"2026.12.12\"\n[settings]\nminimum_release_age = \"2d\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
 	writeFile(t, filepath.Join(stdGo, "mise.lock"), "")
 	writeFile(t, filepath.Join(stdGo, ".betterleaks.toml"), "")
@@ -709,7 +723,8 @@ version = "1.53.0"
 	// Repo with .tflint.hcl, _.path (allowed), TRIVY_CONFIG = false (allowed), exact tool pins,
 	// matching govulncheck tool directive, and ubuntu-24.04 workflow warning (PASS with 1 warning).
 	okRepo := filepath.Join(home, "ok-ext")
-	writeFile(t, filepath.Join(okRepo, "go.mod"), "module example.com/ok\n\ngo 1.27\n\nrequire golang.org/x/vuln v1.11.0 // indirect\n\ntool golang.org/x/vuln/cmd/govulncheck\n")
+	writeFile(t, filepath.Join(okRepo, "go.mod"), "module example.com/ok\n\ngo 1.27\n")
+	writeCleanGoTools(t, okRepo)
 	writeFile(t, filepath.Join(okRepo, ".tflint.hcl"), "")
 	writeFile(t, filepath.Join(okRepo, "mise.toml"), `
 min_version = "2026.12.12"
@@ -842,6 +857,7 @@ func TestRunRepoCheckGolangciAndMinimumReleaseAge(t *testing.T) {
 	// Valid repo with extra exclusions.rules and minimum_release_age = "0d" (allowed during CVE patch).
 	extraExcl := filepath.Join(home, "extra-excl")
 	writeFile(t, filepath.Join(extraExcl, "go.mod"), "module example.com/extra\n\ngo 1.27\n")
+	writeCleanGoTools(t, extraExcl)
 	writeFile(t, filepath.Join(extraExcl, "mise.toml"), `
 min_version = "2026.12.12"
 [settings]

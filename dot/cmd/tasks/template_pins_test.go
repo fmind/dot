@@ -33,9 +33,9 @@ func buildTemplatePinFixture(t *testing.T, fx templatePinFixture) string {
 			"[vars]\n"+
 			"govulncheck_version = \""+fx.govulnVer+"\"\n"+
 			"[tools]\n"+
-			"\"pypi:pytest\" = { version = \"latest\", python = \""+fx.tmplPyMinor+"\" }\n"+
-			"[tasks.\"check:python\"]\n"+
-			"run = [\"ty check --python-version "+fx.tmplPyMinor+" foo.py\"]\n")
+			"\"pypi:pytest\" = { version = \"latest\", python = \""+fx.tmplPyMinor+"\" }\n")
+	writeSkillFile(t, filepath.Join(root, "ty.toml"),
+		"[environment]\npython-version = \""+fx.tmplPyMinor+"\"\n")
 	writeSkillFile(t, filepath.Join(root, "install.sh"),
 		"#!/usr/bin/env bash\nMINIMUM_MISE_VERSION=\""+fx.installVer+"\"\n")
 	writeSkillFile(t, filepath.Join(root, "mise.lock"),
@@ -157,7 +157,7 @@ func TestTemplatePinsCheckAndSync(t *testing.T) {
 		{"dot_config/mise/config.toml", `go = "1.28" # Scratch Go prototyping`},
 		{"dot_config/mise/config.toml", `python = "3.16"`},
 		{"dot_config/mise/config.toml", "[other]\ngo = \"0.1\""},
-		{"mise.toml", "--python-version 3.16"},
+		{"ty.toml", `python-version = "3.16"`},
 		{"mise.toml", `python = "3.16"`},
 		{"skills/go/references/foundation/templates/mise.toml", `go = "1.28"`},
 		{"skills/go/references/foundation/templates/mise.toml", `govulncheck_version = "v1.12.0"`},

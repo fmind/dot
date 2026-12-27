@@ -2,11 +2,14 @@ package trust
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
@@ -489,19 +492,39 @@ func writeAuditListText(s *app.State, home string, entries []AuditEntry, project
 
 func removePrunedProjectFiles(home string, files []string) error {
 	registry := filepath.Join(home, ".gemini", "config", "projects")
+	if err := fsx.RejectSymlinkPath(registry, home, "project registry"); err != nil {
+		return err
+	}
+	dirFD, _, err := fsx.OpenOwnedDir(registry)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	defer func() { _ = unix.Close(dirFD) }()
 	for _, file := range files {
-		target := filepath.Join(registry, file)
-		if err := fsx.RejectSymlinkPath(target, home, "project file"); err != nil {
-			return err
+		if filepath.Base(file) != file || strings.ContainsAny(file, `/\`) {
+			return fmt.Errorf("invalid project filename: %s", file)
 		}
-		_, exists, err := fsx.LstatRegular(target, "project file")
-		if err != nil {
-			return err
-		}
-		if exists {
-			if err := os.Remove(target); err != nil {
-				return err
+		var st unix.Stat_t
+		if err := unix.Fstatat(dirFD, file, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
 			}
+			return err
+		}
+		if st.Mode&unix.S_IFMT == unix.S_IFLNK {
+			return fmt.Errorf("refusing symlinked project file: %s (%w)", file, fsx.ErrSymlink)
+		}
+		if st.Mode&unix.S_IFMT != unix.S_IFREG {
+			return fmt.Errorf("refusing non-regular project file: %s (%w)", file, fsx.ErrNotRegular)
+		}
+		if !fsx.IsCurrentUID(st.Uid) {
+			return fmt.Errorf("project file %s: %w", file, fsx.ErrOwnership)
+		}
+		if err := unix.Unlinkat(dirFD, file, 0); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
 		}
 	}
 	return nil
@@ -512,15 +535,21 @@ func runPrune(s *app.State, home string, opts Options) error {
 	if err != nil {
 		return err
 	}
-	forbidden := forbiddenSet(home)
-	shouldPrune := func(raw string) bool {
-		return classifyTrustPath(raw, home, forbidden) != "ok"
-	}
+	prunePaths := make(map[string]struct{})
 	pruned := make([]PrunedEntry, 0)
 	for _, e := range audit.Entries {
 		if e.Status != "ok" {
 			pruned = append(pruned, PrunedEntry{Path: e.Path, Reason: e.Status, Harnesses: e.Harnesses})
+			prunePaths[e.Path] = struct{}{}
+			prunePaths[fsx.EvalReal(e.Path)] = struct{}{}
 		}
+	}
+	shouldPrune := func(raw string) bool {
+		if _, ok := prunePaths[raw]; ok {
+			return true
+		}
+		_, ok := prunePaths[fsx.EvalReal(raw)]
+		return ok
 	}
 	prunedProjects := make([]string, 0)
 	var manualForbidden []string

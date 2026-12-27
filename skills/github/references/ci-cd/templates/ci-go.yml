@@ -33,7 +33,7 @@ jobs:
             install_args: --locked
             full: true
           - name: Test on macOS
-            os: macos-15
+            os: macos-26
             install_args: --locked -- go gotestsum
             full: false
           - name: Test on Windows
@@ -62,4 +62,4 @@ jobs:
         if: ${{ !matrix.full }}
         run: mise run test
       - name: Verify no changes
-        run: git status --short && [ -z "$(git status --porcelain)" ]
+        run: git status --short && status="$(git status --porcelain)" && [ -z "$status" ]
