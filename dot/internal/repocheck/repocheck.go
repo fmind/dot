@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/contextbudget"
@@ -211,6 +212,17 @@ func checkMiseFile(dir string, pins CanonicalPins, res *RepoResult) {
 	if !hasTaskCfg || strings.TrimSpace(taskDir) != "{{config_root}}" {
 		res.Drifts = append(res.Drifts, `mise.toml: missing [task_config] dir = "{{config_root}}"`)
 	}
+	settings, _ := doc["settings"].(map[string]any)
+	minAge, _ := settings["minimum_release_age"].(string)
+	if strings.TrimSpace(minAge) == "" {
+		res.Drifts = append(res.Drifts, "mise.toml: missing [settings] minimum_release_age")
+	}
+	if hasFile(dir, ".github/workflows/security.yml") {
+		tasks, _ := doc["tasks"].(map[string]any)
+		if _, hasSecure := tasks["secure"]; !hasSecure {
+			res.Drifts = append(res.Drifts, "mise.toml: missing [tasks.secure]")
+		}
+	}
 	checkMiseEnv(dir, doc, res)
 	if miseUpgradeBad.Match(raw) {
 		res.Drifts = append(res.Drifts, "mise.toml: avoid 'mise upgrade --bump/--local' under locked mode (use 'dot tool mise upgrade')")
@@ -288,6 +300,41 @@ func checkMiseEnv(dir string, doc map[string]any, res *RepoResult) {
 	}
 	if tc, ok := envMap["TRIVY_CONFIG"].(string); ok && strings.TrimSpace(tc) != "" {
 		res.Drifts = append(res.Drifts, "mise.toml: avoid [env] TRIVY_CONFIG (leaks into trivy image)")
+	}
+}
+
+func checkGolangciFile(dir string, res *RepoResult) {
+	raw, err := os.ReadFile(filepath.Join(dir, ".golangci.yml")) //nolint:gosec // G304: scans user-selected repo .golangci.yml
+	if err != nil {
+		res.Drifts = append(res.Drifts, ".golangci.yml: unreadable")
+		return
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		res.Drifts = append(res.Drifts, ".golangci.yml: invalid YAML")
+		return
+	}
+	ver, _ := doc["version"].(string)
+	if strings.TrimSpace(ver) != "2" {
+		res.Drifts = append(res.Drifts, fmt.Sprintf(".golangci.yml: version %q != \"2\"", ver))
+	}
+	linters, _ := doc["linters"].(map[string]any)
+	settings, _ := linters["settings"].(map[string]any)
+	depguard, _ := settings["depguard"].(map[string]any)
+	rules, _ := depguard["rules"].(map[string]any)
+	stdlibModern, _ := rules["stdlib-modern"].(map[string]any)
+	rawDeny, _ := stdlibModern["deny"].([]any)
+	denied := make(map[string]bool, len(rawDeny))
+	for _, item := range rawDeny {
+		entry, _ := item.(map[string]any)
+		if pkg, ok := entry["pkg"].(string); ok {
+			denied[strings.TrimSpace(pkg)] = true
+		}
+	}
+	for _, want := range []string{"encoding/json$", "math/rand$", "io/ioutil$", "github.com/google/uuid$"} {
+		if !denied[want] {
+			res.Drifts = append(res.Drifts, ".golangci.yml: depguard stdlib-modern missing "+want)
+		}
 	}
 }
 
@@ -455,8 +502,12 @@ func inspectRepo(dir, source, home string, pins CanonicalPins, requestedTier str
 	if !hasFile(dir, ".betterleaks.toml") && !hasFile(dir, "settings/betterleaks.toml") {
 		res.Drifts = append(res.Drifts, "missing .betterleaks.toml")
 	}
-	if hasFile(dir, "go.mod") && !hasFile(dir, ".golangci.yml") {
-		res.Drifts = append(res.Drifts, "missing .golangci.yml")
+	if hasFile(dir, "go.mod") {
+		if !hasFile(dir, ".golangci.yml") {
+			res.Drifts = append(res.Drifts, "missing .golangci.yml")
+		} else {
+			checkGolangciFile(dir, &res)
+		}
 	}
 	if tier == "standard" && hasWorkflowFiles(dir) && !hasFile(dir, ".github/arbitre.yaml") {
 		res.Drifts = append(res.Drifts, "missing .github/arbitre.yaml")

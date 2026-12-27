@@ -16,6 +16,23 @@ import (
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
+const canonicalGolangciYAML = `version: "2"
+linters:
+  settings:
+    depguard:
+      rules:
+        stdlib-modern:
+          deny:
+            - pkg: encoding/json$
+              desc: "use v2"
+            - pkg: math/rand$
+              desc: "use v2"
+            - pkg: io/ioutil$
+              desc: "use os/io"
+            - pkg: github.com/google/uuid$
+              desc: "use stdlib uuid"
+`
+
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -53,6 +70,8 @@ func TestRunRepoCheckDetectsDriftAndMinimalRepos(t *testing.T) {
 	writeFile(t, filepath.Join(cleanRepo, "go.mod"), "module example.com/clean\n")
 	writeFile(t, filepath.Join(cleanRepo, "mise.toml"), `
 min_version = "2026.12.12"
+[settings]
+minimum_release_age = "2d"
 [tool_config]
 locked = true
 [task_config]
@@ -70,7 +89,7 @@ run = ["dot tool mise upgrade"]
 	writeFile(t, filepath.Join(cleanRepo, "lefthook.yml"), "")
 	writeFile(t, filepath.Join(cleanRepo, "dprint.jsonc"), "{}")
 	writeFile(t, filepath.Join(cleanRepo, ".betterleaks.toml"), "")
-	writeFile(t, filepath.Join(cleanRepo, ".golangci.yml"), "")
+	writeFile(t, filepath.Join(cleanRepo, ".golangci.yml"), canonicalGolangciYAML)
 
 	driftedRepo := filepath.Join(home, "drifted")
 	writeFile(t, filepath.Join(driftedRepo, "go.mod"), "module example.com/drifted\n")
@@ -148,6 +167,8 @@ func TestRunRepoCheckTextStacksContextAndSourceResolution(t *testing.T) {
 	writeFile(t, filepath.Join(cleanRepo, "go.mod"), "module example.com/clean\n")
 	writeFile(t, filepath.Join(cleanRepo, "mise.toml"), `
 min_version = "2026.12.12"
+[settings]
+minimum_release_age = "2d"
 [tool_config]
 locked = true
 [task_config]
@@ -163,7 +184,7 @@ run = ["dot tool mise upgrade"]
 	writeFile(t, filepath.Join(cleanRepo, "lefthook.yml"), "")
 	writeFile(t, filepath.Join(cleanRepo, "dprint.jsonc"), "{}")
 	writeFile(t, filepath.Join(cleanRepo, ".betterleaks.toml"), "")
-	writeFile(t, filepath.Join(cleanRepo, ".golangci.yml"), "")
+	writeFile(t, filepath.Join(cleanRepo, ".golangci.yml"), canonicalGolangciYAML)
 
 	// Warning-only Python/Tofu/JS repo (WARN) with tool ahead of canonical lock.
 	warnRepo := filepath.Join(home, "warn")
@@ -172,6 +193,8 @@ run = ["dot tool mise upgrade"]
 	writeFile(t, filepath.Join(warnRepo, "package.json"), "{}")
 	writeFile(t, filepath.Join(warnRepo, "mise.toml"), `
 min_version = "2026.12.12"
+[settings]
+minimum_release_age = "2d"
 [tool_config]
 locked = true
 [task_config]
@@ -190,6 +213,8 @@ run = ["echo manual"]
 	driftRepo := filepath.Join(home, "drift")
 	writeFile(t, filepath.Join(driftRepo, "mise.toml"), `
 min_version = "2026.12.12"
+[settings]
+minimum_release_age = "2d"
 [tool_config]
 locked = true
 [task_config]
@@ -284,6 +309,8 @@ func TestRunRepoCheckMissingMiseLockedPinsAndNoUpgradeHint(t *testing.T) {
 	lockedRepo := filepath.Join(home, "locked")
 	writeFile(t, filepath.Join(lockedRepo, "mise.toml"), `
 min_version = "2026.12.12"
+[settings]
+minimum_release_age = "2d"
 [tool_config]
 locked = true
 [task_config]
@@ -400,7 +427,7 @@ version = "3.15.2"
 
 	makeBase := func(name string) string {
 		d := filepath.Join(home, name)
-		writeFile(t, filepath.Join(d, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[tools]\ndprint = \"0.67.1\"\n")
+		writeFile(t, filepath.Join(d, "mise.toml"), "min_version = \"2026.12.12\"\n[settings]\nminimum_release_age = \"2d\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[tools]\ndprint = \"0.67.1\"\n")
 		writeFile(t, filepath.Join(d, "mise.lock"), "")
 		writeFile(t, filepath.Join(d, "lefthook.yml"), "")
 		writeFile(t, filepath.Join(d, "dprint.jsonc"), "{}")
@@ -410,9 +437,9 @@ version = "3.15.2"
 
 	// Clean Go + Python library (>=3.12) + workflows + .github/arbitre.yaml + security.yml.
 	clean := makeBase("clean")
-	writeFile(t, filepath.Join(clean, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
+	writeFile(t, filepath.Join(clean, "mise.toml"), "min_version = \"2026.12.12\"\n[settings]\nminimum_release_age = \"2d\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n[tasks.secure]\nrun = [\"echo ok\"]\n")
 	writeFile(t, filepath.Join(clean, "go.mod"), "module example.com/clean\n\ngo 1.27\n")
-	writeFile(t, filepath.Join(clean, ".golangci.yml"), "")
+	writeFile(t, filepath.Join(clean, ".golangci.yml"), canonicalGolangciYAML)
 	writeFile(t, filepath.Join(clean, "pyproject.toml"), "[project]\nname = \"clean\"\nrequires-python = \">=3.12\"\n")
 	writeFile(t, filepath.Join(clean, ".github/workflows/ci.yml"), "name: ci\n")
 	writeFile(t, filepath.Join(clean, ".github/workflows/security.yml"), "name: security\n")
@@ -420,17 +447,17 @@ version = "3.15.2"
 
 	// Drifted repo: stale go.mod, excluding requires-python, missing .github/arbitre.yaml.
 	drifted := makeBase("drifted")
-	writeFile(t, filepath.Join(drifted, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
+	writeFile(t, filepath.Join(drifted, "mise.toml"), "min_version = \"2026.12.12\"\n[settings]\nminimum_release_age = \"2d\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
 	writeFile(t, filepath.Join(drifted, "go.mod"), "module example.com/drifted\n\ngo 1.26.3\n")
-	writeFile(t, filepath.Join(drifted, ".golangci.yml"), "")
+	writeFile(t, filepath.Join(drifted, ".golangci.yml"), canonicalGolangciYAML)
 	writeFile(t, filepath.Join(drifted, "pyproject.toml"), "[project]\nname = \"old\"\nrequires-python = \">=3.13,<3.15\"\n")
 	writeFile(t, filepath.Join(drifted, ".github/workflows/ci.yml"), "name: ci\n")
 
 	// Ahead repo: warning-only Go 1.28 and Python >=3.16.
 	ahead := makeBase("ahead")
-	writeFile(t, filepath.Join(ahead, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
+	writeFile(t, filepath.Join(ahead, "mise.toml"), "min_version = \"2026.12.12\"\n[settings]\nminimum_release_age = \"2d\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
 	writeFile(t, filepath.Join(ahead, "go.mod"), "module example.com/ahead\n\ngo 1.28\n")
-	writeFile(t, filepath.Join(ahead, ".golangci.yml"), "")
+	writeFile(t, filepath.Join(ahead, ".golangci.yml"), canonicalGolangciYAML)
 	writeFile(t, filepath.Join(ahead, "pyproject.toml"), "[project]\nname = \"future\"\nrequires-python = \">=3.16\"\n")
 
 	// Python repo missing requires-python and matching pinned >=3.15,<3.16.
@@ -518,17 +545,17 @@ func TestRunRepoCheckTiersAndInvalidTier(t *testing.T) {
 
 	leanGo := filepath.Join(home, "lean-go")
 	writeFile(t, filepath.Join(leanGo, "go.mod"), "module example.com/lean\n")
-	writeFile(t, filepath.Join(leanGo, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
+	writeFile(t, filepath.Join(leanGo, "mise.toml"), "min_version = \"2026.12.12\"\n[settings]\nminimum_release_age = \"2d\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
 	writeFile(t, filepath.Join(leanGo, "mise.lock"), "")
 	writeFile(t, filepath.Join(leanGo, ".betterleaks.toml"), "")
-	writeFile(t, filepath.Join(leanGo, ".golangci.yml"), "")
+	writeFile(t, filepath.Join(leanGo, ".golangci.yml"), canonicalGolangciYAML)
 
 	stdGo := filepath.Join(home, "std-go")
 	writeFile(t, filepath.Join(stdGo, "go.mod"), "module example.com/std\n")
-	writeFile(t, filepath.Join(stdGo, "mise.toml"), "min_version = \"2026.12.12\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
+	writeFile(t, filepath.Join(stdGo, "mise.toml"), "min_version = \"2026.12.12\"\n[settings]\nminimum_release_age = \"2d\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
 	writeFile(t, filepath.Join(stdGo, "mise.lock"), "")
 	writeFile(t, filepath.Join(stdGo, ".betterleaks.toml"), "")
-	writeFile(t, filepath.Join(stdGo, ".golangci.yml"), "")
+	writeFile(t, filepath.Join(stdGo, ".golangci.yml"), canonicalGolangciYAML)
 	writeFile(t, filepath.Join(stdGo, "lefthook.yml"), "")
 	writeFile(t, filepath.Join(stdGo, "dprint.jsonc"), "{}")
 
@@ -686,6 +713,8 @@ version = "1.53.0"
 	writeFile(t, filepath.Join(okRepo, ".tflint.hcl"), "")
 	writeFile(t, filepath.Join(okRepo, "mise.toml"), `
 min_version = "2026.12.12"
+[settings]
+minimum_release_age = "2d"
 [tool_config]
 locked = true
 [task_config]
@@ -699,6 +728,8 @@ TRIVY_CONFIG = false
 goreleaser = "2.20.7"
 opentofu = "1.13.13"
 typos = "1.53.0"
+[tasks.secure]
+run = ["echo ok"]
 [tasks.upgrade]
 run = ["dot tool mise upgrade"]
 `)
@@ -706,7 +737,7 @@ run = ["dot tool mise upgrade"]
 	writeFile(t, filepath.Join(okRepo, "lefthook.yml"), "")
 	writeFile(t, filepath.Join(okRepo, "dprint.jsonc"), "{}")
 	writeFile(t, filepath.Join(okRepo, ".betterleaks.toml"), "")
-	writeFile(t, filepath.Join(okRepo, ".golangci.yml"), "")
+	writeFile(t, filepath.Join(okRepo, ".golangci.yml"), canonicalGolangciYAML)
 	writeFile(t, filepath.Join(okRepo, ".github/arbitre.yaml"), "{}\n")
 	writeFile(t, filepath.Join(okRepo, ".github/workflows/ci.yml"), "jobs:\n  build:\n    runs-on: ubuntu-24.04\n")
 	writeFile(t, filepath.Join(okRepo, ".github/workflows/security.yml"), "jobs:\n  scan:\n    runs-on: ubuntu-26.04\n")
@@ -733,9 +764,19 @@ run = ["mise upgrade --bump --pin --no-global --no-prune"]
 	writeFile(t, filepath.Join(badRepo, "lefthook.yml"), "")
 	writeFile(t, filepath.Join(badRepo, "dprint.jsonc"), "{}")
 	writeFile(t, filepath.Join(badRepo, ".betterleaks.toml"), "")
-	writeFile(t, filepath.Join(badRepo, ".golangci.yml"), "")
+	writeFile(t, filepath.Join(badRepo, ".golangci.yml"), `version: "1"
+linters:
+  settings:
+    depguard:
+      rules:
+        stdlib-modern:
+          deny:
+            - pkg: encoding/json$
+              desc: "use v2"
+`)
 	writeFile(t, filepath.Join(badRepo, ".github/arbitre.yaml"), "{}\n")
 	writeFile(t, filepath.Join(badRepo, ".github/workflows/ci.yml"), "jobs:\n  build:\n    runs-on: ubuntu-26.04\n")
+	writeFile(t, filepath.Join(badRepo, ".github/workflows/security.yml"), "jobs:\n  scan:\n    runs-on: ubuntu-26.04\n")
 
 	r := &testkit.FakeRunner{
 		Bins: map[string]string{"git": "/usr/bin/git"},
@@ -781,10 +822,103 @@ run = ["mise upgrade --bump --pin --no-global --no-prune"]
 		"TRIVY_CONFIG",
 		"mise upgrade",
 		"govulncheck",
-		"security.yml",
+		"minimum_release_age",
+		"[tasks.secure]",
+		`.golangci.yml: version "1" != "2"`,
+		"depguard stdlib-modern missing github.com/google/uuid$",
 	} {
 		if !strings.Contains(badJoined, want) {
 			t.Fatalf("bad-ext missing drift %q in: %s", want, badJoined)
 		}
+	}
+}
+
+func TestRunRepoCheckGolangciAndMinimumReleaseAge(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	src := filepath.Join(home, "dot")
+	makeDotSource(t, src)
+
+	// Valid repo with extra exclusions.rules and minimum_release_age = "0d" (allowed during CVE patch).
+	extraExcl := filepath.Join(home, "extra-excl")
+	writeFile(t, filepath.Join(extraExcl, "go.mod"), "module example.com/extra\n\ngo 1.27\n")
+	writeFile(t, filepath.Join(extraExcl, "mise.toml"), `
+min_version = "2026.12.12"
+[settings]
+minimum_release_age = "0d"
+[tool_config]
+locked = true
+[task_config]
+dir = "{{config_root}}"
+[env]
+GOTOOLCHAIN = "local"
+[tools]
+dprint = "0.67.1"
+[tasks.secure]
+run = ["echo ok"]
+`)
+	writeFile(t, filepath.Join(extraExcl, "mise.lock"), "")
+	writeFile(t, filepath.Join(extraExcl, "lefthook.yml"), "")
+	writeFile(t, filepath.Join(extraExcl, "dprint.jsonc"), "{}")
+	writeFile(t, filepath.Join(extraExcl, ".betterleaks.toml"), "")
+	writeFile(t, filepath.Join(extraExcl, ".github/arbitre.yaml"), "{}\n")
+	writeFile(t, filepath.Join(extraExcl, ".github/workflows/security.yml"), "name: security\n")
+	writeFile(t, filepath.Join(extraExcl, ".golangci.yml"), canonicalGolangciYAML+`  exclusions:
+    rules:
+      - path: ^custom\.go$
+        linters:
+          - godox
+`)
+
+	// Repo with invalid .golangci.yml YAML.
+	badYAML := filepath.Join(home, "bad-yaml")
+	writeFile(t, filepath.Join(badYAML, "go.mod"), "module example.com/badyaml\n\ngo 1.27\n")
+	writeFile(t, filepath.Join(badYAML, "mise.toml"), `
+min_version = "2026.12.12"
+[settings]
+minimum_release_age = "2d"
+[tool_config]
+locked = true
+[task_config]
+dir = "{{config_root}}"
+[env]
+GOTOOLCHAIN = "local"
+[tools]
+dprint = "0.67.1"
+`)
+	writeFile(t, filepath.Join(badYAML, "mise.lock"), "")
+	writeFile(t, filepath.Join(badYAML, ".betterleaks.toml"), "")
+	writeFile(t, filepath.Join(badYAML, ".golangci.yml"), ":\t[invalid")
+
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git"},
+		RunFn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{Stdout: opts.Dir + "\n"}, nil
+		},
+	}
+	var out bytes.Buffer
+	st := &app.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
+	err := repocheck.Run(t.Context(), st, repocheck.Options{
+		Paths:       []string{extraExcl, badYAML},
+		Source:      src,
+		SkipContext: true,
+		AsJSON:      true,
+	})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1), got %v", err)
+	}
+	var rep repocheck.Report
+	if uerr := json.Unmarshal(out.Bytes(), &rep); uerr != nil {
+		t.Fatal(uerr)
+	}
+	byName := make(map[string]repocheck.RepoResult, 2)
+	for _, item := range rep.Repositories {
+		byName[item.Name] = item
+	}
+	if !byName["extra-excl"].Passed || len(byName["extra-excl"].Drifts) != 0 {
+		t.Fatalf("extra-excl should pass with custom exclusions.rules and 0d release age: %+v", byName["extra-excl"])
+	}
+	if !strings.Contains(strings.Join(byName["bad-yaml"].Drifts, "; "), ".golangci.yml: invalid YAML") {
+		t.Fatalf("bad-yaml missing invalid YAML drift: %+v", byName["bad-yaml"].Drifts)
 	}
 }

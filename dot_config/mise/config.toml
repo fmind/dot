@@ -69,7 +69,6 @@ TRIVY_SKIP_VERSION_CHECK = "true"
 "github:fmind/supagents" = "latest" # Cross-harness subagent compiler across projects
 "github:resend/resend-cli" = "latest" # Official Resend CLI (email API, domains, templates, webhooks)
 "npm:mermaid" = "latest" # Zero-browser Mermaid CLI for validating and rendering Markdown diagrams across projects
-"npm:playwright" = "latest" # Headless browser CLI for live UI verification across projects
 ast-grep = "latest" # Structural code search and custom AST invariant linting across projects
 atuin = "latest"
 bat = "latest"

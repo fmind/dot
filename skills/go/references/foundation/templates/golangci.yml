@@ -114,6 +114,8 @@ linters:
               desc: "Use math/rand/v2 (or crypto/rand for security) instead of legacy math/rand."
             - pkg: io/ioutil$
               desc: "Use os and io instead of deprecated io/ioutil."
+            - pkg: github.com/google/uuid$
+              desc: "Use Go 1.27 stdlib uuid instead of github.com/google/uuid."
     errcheck:
       check-type-assertions: true
     exhaustive:

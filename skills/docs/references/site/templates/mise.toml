@@ -73,11 +73,25 @@ description = "Install documentation dependencies and git hooks, refusing known 
 env = { UV_MALWARE_CHECK = "1" }
 run = ["uv sync --locked", "lefthook install"]
 
+[tasks.secure]
+description = "Audit dependencies, workflows, and documentation links online (weekly in security.yml)"
+output = "summary"
+run = [
+  "uv audit --locked",
+  "arbitre --online=strict --strict-exit",
+  "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 --extensions md .",
+]
+
 [tasks.serve]
 description = "Preview the documentation site (override port via PORT=8001)"
 run = "uv run --locked zensical serve -a 127.0.0.1:${PORT:-8000}"
 
 [tasks.upgrade]
-description = "Upgrade documentation dependencies to latest compatible versions, refusing known malware"
+description = "Upgrade documentation dependencies, mise pins, GitHub Actions SHAs, and dprint plugins"
 env = { UV_MALWARE_CHECK = "1" }
-run = "uv sync --upgrade"
+run = [
+  "uv sync --upgrade",
+  "dot tool mise upgrade",
+  "arbitre update --apply",
+  "dprint config update --minimum-dependency-age P2D --yes",
+]

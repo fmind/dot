@@ -19,10 +19,10 @@ Never leak private passages, refs, or paths into public outputs, other repos, or
 
 ### Files and commands
 
-- **Layout**: `bf.yaml` declares notes (`concepts/`, `projects/`, `actions/` -> `memories/_notes.jsonl`), loops (`sensors/`, `routines/`, `agents/`), and `clients/`, `prompts/`.
-- **Data**: Canonical `memories/*.jsonl` (`0700`/`0600`) and `logs/<loop>.jsonl` sit beside disposable `.bf/{cache,state,locks}/`.
-- **Reads**: `status`, `review`, `query`, `read`, `events` (hides `notes.built`), `logs` (`--errors` skips `10`/`75`), `state show`, `check`, `schema`.
-- **Views**: `--view NAME`, `BF_VIEW`, or `view:` confine reads fail-closed (`exclude_attrs` needs `bf view export`).
+- **Layout**: `bf.yaml` (`version: 25`) declares notes (`concepts/`, `projects/`, `actions/` -> `memories/_notes.jsonl`), explicit `run:`/`args:` loops, `sources:`, `views:`, and `evals/cases.yaml`.
+- **Data**: Canonical `memories/*.jsonl` (`0700`/`0600`) and `logs/<loop>.jsonl` sit beside `.bf/{cache,state,locks}/` (only `.bf/cache/` is disposable).
+- **Reads**: `status`, `review`, `query`, `read`, `eval`, `events` (hides `notes.built`), `logs` (`--errors` skips `10`/`75`), `state show`, `check`, `schema`.
+- **Views**: `--view NAME`, `BF_VIEW`, or `view:` confine reads fail-closed (`exclude_attrs` needs `bf view export`, which also scrubs out-of-view links).
 - **Writes**: Preview `init`, `build`, `ingest`, `run`, `pause`, `resume`, `emit`, `watch`, `state reset|prune`, and `view export` with `--dry-run`.
 
 ## Workflow
@@ -45,6 +45,7 @@ bf query --kind memory --since 2026-09-01 --until 2026-10-31 --all-sources
 bf read concepts/welcome.md --outline
 bf read "concepts/welcome.md#conventions" --shallow --link-ids
 bf read "concepts/welcome.md#conventions" "workspace:brief" --budget 2000
+bf eval --baseline .bf/state/eval-baseline.json --update-baseline
 bf status --json
 duckdb -c "SELECT source, count(*) FROM read_json_auto('memories/*.jsonl', union_by_name=true) GROUP BY 1"
 ```
@@ -55,7 +56,7 @@ duckdb -c "SELECT source, count(*) FROM read_json_auto('memories/*.jsonl', union
 - **Forbidden keys**: Never write `id`, `ref`, `source`, `kind`, `text`, `headings`, `tasks`, `sha256`, `ingested_at`. Keep dates in `created:`.
 - **Headings**: Use natural slugs, `{#id key=val}` aliases/attrs, and split sections over ~100 lines with `###`.
 - **Links**: Use relative CommonMark (`x.md#sec`, `source:id`, `brains:` siblings) with no `bf://`, `{rel=...}`, or `?rel=...`.
-- **Verify**: Run `bf build && bf check --only notes` (or `bf check --strict`) and never hand-edit `memories/*.jsonl`.
+- **Verify**: Run `bf build && bf check --only notes` (or `bf check --strict`) and `bf eval`. Never hand-edit `memories/*.jsonl`.
 
 ## Task guides
 

@@ -87,6 +87,14 @@ env = { UV_MALWARE_CHECK = "1" }
 # Preview OSV malware lookup (about 1 s, needs network); routine `uv run` calls skip it.
 run = ["uv sync --all-groups --locked", "lefthook install"]
 
+[tasks.secure]
+description = "Run online security audits (weekly in security.yml)"
+output = "summary"
+run = [
+  { task = "vuln" },
+  "arbitre --online=strict --strict-exit",
+]
+
 [tasks.test]
 description = "Run the offline test suite with a visible randomly seed"
 env.TZ = "UTC"
@@ -94,6 +102,15 @@ env.TZ = "UTC"
 run = "{{vars.uv}} pytest"
 
 [tasks.upgrade]
-description = "Upgrade Python dependencies to latest compatible versions, refusing known malware"
+description = "Upgrade Python dependencies, mise pins, GitHub Actions SHAs, and dprint plugins"
 env = { UV_MALWARE_CHECK = "1" }
-run = "uv sync --all-groups --upgrade"
+run = [
+  "uv sync --all-groups --upgrade",
+  "dot tool mise upgrade",
+  "arbitre update --apply",
+  "dprint config update --minimum-dependency-age P2D --yes",
+]
+
+[tasks.vuln]
+description = "Audit locked Python dependencies for known vulnerabilities (requires network)"
+run = "uv audit --locked"
