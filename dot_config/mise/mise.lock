@@ -464,26 +464,26 @@ url = "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1
 url_api = "https://api.github.com/repos/docker/buildx/releases/assets/769871902"
 
 [[tools."github:fmind/brain-framework"]]
-version = "42.0.0"
+version = "42.2.0"
 backend = "github:fmind/brain-framework"
 specifiers = ["latest"]
 
 [tools."github:fmind/brain-framework"."platforms.linux-arm64"]
-checksum = "sha256:0b71c8c51c6d8bf2268a5bb53b556728e25c840c3102847e6530f7ab70121c5f"
-url = "https://github.com/fmind/brain-framework/releases/download/v42.0.0/bf_42.0.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/948399682"
+checksum = "sha256:c49643872318ce446ef4282e0fbc908c3a0dd84cdad3af4232b813ab7fde4eae"
+url = "https://github.com/fmind/brain-framework/releases/download/v42.2.0/bf_42.2.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/951928765"
 provenance = "github-attestations"
 
 [tools."github:fmind/brain-framework"."platforms.linux-x64"]
-checksum = "sha256:175e11e65c253f8f76a7c29aa7a3909d419d674247fe3a1c4a19c96d9d6a0986"
-url = "https://github.com/fmind/brain-framework/releases/download/v42.0.0/bf_42.0.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/948399668"
+checksum = "sha256:9aba75b800e9ccf7cd2681a151f104fffff73f3d06ed0e7b07d27189503109f5"
+url = "https://github.com/fmind/brain-framework/releases/download/v42.2.0/bf_42.2.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/951928768"
 provenance = "github-attestations"
 
 [tools."github:fmind/brain-framework"."platforms.macos-arm64"]
-checksum = "sha256:1875eaf1215111042aa738671ee55b3bdae500ffa1465942aba678e73a94221c"
-url = "https://github.com/fmind/brain-framework/releases/download/v42.0.0/bf_42.0.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/948399678"
+checksum = "sha256:88e1d768f0f300369de6b01582c7b6b6a52238b52d1e21c0201fa704416596d1"
+url = "https://github.com/fmind/brain-framework/releases/download/v42.2.0/bf_42.2.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/951928763"
 provenance = "github-attestations"
 
 [[tools."github:fmind/cli"]]
