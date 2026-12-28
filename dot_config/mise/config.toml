@@ -33,7 +33,7 @@ neovim = "aqua:neovim/neovim"
 [env]
 AGENTS_CLI_TELEMETRY = "0"
 AWS_CLI_AGENT_TOOLKIT_HINT_DISABLED = "true"
-BF_BRAIN = "{{env.HOME}}/fmind/brain"
+BF_BRAIN = "{{env.HOME}}/brain/fmind"
 CF_SEND_TELEMETRY = "0"
 CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS = "1"
 # Skip bash -l PATH re-sourcing so mise shims stay first in Copilot subshells.
