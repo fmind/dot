@@ -2,7 +2,7 @@
 # Docs: https://docs.cloud.google.com/run/docs/authenticating/service-to-service
 # Verify a private Cloud Run candidate URL on /health and /ready using curl.
 set -euo pipefail
-shopt -s inherit_errexit
+shopt -s inherit_errexit 2>/dev/null || true
 
 usage() {
   printf 'usage: probe-candidate.sh [--check-unauth] [--audience URL] [--token-stdin | --impersonate-service-account SA] <candidate-url>\n' >&2
