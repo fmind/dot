@@ -61,6 +61,15 @@ func writeProjectMise(t *testing.T, dir string) {
 	}
 }
 
+func evalDir(t *testing.T, dir string) string {
+	t.Helper()
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return realDir
+}
+
 func TestRunUpgradeUpToDate(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -83,8 +92,9 @@ func TestRunUpgradeUpToDate(t *testing.T) {
 	if got := strings.TrimSpace(out.String()); got != "all mise tools are up to date" {
 		t.Fatalf("stdout = %q, want up-to-date message", got)
 	}
-	wantCeiling := filepath.Dir(dir)
-	if got := fr.Calls(); len(got) != 1 || got[0].Opts.Dir != dir || got[0].Opts.Env["MISE_CEILING_PATHS"] != wantCeiling {
+	realDir := evalDir(t, dir)
+	wantCeiling := filepath.Dir(realDir)
+	if got := fr.Calls(); len(got) != 1 || got[0].Opts.Dir != realDir || got[0].Opts.Env["MISE_CEILING_PATHS"] != wantCeiling {
 		t.Fatalf("calls = %+v", got)
 	}
 
@@ -123,8 +133,9 @@ func TestRunUpgradeDryRunAndExclude(t *testing.T) {
 	if got := strings.TrimSpace(out.String()); got != "would upgrade mise tools: dprint@0.67.2" {
 		t.Fatalf("stdout = %q", got)
 	}
-	if calls := fr.Calls(); len(calls) != 1 || calls[0].Opts.Dir != dir {
-		t.Fatalf("expected single outdated call in %q, got %+v", dir, calls)
+	realDir := evalDir(t, dir)
+	if calls := fr.Calls(); len(calls) != 1 || calls[0].Opts.Dir != realDir {
+		t.Fatalf("expected single outdated call in %q, got %+v", realDir, calls)
 	}
 
 	out.Reset()
@@ -172,10 +183,11 @@ func TestRunUpgradeLocksBeforeInstalling(t *testing.T) {
 		{"mise", "lock", "--yes", "dprint@0.67.2", "lefthook@2.3.4"},
 		{"mise", "install", "--locked"},
 	}
-	wantCeiling := filepath.Dir(dir)
+	realDir := evalDir(t, dir)
+	wantCeiling := filepath.Dir(realDir)
 	for i, want := range wantSeq {
-		if !slices.Equal(calls[i].Args, want) || calls[i].Opts.Dir != dir {
-			t.Fatalf("call[%d] = (%v, dir=%q), want (%v, dir=%q)", i, calls[i].Args, calls[i].Opts.Dir, want, dir)
+		if !slices.Equal(calls[i].Args, want) || calls[i].Opts.Dir != realDir {
+			t.Fatalf("call[%d] = (%v, dir=%q), want (%v, dir=%q)", i, calls[i].Args, calls[i].Opts.Dir, want, realDir)
 		}
 		if calls[i].Opts.Env["MISE_CEILING_PATHS"] != wantCeiling {
 			t.Fatalf("call[%d] MISE_CEILING_PATHS = %q, want %q", i, calls[i].Opts.Env["MISE_CEILING_PATHS"], wantCeiling)
