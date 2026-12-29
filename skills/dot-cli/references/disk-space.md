@@ -36,7 +36,7 @@ hf cache ls
 
 - Compare declarations, locks, backends, and installed versions per [upgrade-tools](../../mise/references/upgrade-tools.md) without editing pins or installing.
 - Preview unreferenced installs without deleting anything (`uv cache prune` has no `--dry-run`, and mise candidates can still back unvisited repos or venv symlinks).
-- If `bf-watch.service`, `bf watch`, or another `uv run` holds the uv cache lock, stop and restart that process instead of passing `--force`.
+- If a background service or another `uv run` process holds the uv cache lock, stop and restart it instead of passing `--force`.
 - Periodically preview old Antigravity conversation cleanup because Antigravity does not auto-prune old conversations.
 
 ```bash

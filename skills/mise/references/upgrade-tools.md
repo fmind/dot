@@ -48,12 +48,12 @@ mise prune --dry-run
 # Python (probe next CPython minor before bumping .python-version):
 uv lock --upgrade --dry-run && uv lock --upgrade
 UV_MALWARE_CHECK=1 uv sync --all-groups --locked  # see python/foundation#uv for preview flags
-# Go (bump go directive and mise.toml together):
-go get -u ./... && go get -u tool && go mod tidy && go fix -diff ./...
+# Go (bump go directive and mise.toml together, plus isolated tools/*.mod):
+go get -u ./... && go get -modfile=tools/govulncheck.mod -u tool && go mod tidy && go fix -diff ./...
 # OpenTofu (add tofu providers lock for mirrors only):
 tofu init -upgrade
 # Containers (refresh tag + @sha256: digest on every FROM/COPY --from):
-trivy --config trivy.yaml image --scanners vuln,secret --skip-dirs '' --input <image.tar>
+trivy --config trivy.yaml image --scanners vuln,secret --skip-dirs '' --ignorefile /dev/null --input <image.tar>
 ```
 
 ## GitHub Actions, dprint & Agent Skills
@@ -72,6 +72,6 @@ DISABLE_TELEMETRY=1 npx --yes skills@<version> update -p -y
 - Filter `mise ls --json --installed` to `active` entries and report missing locks or skipped packages (send only names and versions externally).
 
 ```bash
-trivy --config <reviewed-policy.yaml> fs --skip-dirs '' --ignorefile '' --scanners vuln --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL --ignore-unfixed=false --file-patterns 'pnpm:aube-lock\.yaml' <install-dir>
+trivy --config <reviewed-policy.yaml> fs --skip-dirs '' --ignorefile /dev/null --scanners vuln --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL --ignore-unfixed=false --file-patterns 'pnpm:aube-lock\.yaml' <install-dir>
 uvx --no-build --from 'pip-audit==<version>' pip-audit --path <install>/.mise-uv/.venv/lib/python3.*/site-packages
 ```

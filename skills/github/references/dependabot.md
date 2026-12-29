@@ -5,7 +5,7 @@ description: "Configure Dependabot for monthly Actions bumps and security-only l
 
 # Dependabot
 
-Use grouped monthly updates with a 7-day cooldown for SHA-pinned `github-actions`, and security-only grouped PRs for advisory-backed lockfiles (`uv`, `npm`, `gomod`).
+Use monthly grouped updates with a 7-day cooldown for SHA-pinned `github-actions` (plus `docker` with a `Dockerfile`), and security-only PRs for `uv`, `npm`, and `gomod`.
 
 ## Workflow
 
@@ -27,8 +27,9 @@ mise run check && mise run test
 
 ### Ecosystems and cooldowns
 
-- **No-advisory ecosystems**: Omit `docker`, `docker-compose`, `terraform`, and `opentofu`, covering them with Trivy and [upgrade-tools](../../mise/references/upgrade-tools.md).
-- **Cooldown support**: `github-actions` supports `cooldown.default-days` only.
+- **Docker ecosystem**: Add `docker` (monthly, 7-day cooldown, `open-pull-requests-limit: 1`, grouped `*`) when a repo ships a `Dockerfile`.
+- **No-advisory ecosystems**: Omit `docker-compose`, `terraform`, and `opentofu`, covering them with Trivy and [upgrade-tools](../../mise/references/upgrade-tools.md).
+- **Cooldown support**: `github-actions` and `docker` use `cooldown.default-days` only.
 - **Lockfile exclusions**: Security-only lockfile entries omit `cooldown`, `allow.update-types`, and `schedule.day` or `time`.
 - **Avoid `allow` and `ignore`**: Both filter security updates too and can hide vulnerability fixes.
 - **`uv exclude-newer`**: Still applies to Dependabot security PRs, so override per package for urgent CVEs.

@@ -15,7 +15,8 @@ Scan non-`uv` dependencies, IaC, images, licenses, and SBOMs with committed [tri
 
 - Pass `--config trivy.yaml` explicitly, `--skip-dirs ''` on images, and `--tf-vars` for OpenTofu modules.
 - Wire Trivy in `[tasks.secure]` (called weekly in `security.yml` per [github/ci-cd](../../../github/references/ci-cd/GUIDE.md)), running periodic audits under `umask 077` to a `0600` path outside the repo.
-- Ignore specific IDs with reasons in `.trivyignore` or `.trivyignore.yaml` (`--ignorefile`), never severities ([filtering docs](https://trivy.dev/docs/latest/configuration/filtering/)).
+- Ignore specific IDs with reasons in `.trivyignore` or `.trivyignore.yaml`, never severities ([filtering docs](https://trivy.dev/docs/latest/configuration/filtering/)).
+- Set `ignorefile: .trivyignore.yaml` in `trivy.yaml` (or pass `--ignorefile`) because Trivy auto-loads `.trivyignore` only.
 - Pass `--ignorefile /dev/null` on unfiltered deployed-image scans so repo waivers never mask runtime evidence.
 
 ```yaml
@@ -36,9 +37,9 @@ vulnerabilities:
 trivy --config trivy.yaml fs .
 # IaC + Dockerfile misconfigs incl. MEDIUM:
 trivy --config trivy.yaml config --severity MEDIUM,HIGH,CRITICAL .
-# local tarball and pushed digest (keep --skip-dirs '' for /app/.venv):
-trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret --input tmp/image.tar
-trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret <registry>/<slug>@<digest>
+# local tarball and pushed digest (keep --skip-dirs '' for /app/.venv and --ignorefile /dev/null against repo waivers):
+trivy --config trivy.yaml image --skip-dirs '' --ignorefile /dev/null --scanners vuln,secret --input tmp/image.tar
+trivy --config trivy.yaml image --skip-dirs '' --ignorefile /dev/null --scanners vuln,secret <registry>/<slug>@<digest>
 # CycloneDX SBOM from digest:
 trivy --config trivy.yaml image --skip-dirs '' --scanners '' --format cyclonedx -o sbom.json <registry>/<slug>@<digest>
 # OpenTofu modules and periodic unfixed/MEDIUM audit:
@@ -50,7 +51,7 @@ trivy --config trivy.yaml fs --scanners vuln,misconfig --severity MEDIUM,HIGH,CR
 
 - **Explicit `--config` only**: Set `TRIVY_NO_PROGRESS = "true"` in `mise.toml` `[env]`, and never set global `TRIVY_CONFIG`, so `trivy image` ignores repo `skip-dirs`.
 - **Disable telemetry**: Set `TRIVY_DISABLE_TELEMETRY=true` and `TRIVY_SKIP_VERSION_CHECK=true` globally.
-- **Untrusted repos**: Scan from outside with independent `--config`, `--ignorefile ''`, and `--skip-dirs ''`.
+- **Untrusted repos**: Scan from outside with independent `--config`, `--ignorefile /dev/null`, and `--skip-dirs ''`.
 - **Digests without exclusions**: Pass `--skip-dirs ''` so repo excludes cannot hide `/app/.venv`, and scan `@<digest>` instead of mutable tags.
 - **Full license audit**: Pass `--scanners license --license-full --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL` on releases.
 - Default `HIGH,CRITICAL` skips `LGPL`, `MPL`, `CC-BY-NC`, and custom EULAs.

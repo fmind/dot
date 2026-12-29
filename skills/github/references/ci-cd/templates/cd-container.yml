@@ -135,7 +135,7 @@ jobs:
       - name: Scan every platform
         run: |
           while IFS=$'\t' read -r platform digest; do
-            trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret --platform "$platform" "$IMAGE_REPOSITORY@$digest"
+            trivy --config trivy.yaml image --skip-dirs '' --ignorefile /dev/null --scanners vuln,secret --platform "$platform" "$IMAGE_REPOSITORY@$digest"
             trivy --config trivy.yaml image --skip-dirs '' --scanners '' --platform "$platform" --format cyclonedx --output "$RUNNER_TEMP/sbom-${platform//\//-}.cdx.json" "$IMAGE_REPOSITORY@$digest"
           done < "$RUNNER_TEMP/platforms.tsv"
       - name: Sign and verify image signature

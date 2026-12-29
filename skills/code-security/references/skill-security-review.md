@@ -45,7 +45,7 @@ Review never authorizes install, hooks, MCP startup, or network calls, and [code
 dot check skill --json <root>
 env -u BETTERLEAKS_CONFIG -u BETTERLEAKS_CONFIG_TOML -u BETTERLEAKS_IGNORE_FILE -u BETTERLEAKS_VALIDATE -u BETTERLEAKS_ANALYZE \
   betterleaks fs <root> --ignore-file /dev/null --no-allow-signatures --max-archive-depth=8 --redact=100 --no-banner
-trivy --config <trusted-audit-policy.yaml> fs --skip-dirs '' --ignorefile '' --scanners vuln,misconfig,license --license-full --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL <root>
+trivy --config <trusted-audit-policy.yaml> fs --skip-dirs '' --ignorefile /dev/null --scanners vuln,misconfig,license --license-full --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL <root>
 # optional (explicit approval required, uploads text to Snyk cloud):
 uvx --no-build --isolated snyk-agent-scan@<pinned-version> <root>
 ```

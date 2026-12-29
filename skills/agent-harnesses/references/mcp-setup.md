@@ -47,7 +47,7 @@ pi mcp add <name> --url <url>
 ### Cross-host security
 
 - **Pin executables**: Use `uvx --from '<package>==<version>'`, never bare `uvx <package>`.
-- **Local checkouts**: Point at the locked `.venv` binary (like `<checkout>/.venv/bin/bf mcp --brain <brain>`).
+- **Local checkouts**: Point at the locked `.venv` binary (like `<checkout>/.venv/bin/<server>`).
 - `uvx` pins only the top-level package, and `agy` runs `bash -c` without shell init.
 - **No secrets in args**: Keep `KEY=value` non-sensitive and pass secrets via `${NAME}`, Pi `--bearer-token-env-var`, OAuth, or [dot secret](../../dot-cli/references/authentication.md#scoped-credentials).
 

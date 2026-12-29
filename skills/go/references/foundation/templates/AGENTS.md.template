@@ -30,5 +30,5 @@
 
 - **`<package>.go` & `<package>_test.go`**: Core library types, behavior, and black-box tests.
 - **`claim_*_test.go` & `claims/` (optional)**: Black-box `go-claims` acceptance specs and committed living specifications (edit tests or `claims/CONTEXT.md`, never generated files).
-- **`cmd/<slug>/`**: Thin executable entry point wired with `urfave/cli/v3` (when shipping a binary; omit on pure libraries).
-- **Config and defaults**: `go.mod`, `.golangci.yml`, and `mise.toml` own pins and tasks; [README.md](README.md) owns user setup (public repos inherit community/security defaults from `<owner>/.github`).
+- **`cmd/<slug>/`**: Thin executable entry point wired with `urfave/cli/v3` (omit on pure libraries).
+- **Config and defaults**: `go.mod`, `.golangci.yml`, and `mise.toml` own pins and tasks, and [README.md](README.md) owns user setup (public repos inherit community/security defaults from `<owner>/.github`).

@@ -108,7 +108,7 @@ jobs:
           printf 'SBOM=%s/sbom.cdx.json\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Scan image and generate SBOM
         run: |
-          trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret --platform linux/amd64 "$IMAGE"
+          trivy --config trivy.yaml image --skip-dirs '' --ignorefile /dev/null --scanners vuln,secret --platform linux/amd64 "$IMAGE"
           trivy --config trivy.yaml image --skip-dirs '' --scanners '' --platform linux/amd64 --format cyclonedx --output "$SBOM" "$IMAGE"
       - name: Sign, attest, and verify image
         run: |

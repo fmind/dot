@@ -15,7 +15,7 @@ Templates: [repo-core.toml](templates/repo-core.toml), [Python](../python/refere
 
 - Pin exact versions per [tool-versions.md](references/tool-versions.md) and never commit tool binaries.
 - Use standard names from [task-conventions.md](references/task-conventions.md#task-vocabulary) with direct commands, `run` arrays, and `output = "summary"`.
-- Graduate branching or parsing glue into `cmd/<repo>-ops` (Go) or a Python module.
+- Put read-only repo checks in tests and multi-step glue in `.mise/tasks/` before graduating to `cmd/<repo>-ops` (Go) or a Python module.
 
 ### 2. Lock and validate
 

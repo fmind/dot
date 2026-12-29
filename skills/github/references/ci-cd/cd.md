@@ -8,7 +8,7 @@ Reference for `v*`-tag templates gated on `ci.yml` via `workflow_call`.
 - **Isolated build**: Build `dist/` in a separate job (`cache: false`, no dev deps, no OIDC) after `ci.yml` runs `UV_NO_EDITABLE: "1"`.
 - **Version match**: Verify the release tag equals `v$(uv version --short)` before publishing.
 - **Preserve PEP 740 attestations**: Let `pypa/gh-action-pypi-publish` sign `publish/v1` directly without pre-creating `*.publish.attestation` or splitting uploads.
-- **Draft-upload-publish safety**: Publish assets via `gh release create --verify-tag --generate-notes`.
+- **Release publishing**: Publish assets via `gh release create --verify-tag` using `--notes-from-tag` (or `--generate-notes` for PR-driven repos).
 - **Orphan draft cleanup**: Delete partial drafts after mid-upload crashes via `gh release delete "$GITHUB_REF_NAME" --yes`.
 
 ## Go Library and GoReleaser Pipelines

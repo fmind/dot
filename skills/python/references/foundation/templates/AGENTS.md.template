@@ -30,4 +30,4 @@
 
 - **`src/<package>/`**: Package exports and domain modules.
 - **`tests/` & `tests/claims/`**: Isolated offline unit tests and black-box `@claim` specs rendered into `claims/`.
-- **Config and defaults**: `pyproject.toml` and `mise.toml` own pins and tasks; [README.md](README.md) owns user setup (public repos inherit community/security defaults from `<owner>/.github`).
+- **Config and defaults**: `pyproject.toml` and `mise.toml` own pins and tasks, and [README.md](README.md) owns user setup (public repos inherit community/security defaults from `<owner>/.github`).

@@ -19,7 +19,7 @@ Owners: [docker](../docker.md), [trivy](../../../code-security/references/trivy/
 ```bash
 dot doctor --headroom && docker context ls && docker system df
 docker buildx build --tag <slug>:local --output type=docker,dest=tmp/image.tar .
-trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret --input tmp/image.tar
+trivy --config trivy.yaml image --skip-dirs '' --ignorefile /dev/null --scanners vuln,secret --input tmp/image.tar
 ```
 
 ### 2. Smoke-test under least privilege
@@ -46,4 +46,4 @@ docker buildx build --platform linux/amd64 --push --tag "$IMAGE_REPOSITORY:$TAG"
 - **Unbundled trees**: Copy root-owned sources explicitly for `[tool.uv] package = false` or `templates/` and `static/`.
 - **Go static images**: Use `ko` or [Dockerfile.go](templates/Dockerfile.go) (`CGO_ENABLED=0`, `distroless/static`), setting `GOMEMLIMIT` to ~80-85% of the memory limit.
 - **Go timezones**: Add `import _ "time/tzdata"` (or `-tags timetzdata`) only when calling `time.LoadLocation` on `distroless/static`.
-- **Scan flags**: Keep `--scanners vuln,secret --skip-dirs ''` so repo excludes cannot hide `/app/.venv`.
+- **Scan flags**: Keep `--scanners vuln,secret --skip-dirs '' --ignorefile /dev/null` so repo excludes and waivers cannot hide `/app/.venv` or runtime CVEs.

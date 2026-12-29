@@ -26,7 +26,7 @@ gcloud iam service-accounts create <slug>-runtime --project=<project>
 ### 3. Configure keyless GitHub Actions WIF
 
 - Never export static service-account keys.
-- Protect `refs/tags/v*` with a GitHub [tag ruleset](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) because [repository](../../../github/references/repository.md) protects only the default branch.
+- Protect `refs/tags/v*` with `Protect release tags` via [repository](../../../github/references/repository.md) (or a manual GitHub [tag ruleset](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) before the first release).
 
 ```bash
 gcloud iam workload-identity-pools create github --project=<project> --location=global
