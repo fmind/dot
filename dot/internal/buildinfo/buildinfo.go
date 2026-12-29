@@ -37,14 +37,6 @@ func ValidVersion(v string) bool {
 	return versionRe.MatchString(v)
 }
 
-// LDFlags returns stripped Go linker flags embedding version via VersionTarget.
-func LDFlags(version string) (string, error) {
-	if !ValidVersion(version) {
-		return "", fmt.Errorf("invalid build version %q", version)
-	}
-	return "-s -w -X " + VersionTarget + "=" + version, nil
-}
-
 // EffectiveVersion returns Version when set, falling back to Go build info
 // (for tagged `go install` builds), then defaultVersion.
 func EffectiveVersion() string {

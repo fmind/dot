@@ -77,11 +77,12 @@ func TestAcquireHeavy(t *testing.T) {
 	for range 6 {
 		testkit.AcquireHeavy(t)
 	}
-	res := testkit.RunPythonScript(t, "skills/diagrams-as-code/scripts/check_svg.py", testkit.RunOpts{
+	py := testkit.RequireNativeBinary(t, "python3")
+	res := testkit.Run(t, testkit.RunOpts{
 		Env: testkit.BaseEnv(t, t.TempDir()),
-	}, "--help")
-	if res.ExitCode != 0 {
-		t.Fatalf("expected --help exit 0, got %d: %s", res.ExitCode, res.Stderr)
+	}, py, "-I", "-c", "print('ok')")
+	if res.ExitCode != 0 || strings.TrimSpace(res.Stdout) != "ok" {
+		t.Fatalf("expected python3 probe exit 0 with ok, got %d (%q): %s", res.ExitCode, res.Stdout, res.Stderr)
 	}
 }
 

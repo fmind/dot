@@ -245,12 +245,6 @@ func ListModuleAndPackages(ctx context.Context, r runner.Runner, dir string, tim
 	return module, pkgs, nil
 }
 
-// ListProductionPackages lists production Go packages under dir matching patterns minus excludes.
-func ListProductionPackages(ctx context.Context, r runner.Runner, dir string, timeout time.Duration, patterns, excludes []string) ([]string, error) {
-	_, pkgs, err := ListModuleAndPackages(ctx, r, dir, timeout, patterns, excludes)
-	return pkgs, err
-}
-
 // CollectCovDirs returns sorted unique directories containing files under root.
 func CollectCovDirs(root string) ([]string, error) {
 	seen := make(map[string]bool)

@@ -14,8 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/sync/errgroup"
-
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/policy"
@@ -456,25 +454,4 @@ func validGcloudProject(raw string) string {
 		return ""
 	}
 	return s
-}
-
-// GcloudIdentity returns the validated active gcloud account email and default project ID (empty when unavailable).
-func GcloudIdentity(ctx context.Context, s *app.State) (account, project string) {
-	var g errgroup.Group
-	g.Go(func() error {
-		res, err := probe(ctx, s, gcloudActiveAccount)
-		if err == nil && res.ReturnCode == 0 {
-			account = validGcloudAccount(res.Stdout)
-		}
-		return nil
-	})
-	g.Go(func() error {
-		res, err := probe(ctx, s, gcloudActiveProject)
-		if err == nil && res.ReturnCode == 0 {
-			project = validGcloudProject(res.Stdout)
-		}
-		return nil
-	})
-	_ = g.Wait()
-	return account, project
 }

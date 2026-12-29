@@ -174,19 +174,6 @@ func Run(tb testing.TB, opts RunOpts, name string, args ...string) Result {
 	}
 }
 
-// RunPythonScript executes a standalone Python script under `python3 -I`.
-func RunPythonScript(tb testing.TB, scriptPath string, opts RunOpts, args ...string) Result {
-	tb.Helper()
-	if !filepath.IsAbs(scriptPath) {
-		scriptPath = filepath.Join(RepoRoot(tb), scriptPath)
-	}
-	py := RequireNativeBinary(tb, "python3")
-	fullArgs := make([]string, 0, len(args)+2)
-	fullArgs = append(fullArgs, "-I", scriptPath)
-	fullArgs = append(fullArgs, args...)
-	return Run(tb, opts, py, fullArgs...)
-}
-
 var (
 	nativeCacheMu sync.Mutex
 	nativeCache   = make(map[string]nativeLookup)

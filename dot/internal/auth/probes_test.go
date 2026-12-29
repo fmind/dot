@@ -128,20 +128,12 @@ func TestIdentityAndTimeoutInLoginCheck(t *testing.T) {
 		}
 	}}
 
-	// Fake token output must not be mistaken for GCP account or project.
-	sFake := app.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
-	sFake.Runner = &testkit.FakeRunner{RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
-		return runner.CommandResult{Stdout: "ya29.tok\n"}, nil
-	}}
-	if acct, proj := GcloudIdentity(t.Context(), sFake); acct != "" || proj != "" {
-		t.Fatalf("GcloudIdentity accepted token as identity: acct=%q proj=%q", acct, proj)
+	// Fake token output and (unset) must not be mistaken for GCP account or project.
+	if acct, proj := validGcloudAccount("ya29.tok\n"), validGcloudProject("ya29.tok\n"); acct != "" || proj != "" {
+		t.Fatalf("gcloud identity validators accepted token: acct=%q proj=%q", acct, proj)
 	}
-	sUnset := app.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
-	sUnset.Runner = &testkit.FakeRunner{RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
-		return runner.CommandResult{Stdout: "(unset)\n"}, nil
-	}}
-	if acct, proj := GcloudIdentity(t.Context(), sUnset); acct != "" || proj != "" {
-		t.Fatalf("GcloudIdentity accepted (unset): acct=%q proj=%q", acct, proj)
+	if acct, proj := validGcloudAccount("(unset)\n"), validGcloudProject("(unset)\n"); acct != "" || proj != "" {
+		t.Fatalf("gcloud identity validators accepted (unset): acct=%q proj=%q", acct, proj)
 	}
 
 	if err := Run(t.Context(), s, Options{Check: true, AsJSON: true}); err != nil {

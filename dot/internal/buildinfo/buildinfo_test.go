@@ -91,21 +91,20 @@ func TestReadBinaryMetaReadsVCSAndHandlesNonGo(t *testing.T) {
 }
 
 //nolint:paralleltest // mutates buildinfo.Version to test EffectiveVersion branches
-func TestEffectiveVersionAndLDFlags(t *testing.T) {
+func TestEffectiveVersionAndVersionTarget(t *testing.T) {
 	if got := buildinfo.EffectiveVersion(); got == "" {
 		t.Fatal("EffectiveVersion() returned empty string")
 	}
 	if !strings.HasSuffix(buildinfo.VersionTarget, "/internal/buildinfo.Version") || strings.HasPrefix(buildinfo.VersionTarget, ".") {
 		t.Fatalf("unexpected VersionTarget %q", buildinfo.VersionTarget)
 	}
-	if _, err := buildinfo.LDFlags("bad ver"); err == nil {
-		t.Fatal("LDFlags accepted invalid version")
+	if buildinfo.ValidVersion("bad ver") {
+		t.Fatal("ValidVersion accepted invalid version")
 	}
-	gotFlags, err := buildinfo.LDFlags("1.2.3")
+	if !buildinfo.ValidVersion("1.2.3") {
+		t.Fatal("ValidVersion rejected valid version")
+	}
 	wantFlags := "-s -w -X " + buildinfo.VersionTarget + "=1.2.3"
-	if err != nil || gotFlags != wantFlags {
-		t.Fatalf("LDFlags = (%q, %v), want %q", gotFlags, err, wantFlags)
-	}
 
 	origVer := buildinfo.Version
 	t.Cleanup(func() { buildinfo.Version = origVer })
@@ -130,7 +129,7 @@ func TestEffectiveVersionAndLDFlags(t *testing.T) {
 	}
 	testkit.AcquireHeavy(t)
 	builtBin := filepath.Join(tmp, "dot-versioned")
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-ldflags", gotFlags, "-o", builtBin, "./"+probeDir)
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-ldflags", wantFlags, "-o", builtBin, "./"+probeDir)
 	cmd.Env = testkit.RealHomeEnv(t)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build versioned failed: %v\n%s", err, out)

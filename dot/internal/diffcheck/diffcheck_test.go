@@ -1252,7 +1252,7 @@ func TestCompareMiseTOMLBetterleaksOmittedAndSelectorSkip(t *testing.T) {
 			t.Fatalf("missing %q in CompareMiseTOML findings:\n%s", want, joined)
 		}
 	}
-	for _, badAge := range []string{`""`, `"0s"`, `0`} {
+	for _, badAge := range []string{`""`, `"0s"`, `0`, `"999999999999999999"`, `"999999999999999999d"`, `"999999999999999999w"`} {
 		got := diffcheck.CompareMiseTOML("mise.toml", baseMise, []byte("[tool_config]\nlocked = true\n[settings]\ndisable_backends = [\"asdf\"]\nlocked_require_checksum = true\nminimum_release_age = "+badAge+"\n"))
 		if len(got) == 0 {
 			t.Fatalf("expected finding for minimum_release_age = %s", badAge)

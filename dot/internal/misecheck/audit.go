@@ -32,7 +32,6 @@ type AuditTarget struct {
 	Label string
 	Dir   string
 	Cmd   []string
-	Env   map[string]string
 }
 
 // AuditFinding describes one vulnerability reported by `mise audit --json`.
@@ -191,11 +190,9 @@ func RunAuditTargets(ctx context.Context, r runner.Runner, targets []AuditTarget
 	}
 	perTarget, err := runner.RunParallel(ctx, 4, targets, func(gctx context.Context, t AuditTarget) ([]AuditVuln, error) {
 		out, err := r.Run(gctx, t.Cmd, runner.RunOptions{
-			Dir:      t.Dir,
-			Env:      t.Env,
-			ExactEnv: len(t.Env) > 0,
-			Timeout:  auditTimeout,
-			Check:    false,
+			Dir:     t.Dir,
+			Timeout: auditTimeout,
+			Check:   false,
 		})
 		if err != nil {
 			return nil, err

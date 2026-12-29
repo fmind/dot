@@ -221,9 +221,6 @@ func resolveDenyHome(home string) (effectiveHome string, isRealHome bool) {
 	return effectiveHome, isRealHome
 }
 
-// ExpandAntigravityDenyRules formats AntigravityDenyPaths as read_file(...) deny rules,
-// expanding leading ~/ paths against home and including tenant ~/.config/gws-* directories
-// (plus host env-configured XDG/GCloud/GWS/SonarQube paths when home matches the current user's home).
 func appendDenyVariants(p, effectiveHome, xdgCfg, gcloudCfg, extraSonar string, extraGWS, extraSigning []string, add func(string)) {
 	target := p
 	if p == "~" || len(p) >= 2 && p[:2] == "~/" {
@@ -255,6 +252,9 @@ func appendDenyVariants(p, effectiveHome, xdgCfg, gcloudCfg, extraSonar string, 
 	}
 }
 
+// ExpandAntigravityDenyRules formats AntigravityDenyPaths as read_file(...) deny rules,
+// expanding leading ~/ paths against home and including tenant ~/.config/gws-* directories
+// (plus host env-configured XDG/GCloud/GWS/SonarQube paths when home matches the current user's home).
 func ExpandAntigravityDenyRules(home string) []string {
 	effectiveHome, isRealHome := resolveDenyHome(home)
 	xdgCfg := customXDGConfigDir(effectiveHome, isRealHome)

@@ -11,8 +11,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/fmind/dot/dot/internal/buildinfo"
 )
 
 type cachedDotBin struct {
@@ -20,51 +18,55 @@ type cachedDotBin struct {
 	err  error
 }
 
-type dotBinKey struct {
-	version string
-	cover   bool
-}
-
 var (
-	dotBinMu  sync.Mutex
-	dotBinDir string
-	dotBinByV = map[dotBinKey]cachedDotBin{}
-	dotBinSeq int
+	dotBinMu      sync.Mutex
+	dotBinDir     string
+	dotBinByCover = map[bool]cachedDotBin{}
+	dotBinSeq     int
 )
 
-// DotBinary compiles dot/cmd/dot once per test binary using the real workstation environment.
+func prebuiltDotBinary() string {
+	prebuilt := strings.TrimSpace(os.Getenv("DOT_TEST_BINARY"))
+	if prebuilt == "" {
+		return ""
+	}
+	abs, err := filepath.Abs(prebuilt)
+	if err != nil {
+		return ""
+	}
+	rootFS, err := os.OpenRoot(filepath.Dir(abs))
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = rootFS.Close() }()
+	info, err := rootFS.Stat(filepath.Base(abs))
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return abs
+}
+
+// DotBinary compiles dot/cmd/dot once per coverage mode for the test binary using the real workstation environment.
 // Call Cleanup from TestMain to remove the temporary directory when the test binary exits.
 func DotBinary(tb testing.TB) string {
 	tb.Helper()
-	return DotBinaryWithVersion(tb, "")
-}
-
-// DotBinaryWithVersion compiles dot/cmd/dot once per version stamp for the test binary.
-// When version is non-empty it overrides buildinfo.VersionTarget via -ldflags.
-func DotBinaryWithVersion(tb testing.TB, version string) string {
-	tb.Helper()
-	if version == "" {
-		if prebuilt := strings.TrimSpace(os.Getenv("DOT_TEST_BINARY")); prebuilt != "" {
-			if info, err := os.Stat(prebuilt); err == nil && info.Mode().IsRegular() { //nolint:gosec // G703: test helper honors caller-supplied DOT_TEST_BINARY.
-				return prebuilt
-			}
-		}
+	if prebuilt := prebuiltDotBinary(); prebuilt != "" {
+		return prebuilt
 	}
 	root := RepoRoot(tb)
 	env := RealHomeEnv(tb, "GOTOOLCHAIN=local")
 	cover := strings.TrimSpace(os.Getenv("DOT_TEST_GOCOVERDIR")) != ""
-	key := dotBinKey{version: version, cover: cover}
 
 	dotBinMu.Lock()
-	if cached, ok := dotBinByV[key]; ok {
+	if cached, ok := dotBinByCover[cover]; ok {
 		dotBinMu.Unlock()
 		if cached.err != nil {
 			tb.Fatalf("build dot binary: %v", cached.err)
 		}
 		return cached.path
 	}
-	cached := buildDotBinary(root, env, version, cover)
-	dotBinByV[key] = cached
+	cached := buildDotBinary(root, env, cover)
+	dotBinByCover[cover] = cached
 	dotBinMu.Unlock()
 
 	if cached.err != nil {
@@ -73,7 +75,7 @@ func DotBinaryWithVersion(tb testing.TB, version string) string {
 	return cached.path
 }
 
-func buildDotBinary(root string, env []string, version string, cover bool) cachedDotBin {
+func buildDotBinary(root string, env []string, cover bool) cachedDotBin {
 	goBin, ok := NativeBinary("go")
 	if !ok {
 		return cachedDotBin{err: os.ErrNotExist}
@@ -94,9 +96,6 @@ func buildDotBinary(root string, env []string, version string, cover bool) cache
 	args := []string{"-C", filepath.Join(root, "dot"), "build"}
 	if cover {
 		args = append(args, "-cover", "-covermode=atomic", "-coverpkg=./cmd/...,./internal/...")
-	}
-	if version != "" {
-		args = append(args, "-ldflags", "-X "+buildinfo.VersionTarget+"="+version)
 	}
 	args = append(args, "-o", out, "./cmd/dot")
 
@@ -129,7 +128,7 @@ func Cleanup() {
 	dotBinMu.Lock()
 	dir := dotBinDir
 	dotBinDir = ""
-	clear(dotBinByV)
+	clear(dotBinByCover)
 	dotBinMu.Unlock()
 	if dir != "" {
 		_ = os.RemoveAll(dir)

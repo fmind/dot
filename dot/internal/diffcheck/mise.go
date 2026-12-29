@@ -58,12 +58,19 @@ func parseReleaseAgeSeconds(v any) (secs int64, set, ok bool) {
 	}
 }
 
+func mulSeconds(n, mult int64) (secs int64, set, ok bool) {
+	if n < 0 || n > math.MaxInt64/mult {
+		return 0, true, false
+	}
+	return n * mult, true, true
+}
+
 func parseDurationStringSeconds(s string) (secs int64, set, ok bool) {
 	if s == "" {
 		return 0, true, false
 	}
 	if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-		return n * 60, true, n >= 0
+		return mulSeconds(n, 60)
 	}
 	unit := s[len(s)-1]
 	numStr := s[:len(s)-1]
@@ -75,13 +82,13 @@ func parseDurationStringSeconds(s string) (secs int64, set, ok bool) {
 	case 's':
 		return n, true, true
 	case 'm':
-		return n * 60, true, true
+		return mulSeconds(n, 60)
 	case 'h':
-		return n * 3600, true, true
+		return mulSeconds(n, 3600)
 	case 'd':
-		return n * 86400, true, true
+		return mulSeconds(n, 86400)
 	case 'w':
-		return n * 604800, true, true
+		return mulSeconds(n, 604800)
 	default:
 		return 0, true, false
 	}
