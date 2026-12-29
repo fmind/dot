@@ -13,19 +13,23 @@ The full compiled body runs on turn 1 across every host, so keep prompts tight a
 
 ### Posture and method
 
-- **Orthogonal postures**: Keep global `fmind-review-*` roles minimal (`7` to `8` lenses) and pass canonical `SKILL.md` paths at call time instead of mirroring tool skills.
+- **Orthogonal postures**: Keep global `fmind-review-*` roles minimal (`7`-`8` lenses) and pass `SKILL.md` paths at call time instead of mirroring skills.
 - **Local extensions**: Keep project-local roles additive (`<org>-review-*` or `<org>-persona-*`) and surface-gate `visuals` and `uiux`.
-- **Investigative moves**: Frame rules as active moves (reconstruct cold, simulate crashes, trace callers, mutate tests) rather than checklists.
-- **Skip linted trivia**: Reserve thresholds for non-linted bars like WCAG contrast, keeping only a brief fallback cue when no gate log exists.
+- **Investigative categories**: Frame rules as an expert persona plus open investigative categories (how to probe and what harm breaks each dimension).
+- Avoid closed-ended `Flag ...` checklists.
+- **Zero fixture overfitting**: Keep prompts durable across novel inputs, and never graft specific examples from past bugs or calibration fixtures back into the rubric.
+- **Skip linted trivia**: Reserve numeric floors for non-linted bars like WCAG contrast, keeping only a brief fallback cue when no gate log exists.
 - **Self-contained prose**: Never cite books or standards directly, and scale defect bars to surface and risk.
 
 ### Independence and privilege
 
 - **Workstation tier**: `dot/`, `AGENTS.md`, and `skills/` own personal defaults, builder tools, and domain checklists.
 - **Global tier**: `dot_agents/supagents/` encodes stack-independent postures without personal paths, workstation linters, or host tool names.
-- **Project overrides**: Local `AGENTS.md`, `DESIGN.md`, `SECURITY.md`, and supplied skills override defaults without weakening read-only/security bounds, suppressing `P0`/`P1`, or altering `Output Contract`.
-- **Shared contract**: Inherit the 3-step verification bar, stop-rule, `Output Contract`, and host caps from [templates/reviewer.md](../templates/reviewer.md) (`_reviewer_base.md`) and [cross-harness-agents](../../agent-harnesses/references/cross-harness-agents.md#permission-limits).
-- **Fail-closed isolation**: Keep shell, MCPs (`inheritMcp: false`), edits, and delegation blocked, with coordinators pre-capturing gates, manifests, and renders into `$render_dir`.
+- **Project overrides**: Local `AGENTS.md`, `DESIGN.md`, `SECURITY.md`, and skills override defaults within lens bounds.
+- Overrides cannot weaken read-only/security bounds, suppress `P0`/`P1`, or alter `Output Contract`.
+- **Shared contract**: Inherit verification, stop-rule, `Output Contract`, and host caps from [templates/reviewer.md](../templates/reviewer.md) and [cross-harness-agents](../../agent-harnesses/references/cross-harness-agents.md#permission-limits).
+- **Fail-closed isolation**: Keep shell, MCPs (`inheritMcp: false`), edits, and delegation blocked.
+- Coordinators pre-capture gates, manifests, and renders into `$render_dir`.
 
 ## Grounded Research Workflow
 
@@ -52,10 +56,10 @@ description: Audit <domain> for <specific defects, contracts, and edge cases>.
 
 Author four blocks before inherited `## Output Contract` (`SUMMARY: [<surface/scale>] <risk, outcome>`):
 
-1. **H1 persona and gate (`1` paragraph)**: Open with a calm auditor persona (reserve `Skeptical` for attacker lenses), name who pays on failure, and set scope and scale.
-2. **`## Audit Rubric` (`4`-`5` moves, ~35-55w each)**: Write active moves plus broad failure classes (`Flag ...`), avoiding keyword lists, `CAPS`/`MUST`, or `!`.
-3. **`## Do Not Flag` (`2`-`3` bullets)**: Add linter cues, scale exemptions, and symmetric exclusions between sibling pairs (`code`/`design`, `code`/`security`, `human`/`visuals`, `visuals`/`uiux`, `human`/`factcheck`).
-4. **`**Calibration**:` (`1` line)**: Align `P0`/`P1`/`P2` thresholds to [balancing](balancing.md#canonical-severity-scale) (no nits), mapping classes to `## Audit Rubric`.
+1. **H1 persona (`1` paragraph)**: Open with a grounded expert persona, name who pays on failure, and set surface framing without base plumbing.
+2. **`## Audit Rubric` (`4`-`5` items, `< 50w`)**: Frame investigative lenses and harm classes, keeping specifics for numeric floors or blind spots.
+3. **`## Do Not Flag` (`2`-`3` bullets)**: Add linter cues, scale exemptions, and sibling bounds (`code`/`design`/`security`, `human`/`visuals`/`uiux`/`factcheck`).
+4. **`**Calibration**:` (`1` line)**: Add `SUMMARY` tag and lens severity anchors, leaving universal bars in `_reviewer_base.md` and [balancing](balancing.md#canonical-severity-scale).
 
 ## Pre-Delivery Meta-Audit
 

@@ -5,65 +5,56 @@ description: "Build FastAPI ASGI services with Granian, RFC 9457 errors, native 
 
 # FastAPI
 
-Default framework for new Python web APIs, microservices, and lightweight HTMX SSR apps with `granian[uvloop]` and [foundation](../foundation/GUIDE.md) defaults.
+Default framework for new Python web APIs, microservices, and HTMX SSR apps with `granian[uvloop]` on [foundation](../foundation/GUIDE.md).
 
-## Workflow
+Preserve existing service frameworks and databases.
 
-### 1. Bootstrap lean and declare direct imports
+## Bootstrap & Template Map
 
-- Follow [bootstrap](bootstrap.md) and skip `fastapi[standard]` or `[standard-no-fastapi-cloud-cli]`, which pull `uvicorn` and legacy `httpx`.
-- Keep `granian[reload]` in `--dev` only so `watchfiles` never ships in production images.
-- Declare direct imports like `pydantic`, `starlette`, and `opentelemetry-api` explicitly in `pyproject.toml`.
+- Skip `fastapi[standard]` and `[standard-no-fastapi-cloud-cli]`, which pull `uvicorn` and legacy `httpx`.
+- Keep `granian[reload]` in `--dev` only so `watchfiles` never ships in prod.
+- Declare direct imports (`pydantic`, `starlette`, `opentelemetry-api`) explicitly in `pyproject.toml`.
+- Wire `<slug> = "<package>:main"` under `[project.scripts]`.
+- Run `[tasks.dev]` via `uv run --locked granian --interface asgi --factory --reload <package>:create_default_app`.
 
-### 2. Lock wire contracts and RFC 9457 errors
+```bash
+uv add fastapi 'granian[uvloop]' pydantic pydantic-settings starlette structlog opentelemetry-api
+uv add --dev 'granian[reload]' httpx2 anyio
+uv add --optional telemetry 'fastapi[opentelemetry]'   # only when exporting OTLP
+```
 
-- Set `FastAPI(max_body_size=1_048_576, form_limits=..., telemetry={"logs": False})` and return `application/problem+json` on HTTP, `422`, and redacted `500` errors per [api-design](../../../engineering/references/api-design.md).
-- Attach security headers in pure ASGI middleware and on HTTP `500` handlers because `ServerErrorMiddleware` sits outside user middleware.
-- Check in `openapi.json` from `app.openapi()` via an offline test so wire drift shows in PR diffs.
+| Profile / Path                               | Template                                                                                                            | Notes                                                               |
+| :------------------------------------------- | :------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------ |
+| `src/<package>/__init__.py` (stateless)      | [init.py.template](templates/init.py.template)                                                                      | Closed CORS, COOP/CORP headers, RFC 9457, `/health`, `reload=False` |
+| `src/<package>/telemetry.py` & `__main__.py` | [telemetry.py](../foundation/templates/telemetry.py), [main.py.template](../argparse/templates/main.py.template)    | Shared logs, trace fields, and CLI entry point                      |
+| `tests/test_web.py`                          | [test_web.py.template](templates/test_web.py.template)                                                              | Offline `TestClient` suite (uses dev `httpx2`)                      |
+| `src/<package>/db.py` (DB opt-in)            | [db.py.template](templates/db.py.template)                                                                          | Add `database_url: SecretStr` and call `mount_database(...)`        |
+| `.env.example` & `compose.yaml` (DB opt-in)  | [env.example](templates/env.example), [compose.yaml](../../../infra/references/containerize/templates/compose.yaml) | Local Postgres with `pg_isready`                                    |
+| `tests/conftest.py` & `test_integration.py`  | [conftest.py](templates/conftest.py), [test_integration.py.template](templates/test_integration.py.template)        | Add `integration` marker and `--force-enable-socket --timeout=600`  |
 
-### 3. Opt into native OpenTelemetry
+- **DB opt-in deps**: Add `'sqlalchemy[postgresql-asyncpg]'` or `'sqlalchemy[asyncio,postgresql-psycopgbinary]'`, plus `--dev testcontainers`.
+- Wire pools and Alembic per [database-and-jobs](../database-and-jobs.md) and auth per [security-and-auth](../security-and-auth.md).
+- Gate unit runs with `pytest -m "not integration"` and live Docker runs with `pytest -m integration --force-enable-socket --timeout=600`.
 
-- Add `telemetry = ["fastapi[opentelemetry]"]` under `[project.optional-dependencies]` only when exporting OTLP traces or metrics.
-- Enable with `FASTAPI_OTEL_AUTO_CONFIGURE=true` and `OTEL_EXPORTER_OTLP_ENDPOINT` over `http/protobuf` on port `4318`, since `grpc` warns and exports nothing.
-- Keep `"logs": False` so native OpenTelemetry never exports raw tracebacks per [observability](../observability.md).
+## Contracts, OTel, SSE & Testing
 
-### 4. Stream SSE cleanly
-
-- Use `from fastapi.sse import EventSourceResponse, ServerSentEvent` with `Cache-Control: no-cache` and `X-Accel-Buffering: no`.
-- Use `ServerSentEvent(data=...)` for JSON values and `ServerSentEvent(raw_data=...)` for raw text.
-- Propagate `asyncio.CancelledError` and `await request.is_disconnected()` to cancel upstream streams under hard time and token caps.
-
-### 5. Test offline with `httpx2`
-
-- Declare dev `httpx2` because Starlette warns on legacy `httpx` in `TestClient`.
-- Keep FastAPI and `opentelemetry-api` compatible in `uv.lock` so `opentelemetry._logs` stays warning-free without `filterwarnings` hacks.
-- Use `Depends(..., scope="lifespan")` with `@asynccontextmanager` for shared resources and `Depends(..., max_concurrency=N)` to bound concurrency.
+- **Wire contracts**: Set `FastAPI(max_body_size=1_048_576, form_limits=..., telemetry={"logs": False})`.
+- Return `application/problem+json` per [api-design](../../../engineering/references/api-design.md).
+- **HTTP `500` header gap**: Attach security headers in pure ASGI middleware and on `500` handlers because `ServerErrorMiddleware` sits outside user middleware.
+- **OpenAPI and health**: Check in `openapi.json` from `app.openapi()` in an offline test.
+- Keep `/health` dependency-free and bound `/ready` (`SELECT 1`) under one `5s` deadline returning `503` while preserving cancellation.
+- Use a non-listening loopback port for offline readiness tests.
+- **Logs and native OTel**: Log `error_type` and locals-free `error_frames` and propagate `_granian` in `log_dictconfig` per [observability](../observability.md).
+- Enable `FASTAPI_OTEL_AUTO_CONFIGURE=true` over `http/protobuf` port `4318` (`grpc` warns and exports nothing), keeping `"logs": False`.
+- **Native SSE**: Use `from fastapi.sse import EventSourceResponse, ServerSentEvent` (`data=...` or `raw_data=...`).
+- Set `Cache-Control: no-cache` and `X-Accel-Buffering: no`, propagating `CancelledError` and `await request.is_disconnected()`.
+- **Testing and DI**: Declare dev `httpx2` (Starlette warns on legacy `httpx`) and keep FastAPI and `opentelemetry-api` aligned in `uv.lock`.
+- Use `Depends(..., scope="lifespan")` with `@asynccontextmanager` and `Depends(..., max_concurrency=N)`.
 
 ## Gotchas
 
-### Typing and templates
-
-- **Drop `from __future__ import annotations` on modern Python repos**: Stringized annotations break closure-scoped `Annotated[Dep, Depends(...)]` inside `create_app()` with `PydanticUserError`.
-- **Self-references and older Python**: Use `typing.Self` for self-references and keep the future import only on legacy Python targets.
-- **Templates**: Declare `jinja2` and `python-multipart` directly and enable `autoescape=True, undefined=StrictUndefined` on `Jinja2Templates`.
-- **Static assets**: Mount `StaticFiles` and reference URLs via `request.url_for("static", path=...)`.
-- **HTML CSP and Tailwind**: Replace `default-src 'none'` with per-request nonce CSP plus standalone [tailwind](../../../web-frontend/references/tailwind.md), checking its HTMX strict-CSP and `hx-swap-oob` notes.
-
-### Scaffolds and bundled skill
-
-- **Keep `agents-cli` scaffolds intact**: Preserve their generated server layout unless asked to migrate.
-- **Bundled wheel skill**: Inspect the version-matched upstream skill directly from the installed wheel.
-
-```bash
-# locate bundled FastAPI wheel skill via Location:
-uv pip show fastapi
-```
-
-## Documentation
-
-- [FastAPI](https://fastapi.tiangolo.com/)
-- [FastAPI native telemetry](https://fastapi.tiangolo.com/advanced/opentelemetry/)
-- [FastAPI release notes](https://fastapi.tiangolo.com/release-notes/)
-- [FastAPI GitHub releases](https://github.com/fastapi/fastapi/releases)
-- [fastapi/fastapi upstream skill](https://github.com/fastapi/fastapi)
-- [vendor-skills](../../../agent-harnesses/references/vendor-skills.md)
+- **Drop `from __future__ import annotations`**: Stringized annotations break closure-scoped `Annotated[Dep, Depends(...)]` in `create_app()` with `PydanticUserError`.
+- Use `typing.Self` for self-references instead.
+- **Templates and static**: Declare `jinja2` and `python-multipart` with `autoescape=True, undefined=StrictUndefined`, using `request.url_for("static", path=...)`.
+- **HTML CSP**: Replace `default-src 'none'` with per-request nonce CSP and standalone [tailwind](../../../web-frontend/references/tailwind.md).
+- **Scaffolds and bundled skill**: Preserve `agents-cli` server layouts unless asked to migrate, and inspect the wheel-bundled skill via `uv pip show fastapi`.

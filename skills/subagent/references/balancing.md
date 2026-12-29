@@ -41,13 +41,15 @@ Never let simplicity weaken security, solidity, or factual truth. Role lenses ar
 
 - **Conflicting `P1`s**: Seek a minimal both-and fix first, let higher project risk win when clear, or escalate genuine collisions under `## Decisions`.
 - **Rigor vs brevity**: Never compress details into dense jargon when `fmind-review-human` collides with `fmind-review-design` or `fmind-review-factcheck`.
-- **Two-layer disclosure**: Keep the main surface crisp and short, moving caveats, formulas, and source ledgers to speaker notes, a closing technical section, a thread reply, or a linked doc.
+- **Two-layer disclosure**: Keep the main surface crisp, moving caveats, formulas, and source ledgers to speaker notes, a closing section, a reply, or a linked doc.
 - **Arguable `P1`s**: Fix when cheap and reversible, or reject/defer explicitly under `## Decisions` or `## Suggestions` with a 1-line rationale.
 
 ### Round 2 and overrides
 
-- **Fresh Round 2**: Launch a fresh blocking reviewer (`invoke_subagent`, never `send_message`) scoped strictly to the fix diff without re-blocking adjudicated overrides or re-reviewing `P2`/`DELETIONS`.
-- **Log overrides lightly**: Note downgraded or deferred verified `P1`s in the closing caveat line of `## Explain` or `## Decisions`, and add a `Trade-Offs` table only when `>= 2` reviewers collide.
+- **Fresh Round 2**: Launch a fresh blocking reviewer (`invoke_subagent`, never `send_message`) on the fix diff only.
+- Do not re-block adjudicated overrides or re-review `P2`/`DELETIONS`.
+- **Log overrides lightly**: Note downgraded or deferred verified `P1`s in `## Explain` or `## Decisions`.
+- Add a `Trade-Offs` table only when `>= 2` reviewers collide.
 
 ```markdown
 | Finding            | Lenses                   | Risk / Tenets         | Resolution                                 |

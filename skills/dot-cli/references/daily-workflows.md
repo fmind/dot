@@ -1,86 +1,56 @@
 ---
 name: daily-workflows
-description: "Run workstation doctor, skill checks, repo privacy/status/pull/review, config sync, folder trust, and completions."
+description: "Run dot daily workflows, resolve config, JSON errors, exit codes, and non-obvious CLI traps."
 ---
 
-# Daily Workflows
+# Daily Workflows & Contracts
 
-Installed `--help` owns exact flags. Examples are local reads or previews unless marked authorized.
+Installed `dot --help` owns exact flags and JSON fields. Examples are local reads or previews unless marked authorized.
 
-## Health checks
+## Configuration and streams
 
-`dot doctor` checks config sync, context budgets, trust, secrets, signing, `systemd --user` units, Docker, disk, core tools, and freshness (`dot/internal/doctor/doctor.go`).
+- **Precedence**: `--config`, `DOT_CONFIG_PATH`, `~/.config/dot.yaml`. Missing default uses built-ins, while broken symlinks or missing explicit paths fail.
+- **Strict schema**: Unknown keys fail closed (`auth`, `pull`, `trust`, `privacy`, `review`, `allowed_tokens`, `review.{model,effort,timeout}`).
+- **`dot privacy` validation**: Strictly validates `dot.yaml`, `dot.*.yaml`, and explicit `-c` (`1` on error).
+- **Commands ignoring `dot.yaml`**: `--help`, `--version`, `check diff`, `check mise`, `check skill`, `completion`, `context`, `secret`, `sync`, and `tool` (`2` on `-c`).
+- **Explicit paths**: On `pull`, `status`, and `check repo`, explicit paths ignore implicit `dot.yaml` while still validating `-c`.
+- **Streams & exits**: Data on stdout, progress/errors on stderr (`--color=always` rejects `--no-color`).
+- **Exit codes**: `0` ok/`EPIPE`, `1` error/incomplete, `2` usage, `130` `SIGINT`, `143` `SIGTERM`.
+- **JSON errors**: `-j`/`--json` emits empty stdout and stderr `{"error_code","message","hint"?}` on failures.
+- **Error codes**: `usage_error`, `not_found`, `conflict`, `timeout`, `not_git_work_tree`, `io_error`, and `runtime_error`.
+- **Always-JSON commands**: `tool github baseline` and `tool gws {chat-body,docs-text,mail-draft}` always emit JSON (`-j` is a no-op).
+- **Optional JSON commands**: `drive-upload`, `tool go covcheck`, `tool mise upgrade`, and `check mise` accept `-j`.
 
-- `--fix`: Repair secret permissions (`0600`/`0700`).
-- `--only`: Filter groups (`auth`, `secrets`, `sync`, `systemd`, `docker`, `resources`, `tools`, `install`, `agents`).
-- `-q`/`--quiet`: Show only `fail`/`warn` items (`--json -q` filters `.checks[]`).
-- `--deep`: Probe `auth.login` providers and tool `--version` outputs.
-- `--timeout`: Override probe timeout (also on `login`, `status`, `pull`).
-- `--headroom`: Disk and memory headroom only (no `--fix` or `--deep`).
-- `--details`: Add cache sizes, prunable `mise` installs, and `agy` sessions (requires `--headroom`, no `--quiet`).
-- **Workspace wrapper**: `mise run doctor` chains `dot`, `chezmoi`, and `mise` doctor.
-- **Processes**: Use `witr --json` for stuck ports or containers (`1` means warnings).
+## Non-obvious command traps
 
-```bash
-dot doctor --json
-dot doctor --headroom --details
-```
+- **`check diff`**: `--staged` rejects `--base` (`2`). Scans diffs and untracked tests for skips, suppressions, and weakened gates.
+- **`check mise`**: Warns on unfixed `mise.lock` advisories and fails on fixable ones (`--dir`, `--global`).
+- **`config`**: `-q` omits `.policy` without `--check`, or shows failing files with `--check`. `init` returns `conflict` (`1`) without `--force`.
+- **`context`**: `--quiet --details` exits `2`. See [context](context.md).
+- **`doctor`**: `--details` requires `--headroom` and no `--quiet` (`2`), while `--headroom` rejects `--fix`/`--deep`.
+- **`doctor --only`**: Accepts `auth`, `secrets`, `sync`, `systemd`, `docker`, `resources`, `tools`, `install`, and `agents`.
+- **`review`**: Rejects `--effort` with suffixed `--model`, `--base` in `factcheck`, and invalid `--allow-repo-mcp` (`2`).
+- **`review --fail-on`**: `block` or `revise` exits `1` when met. See [headless-review](../../agent-harnesses/references/headless-review.md).
+- **`secret`**: Subcommands `check`, `delete` (`rm`), `exec`, `list` (`ls`), `set` (rejects `UV_PUBLISH_TOKEN`).
+- **`sync`**: Rejects `--diff --json` and `--dry-run --check|--diff`. `chezmoi apply` runs `run_onchange_after_*` hooks, and `sync completions` writes Fish completions.
+- **`trust`**: Refuses `$HOME` and ancestors, `check` rejects `all` (`2`), and `list` (`ls`) exits `1` on forbidden.
+- **Trust scoping**: Registers `trust.agy_projects` as `local-<slug>`, separate from `mise trust`.
 
-## Repositories
-
-- **Explicit paths**: Bypass workspace discovery.
-- **`dot check diff`**: Scans diffs (`--staged` for index) and untracked tests for skips, suppressions, and weakened gates.
-- **`dot check mise`**: Audits `mise.lock` files (`--dir`, `--global`), warning on unfixed advisories and failing on fixable ones.
-- **`dot check repo`**: Audits `fmind/dot` pins, baseline configs, and local context budgets (use `dot context [PATH]` for global + local).
-- **`dot check skill <dir>`**: Static skill audit per [skill-security-review](../../code-security/references/skill-security-review.md).
-- **`dot config`**: Shows settings (`show` alias, `--check` validates `dot.yaml` and `dot.*.yaml`, `init` writes `0600` starter YAML).
-- **`dot review`**: Headless `agy` review per [headless-review](../../agent-harnesses/references/headless-review.md) (text default, `-j`, `--fail-on`, `--dry-run`, `-q`).
-- **`dot status`**: Cached refs unless `--fetch` runs `git fetch --prune` (no Git LFS).
-- **`dot privacy`**: Scans files, symlinks, and commits (or `--staged`) for private tokens.
-- **`dot pull`**: Fast-forwards clean repos only (`-n`/`--dry-run` previews from cached refs).
-- **`dot sync`**: Syncs `configs/`, shell blocks, and skill links offline (`--dry-run`, `--diff`, `--check`).
-- **Hooks**: `chezmoi apply` (not `dot sync`) runs `run_onchange_after_*` scripts.
+## Core commands
 
 ```bash
-dot check repo -q
-dot check diff --staged -q
-dot check diff --base origin/main -q
-dot check mise --global
-dot config show
-dot config --check -q
-dot config init --dry-run
-dot review --dry-run
+dot doctor --json && dot doctor --headroom --details   # mise run doctor chains chezmoi + mise; witr --json for stuck ports
+dot check repo -q && dot check diff --staged -q && dot check mise --global
+dot check skill <dir>                                  # static audit per code-security/skill-security-review
+dot config --check -q && dot config init --dry-run
 dot review --base origin/main --agent code --agent security --fail-on block --json
-dot status --fetch --json
-dot privacy --staged -q
-dot pull --dry-run -q
-dot sync --dry-run --json
-# authorized fast-forward:
-dot pull .
-```
-
-## Folder trust
-
-- **Harnesses**: `dot trust [PATH...]` updates Antigravity, Copilot, and Pi configs (refusing `$HOME` and ancestors).
-- **Remote Control**: Registers `trust.agy_projects` matches as `local-<slug>`.
-- **Scoping**: `all` trusts `trust.github_owners` repos under `pull.directories`. Explicit paths trust any folder.
-- **Audit and checks**: `dot trust check [PATH...]` verifies trust, `dot trust list` (`ls`) flags stale/temp entries, and `dot trust prune` removes them (`--dry-run` previews).
-- **Mise trust**: Separate via `mise trust` or `~/.config/mise/conf.d/trust.toml`.
-
-```bash
-dot trust list
-dot trust prune --dry-run
-# authorized folder trust:
-dot trust all ~/.local/share/chezmoi
+dot status --fetch --json && dot privacy --staged -q && dot pull --dry-run -q
+dot sync --dry-run --json && dot trust list && dot trust prune --dry-run
+# authorized mutations:
+dot pull . && dot trust all ~/.local/share/chezmoi
 ```
 
 ## Skill helpers and completions
 
-- **`dot tool <domain> <action>`**: Helpers for `github` (`baseline`), `go` (`covcheck`), `gws` (`chat-body`, `docs-text`, `drive-upload`, `mail-draft`), and `mise` (`upgrade`).
-- **`dot completion fish`**: Emits declarative `complete -c dot` rules per [dot-development](https://github.com/fmind/dot/blob/main/.agents/skills/dot-development/SKILL.md).
-
-## Documentation
-
-- [contracts](contracts.md)
-- [disk-space](disk-space.md)
-- [headless-review](../../agent-harnesses/references/headless-review.md)
+- **`dot tool <domain> <action>`**: `github` (`baseline`), `go` (`covcheck`), `gws` (`chat-body`, `docs-text`, `drive-upload`, `mail-draft`), and `mise` (`upgrade`).
+- **`dot completion fish`**: Emits declarative `complete -c dot` rules, and `dot sync completions` writes active Fish completions.

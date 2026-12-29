@@ -11,14 +11,17 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"go.yaml.in/yaml/v4"
 
+	"github.com/fmind/dot/dot/internal/contextbudget"
+	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
 var (
-	reviewerRefRe = regexp.MustCompile(`\bfmind-review-[a-z0-9]+(?:-[a-z0-9]+)*\b`)
-	inlineURLRe   = regexp.MustCompile(`(?i)https?://[^\s` + "`" + `"')>]+`)
-	rawHTMLLinkRe = regexp.MustCompile(`(?i)<(?:img|a)\b`)
-	inlineCodeRe  = regexp.MustCompile("`[^`]*`")
+	reviewerRefRe  = regexp.MustCompile(`\bfmind-review-[a-z0-9]+(?:-[a-z0-9]+)*\b`)
+	inlineURLRe    = regexp.MustCompile(`(?i)https?://[^\s` + "`" + `"')>]+`)
+	rawHTMLLinkRe  = regexp.MustCompile(`(?i)<(?:img|a)\b`)
+	inlineCodeRe   = regexp.MustCompile("`[^`]*`")
+	hostToolLeakRe = regexp.MustCompile("(?i)\\b(?:send_input|view_file|search_web|read_file|run_command|manage_task|write_file|edit_file|invoke_subagent|send_message|ask_question)\\b|`kill`")
 )
 
 func expectedReviewers(tb testing.TB) map[string]bool {
@@ -111,6 +114,16 @@ func TestReviewerTemplateIsReadOnly(t *testing.T) {
 	if agy["commandExecutionPolicy"] != "off" || !hasInheritMCP || inheritMCP {
 		t.Fatalf("unexpected AGY policy: %v", agy)
 	}
+	copilot, _ := meta["COPILOT"].(map[string]any)
+	strictTools, hasStrictTools := copilot["strict-tools-list"].(bool)
+	includeInst, hasIncludeInst := copilot["include-custom-instructions"].(bool)
+	if !hasStrictTools || !strictTools || !hasIncludeInst || includeInst {
+		t.Fatalf("unexpected COPILOT policy: %v", copilot)
+	}
+	piCfg, _ := meta["PI"].(map[string]any)
+	if piCfg["thinking"] != "medium" {
+		t.Fatalf("unexpected PI thinking default: %v", piCfg)
+	}
 	wantByHost := map[string]map[string]bool{
 		"AGY":     {"view_file": true, "finish": true},
 		"COPILOT": {"read": true, "search": true},
@@ -143,7 +156,7 @@ func TestReviewerTemplateIsReadOnly(t *testing.T) {
 	res := testkit.Run(t, testkit.RunOpts{
 		Dir: root,
 		Env: testkit.BaseEnv(t, t.TempDir()),
-	}, supagentsBin, "build", "--strict", "--dry-run", "--global", "--source-dir", srcDir)
+	}, supagentsBin, "build", "--strict", "--dry-run", "--scope", "global", "--source-dir", srcDir)
 	if res.ExitCode != 0 {
 		t.Fatalf("reviewer template supagents dry-run failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
 	}
@@ -157,7 +170,7 @@ func TestSupagentsCompilesReadOnlyToGlobalTargets(t *testing.T) {
 	res := testkit.Run(t, testkit.RunOpts{
 		Dir: root,
 		Env: testkit.BaseEnv(t, tmp),
-	}, supagentsBin, "build", "--strict", "--global", "--source-dir", "dot_agents/supagents")
+	}, supagentsBin, "build", "--strict", "--scope", "global", "--source-dir", "dot_agents/supagents")
 	if res.ExitCode != 0 {
 		t.Fatalf("supagents build failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
 	}
@@ -210,6 +223,22 @@ func TestSupagentsCompilesReadOnlyToGlobalTargets(t *testing.T) {
 					t.Fatalf("%s/%s unsafe AGY frontmatter: %v", host, entry.Name(), fm)
 				}
 			}
+			if host == "COPILOT" {
+				st, hasST := fm["strict-tools-list"].(bool)
+				ici, hasICI := fm["include-custom-instructions"].(bool)
+				if !hasST || !st || !hasICI || ici {
+					t.Fatalf("%s/%s unsafe COPILOT frontmatter: %v", host, entry.Name(), fm)
+				}
+			}
+			if host == "PI" {
+				wantThinking := "medium"
+				if stem == "fmind-review-code" || stem == "fmind-review-design" || stem == "fmind-review-security" {
+					wantThinking = "high"
+				}
+				if fm["thinking"] != wantThinking {
+					t.Fatalf("%s/%s thinking = %v, want %q", host, entry.Name(), fm["thinking"], wantThinking)
+				}
+			}
 			assertSafeBody(t, host+"/"+entry.Name(), body, reviewers)
 			if n := utf8.RuneCountInString(body); n >= 7000 {
 				t.Fatalf("%s/%s compiled body is %d chars; must be below 7000", host, entry.Name(), n)
@@ -245,5 +274,100 @@ func TestSupagentsLockfilePinsMatchBetweenRepoAndGlobalMise(t *testing.T) {
 	globalVersions := readToolVersions(filepath.Join(root, "dot_config/mise/mise.lock"))
 	if len(repoVersions) != 1 || len(globalVersions) != 1 || repoVersions[0] != globalVersions[0] {
 		t.Fatalf("supagents pin mismatch: repo=%v global=%v", repoVersions, globalVersions)
+	}
+}
+
+func TestSupagentSourceContracts(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	dir := filepath.Join(root, "dot_agents", "supagents")
+	info, err := os.Lstat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		t.Fatalf("dot_agents/supagents must be a regular directory")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewers := expectedReviewers(t)
+	bodies := make(map[string]string, len(entries))
+	extends := make(map[string]string, len(entries))
+	for _, e := range entries {
+		p := filepath.Join(dir, e.Name())
+		rel := "dot_agents/supagents/" + e.Name()
+		fi, lerr := os.Lstat(p)
+		if lerr != nil {
+			t.Fatalf("%s: %v", rel, lerr)
+		}
+		if fi.Mode()&os.ModeSymlink != 0 || fi.IsDir() || !fi.Mode().IsRegular() {
+			t.Fatalf("%s: must be a regular file, not symlink or dir", rel)
+		}
+		data, rerr := os.ReadFile(p)
+		if rerr != nil {
+			t.Fatalf("%s: %v", rel, rerr)
+		}
+		if !utf8.Valid(data) {
+			t.Fatalf("%s: not valid UTF-8", rel)
+		}
+		text := string(data)
+		if r, kind, unsafe := report.FindUnsafeChar(text); unsafe {
+			t.Fatalf("%s: unsafe character (%s) U+%04X", rel, kind, r)
+		}
+		meta, body, perr := contextbudget.ParseFrontmatterMeta(text, rel)
+		if perr != nil {
+			t.Fatalf("%s: %v", rel, perr)
+		}
+		stem := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
+		if !strings.HasPrefix(e.Name(), "_") {
+			if meta.Name != stem {
+				t.Fatalf("%s: frontmatter name %q != stem %q", rel, meta.Name, stem)
+			}
+			descLen := utf8.RuneCountInString(strings.TrimSpace(meta.Description))
+			if descLen < 1 || descLen > 200 {
+				t.Fatalf("%s: description length %d outside 1..200", rel, descLen)
+			}
+		}
+		if leak := hostToolLeakRe.FindString(body); leak != "" {
+			t.Fatalf("%s: host-specific tool name %q forbidden in shared source", rel, leak)
+		}
+		assertSafeBody(t, rel, body, reviewers)
+		bodies[stem] = body
+		extends[stem] = strings.TrimSpace(meta.Extends)
+	}
+
+	for _, e := range entries {
+		name := e.Name()
+		if strings.HasPrefix(name, "_") || filepath.Ext(name) != ".md" {
+			continue
+		}
+		stem := strings.TrimSuffix(name, ".md")
+		cur := stem
+		compiled := bodies[cur]
+		resolved := false
+		for range 5 {
+			parent := extends[cur]
+			if parent == "" {
+				resolved = true
+				break
+			}
+			parentBody, ok := bodies[parent]
+			if !ok {
+				t.Fatalf("dot_agents/supagents/%s: unknown extends target %q", name, parent)
+			}
+			if !strings.Contains(parentBody, "{{BODY}}") {
+				t.Fatalf("dot_agents/supagents/%s: extends target %q missing {{BODY}}", name, parent)
+			}
+			compiled = strings.ReplaceAll(parentBody, "{{BODY}}", strings.TrimSpace(compiled))
+			cur = parent
+		}
+		if !resolved {
+			t.Fatalf("dot_agents/supagents/%s: extends chain exceeds depth 5", name)
+		}
+		if n := utf8.RuneCountInString(strings.TrimSpace(compiled)); n >= 7000 {
+			t.Fatalf("dot_agents/supagents/%s: compiled body is %d chars (max <7000)", name, n)
+		}
 	}
 }

@@ -2,7 +2,7 @@
 
 Use inline portable Mermaid diagrams in `[DRAFT]` briefs and `README.md` so teammates grasp the project shape before reading generated claims.
 
-Syntax, theming, and renderer details live in [mermaid](../../../diagrams-as-code/references/mermaid/GUIDE.md). Keep `claims/CONTEXT.md` prose-only using [CONTEXT.md](templates/CONTEXT.md).
+Syntax, theming, and renderer rules live in [mermaid](../../../diagrams-as-code/references/mermaid.md). Keep `claims/CONTEXT.md` prose-only using [CONTEXT.md](templates/CONTEXT.md).
 
 ## The 4-Diagram Spec Toolkit
 
@@ -13,26 +13,14 @@ Syntax, theming, and renderer details live in [mermaid](../../../diagrams-as-cod
 | Legal states and transitions | `stateDiagram-v2`             | Optional when rules depend on lifecycle state       | Core lifecycle states                         |
 | Core persisted records       | `erDiagram`                   | Optional when schema cardinality matters            | Core persisted entities                       |
 
-### Anti-bloat rules
-
-- **Answer one question per diagram**: Split unrelated concerns instead of merging boundaries, flows, and schemas into one canvas.
-- **Check dark mode on `C4Context`**: Test both themes before relying on `C4Context`, defaulting to `flowchart LR` for dark-mode safety.
-- **Keep labels plain**: Use 2 to 3 plain words per box and move flags, schemas, and claim IDs into tables below.
-- **Skip `requirementDiagram`**: Generated `claims/*.md` tables already own requirement traceability without SysML boilerplate.
-- **Escalate only when earned**: Stay on inline Mermaid by default and switch to [typst](../../../diagrams-as-code/references/typst.md) only on demand for branded diagrams.
+- **One question per diagram**: Default to `flowchart LR` (check dark mode before using `C4Context`) with 2 to 3 plain words per box.
+- **Skip `requirementDiagram`**: Generated `claims/*.md` tables already own requirement traceability.
+- **Escalate only when earned**: Switch to [typst](../../../diagrams-as-code/references/typst.md) only on demand for branded diagrams.
 
 ## Linking Diagrams to Claims
 
-### Placement and ownership
-
-- **Drafts**: Open `[DRAFT]` briefs with a `flowchart LR` System Map and optional `sequenceDiagram` or `stateDiagram-v2` views as needed above `Behaviors & Boundaries`.
-- **Living context**: Keep `claims/CONTEXT.md` prose-only using [CONTEXT.md](templates/CONTEXT.md) for boundaries, non-goals, and assumptions.
-- **README entry point**: Keep only the top-level System Map in `README.md` when helpful so diagrams never duplicate.
-
-### Domain-to-claims table
-
-- **Keep IDs out of boxes**: Link components, flows, or states below the diagram so splitting or renaming tests never forces diagram edits.
-- **Map by file or prefix**: Place a compact 2-column table underneath pointing each area to `claims/<domain>.md` or its ID prefix.
+- **Drafts and README**: Open `[DRAFT]` briefs with a `flowchart LR` System Map above `Behaviors & Boundaries`, keeping only that top-level map in `README.md`.
+- **Keep IDs out of boxes**: Place a compact 2-column table underneath pointing each area to `claims/<domain>.md` or its ID prefix.
 
 ```mermaid
 flowchart LR
@@ -51,19 +39,7 @@ flowchart LR
 
 ## Validation
 
-### Local and CI checks
-
-- **Validate manually**: Pipe any changed diagram block (or `.mmd` file) to `mermaid render --warnings` to catch syntax errors and warnings.
-- **Preview in terminal**: Pass `--format ascii --color auto` when checking flow readability without a browser or SVG viewer.
-
 ```bash
 mermaid render --format svg --warnings >/dev/null < diagram.mmd
 mermaid render --format ascii --color auto < diagram.mmd
 ```
-
-## Documentation
-
-- [spec](GUIDE.md)
-- [CONTEXT.md template](templates/CONTEXT.md)
-- [mermaid](../../../diagrams-as-code/references/mermaid/GUIDE.md)
-- [diagrams-as-code](../../../diagrams-as-code/SKILL.md)

@@ -5,75 +5,52 @@ description: "Qualify, publish, verify, and recover fmind/dot releases."
 
 # Dot Release
 
-Qualify `fmind/dot` and ship releases by pushing `main` and a signed annotated tag so CD gates, publishes, and attests the exact tagged commit.
+Qualify `fmind/dot` and publish releases by pushing `main` and a signed annotated tag `vX.Y.Z` so [cd.yml](../../../.github/workflows/cd.yml) gates, publishes, and attests the tagged commit.
 
-Run **Qualification** standalone without committing, and run [publish](references/publish.md) only on `/dot-release` or an explicit release request.
+Generic release rules live in [release guide](../../../skills/git-delivery/references/release/GUIDE.md). Run **Qualification** alone without committing, and run **Publish** only on `/dot-release` or an explicit release request.
 
 ## Qualification
 
-### 1. Review changes since the last tag
-
-- Check working tree state and `origin/main` divergence while preserving unrelated work.
-- Inspect `git diff <tag>` plus uncommitted work, skipping generated lockfiles.
-- Fan out read-only subreviews by area on large diffs, verify findings against live code, and add regression tests for behavior fixes.
-
-```bash
-git status --short
-git fetch --tags origin
-```
-
-### 2. Sync docs and run quality gates
-
-- Align `README.md`, `AGENTS.md`, `dot_agents/AGENTS.md`, and skills with live `--help`, `mise tasks`, and JSON schemas.
-- Run formatting (which also refreshes guide indexes), the full check and test suite, and completion checks, rerunning any gate invalidated by later fixes.
+1. **Review diff since last tag**: Run `git status --short` and `git fetch --tags origin`, and inspect `git diff <tag>` plus uncommitted edits (skipping lockfiles).
+1. **Subreviews and tests**: Fan out read-only subreviews on large diffs and add regression tests for behavior fixes.
+1. **Sync and gate**: Align docs and skills with live `--help`, `mise tasks`, and JSON schemas, then run `mise run format && mise run all && mise run check:completions`.
+1. **Smoke-test checkout `dot`**: Check `--help` and run read-only smoke commands on `./dot/dist/dot` (use `go -C dot run ./cmd/dot` with `..` if skipping `build`).
+1. **Check workstation state**: Run `mise run diff && mise run doctor` (`STALE` on installed `dot` is expected before deploy). Stop here on qualification-only runs.
 
 ```bash
-mise run format
-mise run all
-mise run check:completions
+./dot/dist/dot config --json && ./dot/dist/dot doctor && ./dot/dist/dot doctor --headroom
+./dot/dist/dot context --project . --check && ./dot/dist/dot privacy .
+./dot/dist/dot status && ./dot/dist/dot sync --source . --check
 ```
 
-### 3. Smoke-test checkout `dot`
+## Publish (`fmind/dot` delta)
 
-- Verify `--help` on top-level commands, then run read-only smoke commands against `./dot/dist/dot` built by `mise run all` (or `go -C dot run ./cmd/dot` with `..` if skipping `build`).
+- Unlike generic push-`main`, wait-for-CI, then-tag releases, `fmind/dot` pushes `main` and the signed annotated tag together.
+- `cd.yml` then gates Linux and macOS CI on the tagged commit itself, uploads draft archives (`dot`), attests `dist/checksums.txt`, and publishes.
 
 ```bash
-./dot/dist/dot config --json
-./dot/dist/dot doctor
-./dot/dist/dot doctor --headroom
-./dot/dist/dot context --project . --check
-./dot/dist/dot privacy .
-./dot/dist/dot status
-./dot/dist/dot sync --source . --check
+git fetch --tags origin && mise run all && goreleaser release --snapshot --clean
+git push origin main
+release_sha="$(git rev-parse HEAD)"
+git tag -s -m vX.Y.Z vX.Y.Z "$release_sha"
+git push origin refs/tags/vX.Y.Z
+gh run list --workflow cd.yml --branch vX.Y.Z
+gh run watch <run-id> --exit-status
+git ls-remote --exit-code --tags origin "refs/tags/vX.Y.Z" "refs/tags/vX.Y.Z^{}"
+gh release view vX.Y.Z
+mise run deploy && ~/.local/bin/dot --version && ~/.local/bin/dot secret list --json
 ```
 
-### 4. Check workstation state
+## Gotchas & Recovery
 
-- Run diff and doctor when dotfiles or tools changed (`STALE` on installed `dot` is expected before deploy or release).
-- Stop here on qualification-only runs and report fixed items, deferred items, and gate results.
-
-```bash
-mise run diff
-mise run doctor
-```
-
-## Gotchas
-
-- **Scope Trivy suppressions**: Confirm versions first, then log false positives in `.trivyignore.yaml` with `statement` and `expired_at` (`--ignorefile .trivyignore.yaml`).
-- **Single Trivy config source**: `secure` reads `skills/code-security/references/trivy/templates/trivy.yaml` directly, so do not add a duplicate copy under `dot_config/`.
+- **Single Trivy config source**: `secure` reads `skills/code-security/references/trivy/templates/trivy.yaml` directly, so never add a duplicate copy under `dot_config/`.
+- **Scope Trivy suppressions**: Confirm versions first and log false positives in `.trivyignore.yaml` with `statement` and `expired_at`.
 - **Fix upstream tool breaks at source**: Update repo configs and skills rather than deployed copies when an upgraded CLI changes flags or completions.
-
-## Task guides
-
-<!-- guides:start -->
-
-- [publish](references/publish.md): Compute tag, push main and signed tag, verify CD release, and recover failures.
-
-<!-- guides:end -->
+- **Recovery**: Never move tags or force-push. Failed CD publishes no release, so fix forward on `main` and cut the next tag.
+- **Collisions and deploy**: Delete a local tag (`git tag -d <tag>`) only if it never reached remote, and retry `mise run deploy` on deploy failure.
 
 ## Documentation
 
-- [fmind/dot releases](https://github.com/fmind/dot/releases)
 - [release guide](../../../skills/git-delivery/references/release/GUIDE.md)
 - [smoke](../../../skills/engineering/references/smoke.md)
 - [dot-development](../dot-development/SKILL.md)

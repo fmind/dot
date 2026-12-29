@@ -17,8 +17,10 @@ scan:
     - misconfig
     - vuln
   # mise's npm tool locks use aube's pnpm-compatible format under its own name.
+  # Trivy skips isolated Go tool modfiles under tools/ unless mapped to gomod.
   file-patterns:
     - pnpm:aube-lock\.yaml
+    - 'gomod:tools/.*\.mod$'
   skip-dirs:
     - "**/.cache"
     - "**/.hypothesis"

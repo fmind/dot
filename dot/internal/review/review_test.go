@@ -309,12 +309,37 @@ func TestFactcheckMergesSettingsRejectsSymlinkAndDeniedActions(t *testing.T) {
 	}); err == nil || !strings.Contains(err.Error(), "invalid JSON") {
 		t.Fatalf("expected settings invalid JSON failure, got %v", err)
 	}
+
+	// Non-string entries in permissions.deny are skipped while valid strings are preserved.
+	if err := os.WriteFile(settingsPath, []byte(`{"permissions":{"deny":["read_file(/keep)",123,null,true,{"nested":"x"}]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gotSettings = ""
+	if err := review.Run(t.Context(), newState(home, r, &out), review.Options{
+		Mode:    "factcheck",
+		Model:   "gemini-helium",
+		Extract: extract,
+	}); err != nil {
+		t.Fatalf("factcheck with mixed deny entries failed: %v", err)
+	}
+	settings.Permissions.Deny = nil
+	if err := json.Unmarshal([]byte(gotSettings), &settings); err != nil {
+		t.Fatalf("invalid merged settings for mixed deny: %v (%s)", err, gotSettings)
+	}
+	if !slices.Contains(settings.Permissions.Deny, "read_file(/keep)") {
+		t.Fatalf("mixed deny dropped valid string entry: %v", settings.Permissions.Deny)
+	}
 }
 
 func TestPreflightCaseInsensitiveAndSiblingRoots(t *testing.T) {
 	t.Parallel()
 	cases := []string{
 		".agents/Plugins.json",
+		".agents/rules/custom.md",
+		".agents/rules.json",
+		".agents/skills.json",
+		".agents/workflows/deploy.md",
+		".agents/workflows.json",
 		".agent/hooks.json",
 		"_agents/mcp_config.json",
 		"_agent/agents.json",

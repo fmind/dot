@@ -5,16 +5,16 @@ description: "Compile standalone Tailwind CSS in Python and Go GOTH web apps via
 
 # Standalone Tailwind for Python & Go Web Applications
 
-Compile Tailwind via the standalone `tailwindcss` binary in `mise.toml` without adding a Node dependency graph.
+Compile Tailwind via the standalone `tailwindcss` binary ([CLI docs](https://tailwindcss.com/docs/installation/tailwind-cli)) in `mise.toml` without a Node dependency graph.
 
-[web-frontend](../SKILL.md) owns CSS authoring, and FastAPI or Go [web-ui](../../go/references/web-ui/GUIDE.md) owns static serving.
+[go/web-ui](../../go/references/web-ui/GUIDE.md) and [python/fastapi](../../python/references/fastapi/GUIDE.md) own static serving.
 
 ## Workflow
 
 ### 1. Pin standalone `tailwindcss` in `mise.toml`
 
 - Pin `github:tailwindlabs/tailwindcss` per project rather than globally, picking glibc on Linux because musl needs `/lib/ld-musl-*`.
-- Switch to `github:dobicinaitis/tailwind-cli-extra` (`tailwindcss-extra`) when Tailwind plugins such as DaisyUI or Typography are needed without Node.
+- Switch to `github:dobicinaitis/tailwind-cli-extra` (`tailwindcss-extra`) when plugins such as DaisyUI or Typography are needed without Node.
 
 ```toml
 # Docs: https://mise.jdx.dev/dev-tools/backends/github.html
@@ -29,9 +29,9 @@ macos-arm64 = { asset_pattern = "tailwindcss-macos-arm64" }
 
 ### 2. Pick one input, output, and explicit `@source` roots
 
-- Map `assets/styles.css` to `static/app.css` (or `static/dist/styles.css`) in Go GOTH apps, or `src/<package>/static/css/app.css` in Python apps so builds bundle compiled assets without extra root copies.
-- Vendor static JS locally (such as pinned `htmx.min.js` with SHA-256 verification into `static/vendor/`), exclude generated CSS from formatters, and gitignore outputs only if `build` always regenerates them.
-- Write complete class literals (`text-red-600`, never `text-{{ color }}-600`), reserving `@source inline(...)` for bounded dynamic sets.
+- Map `assets/styles.css` to `static/app.css` (or `static/dist/styles.css`) in Go GOTH apps, or `src/<package>/static/css/app.css` in Python apps.
+- Vendor static JS (`htmx.min.js` with SHA-256 into `static/vendor/`), exclude generated CSS from formatters, and gitignore outputs only when `build` regenerates them.
+- Reserve `@source inline(...)` for bounded dynamic class sets that scanners cannot see statically.
 
 ```bash
 tailwindcss canonicalize --css assets/styles.css <classes>
@@ -47,12 +47,10 @@ tailwindcss canonicalize --css assets/styles.css <classes>
 ### 3. Wire build, watch, and backend serving
 
 - Run `build:css` inside `mise.toml` `build` before `go build`, `uv build`, or Docker COPY, using `--watch=always` only under a closed-stdin supervisor.
-- Mount compiled files via Go [web-ui](../../go/references/web-ui/GUIDE.md) or [fastapi](../../python/references/fastapi/GUIDE.md).
 - Set `Cache-Control: public, max-age=31536000, immutable` only on content-hashed filenames, using short revalidated caching on unhashed `app.css`.
-- Verify `--minify` output includes classes from nested `.templ` or Jinja templates, conditionals, and Go or Python strings, then inspect states via [chrome-devtools](chrome-devtools.md).
+- Verify `--minify` output includes classes from nested `.templ` or Jinja templates, conditionals, and backend strings, then inspect states via [chrome-devtools](chrome-devtools.md).
 
 ```toml
-# Docs: https://mise.jdx.dev/tasks/
 [tasks."build:css"]
 run = "tailwindcss -i assets/styles.css -o static/app.css --minify"
 
@@ -62,19 +60,13 @@ run = "tailwindcss -i assets/styles.css -o static/app.css --watch"
 
 ## Gotchas
 
-- **Explicit roots prevent cwd drift**: `source(none)` plus `@source` keeps root and CI runs identical, and gitignored or external template paths must be registered explicitly.
-- **Apply brand tokens**: Copy `~/.agents/themes/tailwind/fmind.css` into `assets/fmind.css` and `@import "./fmind.css";` after `tailwindcss` (never import a `~/` path in CSS).
+- **Explicit roots**: `source(none)` plus `@source` prevents cwd drift across root and CI runs. Register gitignored or external template paths explicitly.
+- **Brand tokens**: Copy `~/.agents/themes/tailwind/fmind.css` to `assets/fmind.css` and `@import "./fmind.css";` after `tailwindcss` (never import `~/` in CSS).
 - **Apply daisyUI tokens**: Copy `~/.agents/themes/daisyui/fmind.css` after the plugin with `themes: false`.
-- **HTMX strict-CSP**: With vendored `htmx.min.js` (2.0.x) and nonce-only `script-src` plus `style-src 'self'`, define `.htmx-indicator` in CSS and avoid `hx-on:` and `js:` attributes.
+- **HTMX strict-CSP**: With vendored `htmx.min.js` (2.0.x) and nonce-only `script-src`, define `.htmx-indicator` in CSS and avoid `hx-on:` and `js:` attributes.
 - **HTMX swap sync**: Sync out-of-target filter forms on reset via `hx-swap-oob` so later `hx-include` swaps never send stale inputs.
 
 ```html
 <!-- Add "inlineStyleNonce" only if style-src also carries a nonce -->
 <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"inlineScriptNonce":"<nonce>"}'>
 ```
-
-## Documentation
-
-- [Standalone CLI](https://tailwindcss.com/docs/installation/tailwind-cli)
-- [Source detection](https://tailwindcss.com/docs/detecting-classes-in-source-files)
-- [Tailwind CSS releases](https://github.com/tailwindlabs/tailwindcss/releases)

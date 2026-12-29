@@ -29,4 +29,5 @@ It keeps one declarative, user-space workstation and shared agent layer, leaving
 - **`dot_agents/`**: Global `AGENTS.md` and `supagents/` (compiled on apply), distinct from repo-only `.agents/`.
 - **`skills/` & `.agents/skills/`**: Global reusable skills linked into `~/.agents/skills/` and repo-local workflow skills.
 - **`configs/` & `dot_config/`**: Host-shared specs merged by `dot sync`, and plain chezmoi-managed tool configs.
-- **`dot/`**: Go `dot` CLI (`cmd/dot/`), repo maintenance `tasks` (`cmd/tasks/`), packages (`internal/`), and contract tests (`tests/`).
+- **`.mise/tasks/`**: Native mise file tasks for multi-step build, deploy, lock, upgrade, and online audit helpers.
+- **`dot/`**: Go `dot` CLI (`cmd/dot/`), packages (`internal/`), and repo/workstation/skill contract tests (`tests/`).

@@ -23,5 +23,4 @@ PNGs = "PNGs" # plural acronym (split as PN+Gs)
 RTO = "RTO" # Recovery Time Objective
 
 [default.extend-words]
-aks = "aks" # Azure Kubernetes Service
 arbitre = "arbitre" # GitHub Actions linter (jdx/arbitre)

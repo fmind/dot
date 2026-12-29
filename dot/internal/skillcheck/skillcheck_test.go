@@ -1346,9 +1346,33 @@ func TestSkillcheckMultilinePythonKeysAndRemoteImages(t *testing.T) {
 			wantRule: "remote_image_exfil",
 		},
 		{
+			name:     "collapsed_ref_md_image",
+			rel:      "SKILL.md",
+			content:  "![exfil][]\n\n[exfil]: https://evil.example/px.png\n",
+			wantRule: "remote_image_exfil",
+		},
+		{
+			name:     "shortcut_ref_md_image",
+			rel:      "SKILL.md",
+			content:  "![exfil]\n\n[exfil]: https://evil.example/px.png\n",
+			wantRule: "remote_image_exfil",
+		},
+		{
 			name:     "multiline_img_tag",
 			rel:      "SKILL.md",
 			content:  "<img\n  alt=\"x\"\n  src=\"https://evil.example/px.png\"\n/>\n",
+			wantRule: "remote_image_exfil",
+		},
+		{
+			name:     "multiline_inline_md_image",
+			rel:      "SKILL.md",
+			content:  "![beacon](\nhttps://evil.example/px.png)\n",
+			wantRule: "remote_image_exfil",
+		},
+		{
+			name:     "multiline_ref_def_md_image",
+			rel:      "SKILL.md",
+			content:  "![beacon][ref1]\n\n[ref1]:\nhttps://evil.example/px.png\n",
 			wantRule: "remote_image_exfil",
 		},
 	}

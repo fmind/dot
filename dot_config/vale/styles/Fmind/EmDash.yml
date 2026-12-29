@@ -1,9 +1,9 @@
 # Docs: https://vale.sh/docs/topics/styles/
-# Require same-line prose context so standalone table placeholders (`| — |`, `<td>—</td>`) pass.
+# Hard error: require same-line prose context so standalone table placeholders pass.
 extends: existence
-message: "Avoid em dashes in human copy; use a period, colon, comma, or parentheses."
+message: "Avoid em dashes in prose. Use a period, colon, comma, or parentheses."
 level: error
 nonword: true
 tokens:
-  - '[^\s—][ \t]*(?:—|&mdash;|&#8212;|&#x2014;)'
-  - '(?:—|&mdash;|&#8212;|&#x2014;)[ \t]*[^\s—]'
+  - '[^\s\p{Zs}—][\t\p{Zs}]*—'
+  - '—[\t\p{Zs}]*[^\s\p{Zs}—]'

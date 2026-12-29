@@ -607,12 +607,36 @@ func (s *scanner) scanTextFile(rel, text string, extra []lineRule) {
 
 func collectRemoteImageRefs(lines []string) map[string]bool {
 	remoteRefs := make(map[string]bool)
-	for _, line := range lines {
+	for i, line := range lines {
 		if m := mdRefImgDefRE.FindStringSubmatch(line); m != nil {
 			remoteRefs[strings.ToLower(strings.TrimSpace(m[1]))] = true
+			continue
+		}
+		if i+1 < len(lines) {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]:") {
+				label := strings.TrimSpace(trimmed[1 : len(trimmed)-2])
+				next := strings.TrimSpace(lines[i+1])
+				if label != "" && (strings.HasPrefix(strings.ToLower(next), "http://") || strings.HasPrefix(strings.ToLower(next), "https://") || strings.HasPrefix(strings.ToLower(next), "<http://") || strings.HasPrefix(strings.ToLower(next), "<https://")) {
+					remoteRefs[strings.ToLower(label)] = true
+				}
+			}
 		}
 	}
 	return remoteRefs
+}
+
+func joinMultilineInlineImg(lines []string, start int) string {
+	var b strings.Builder
+	b.WriteString(lines[start])
+	for j := start + 1; j < len(lines) && j <= start+5; j++ {
+		b.WriteByte(' ')
+		b.WriteString(strings.TrimSpace(lines[j]))
+		if strings.Contains(lines[j], ")") {
+			break
+		}
+	}
+	return b.String()
 }
 
 func joinMultilineImgTag(lines []string, start int) string {
@@ -636,23 +660,80 @@ func (s *scanner) addUniqueRisky(rel string, lineNo int, rule, snippet string, s
 	}
 }
 
-func (s *scanner) scanMultilineRemoteImages(rel string, lines []string, seen map[ruleKey]bool) {
-	remoteRefs := collectRemoteImageRefs(lines)
-	for i, line := range lines {
-		lineNo := i + 1
-		if len(remoteRefs) > 0 {
-			for _, m := range mdRefImgUseRE.FindAllStringSubmatch(line, -1) {
-				if remoteRefs[strings.ToLower(strings.TrimSpace(m[1]))] {
-					s.addUniqueRisky(rel, lineNo, "remote_image_exfil", line, seen)
-				}
+func parseMDRefImgAt(line string, start int) (label string, next int, stop bool) {
+	idx := strings.Index(line[start:], "![")
+	if idx < 0 {
+		return "", len(line), true
+	}
+	altStart := start + idx + 2
+	closeRel := strings.IndexByte(line[altStart:], ']')
+	if closeRel < 0 {
+		return "", len(line), true
+	}
+	alt := strings.TrimSpace(line[altStart : altStart+closeRel])
+	after := altStart + closeRel + 1
+	if after < len(line) && line[after] == '(' {
+		return "", after + 1, false
+	}
+	if after < len(line) && line[after] == '[' {
+		refStart := after + 1
+		if refEndRel := strings.IndexByte(line[refStart:], ']'); refEndRel >= 0 {
+			ref := strings.TrimSpace(line[refStart : refStart+refEndRel])
+			if ref == "" {
+				ref = alt
+			}
+			return strings.ToLower(ref), refStart + refEndRel + 1, false
+		}
+	}
+	return strings.ToLower(alt), after, false
+}
+
+func extractMDRefImgLabels(line string) []string {
+	var labels []string
+	for i := 0; i < len(line); {
+		label, next, stop := parseMDRefImgAt(line, i)
+		if label != "" {
+			labels = append(labels, label)
+		}
+		if stop {
+			break
+		}
+		i = next
+	}
+	return labels
+}
+
+func (s *scanner) scanMultilineRemoteImageLine(rel string, lines []string, i int, remoteRefs map[string]bool, seen map[ruleKey]bool) {
+	line := lines[i]
+	lineNo := i + 1
+	if len(remoteRefs) > 0 {
+		for _, label := range extractMDRefImgLabels(line) {
+			if remoteRefs[label] {
+				s.addUniqueRisky(rel, lineNo, "remote_image_exfil", line, seen)
 			}
 		}
-		if imgTagStartRE.MatchString(line) && !strings.Contains(line, ">") {
-			joined := joinMultilineImgTag(lines, i)
-			if imgTagSrcRE.MatchString(joined) {
+	}
+	if imgTagStartRE.MatchString(line) && !strings.Contains(line, ">") {
+		joined := joinMultilineImgTag(lines, i)
+		if imgTagSrcRE.MatchString(joined) {
+			s.addUniqueRisky(rel, lineNo, "remote_image_exfil", joined, seen)
+		}
+	}
+	if idx := strings.Index(line, "!["); idx >= 0 {
+		rest := line[idx:]
+		if strings.Contains(rest, "](") && !strings.Contains(rest, ")") {
+			joined := joinMultilineInlineImg(lines, i)
+			if remoteImgRE.MatchString(joined) {
 				s.addUniqueRisky(rel, lineNo, "remote_image_exfil", joined, seen)
 			}
 		}
+	}
+}
+
+func (s *scanner) scanMultilineRemoteImages(rel string, lines []string, seen map[ruleKey]bool) {
+	remoteRefs := collectRemoteImageRefs(lines)
+	for i := range lines {
+		s.scanMultilineRemoteImageLine(rel, lines, i, remoteRefs, seen)
 	}
 }
 

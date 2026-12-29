@@ -1,8 +1,8 @@
 # Docs: https://vale.sh/docs/topics/styles/
-# Non-blocking warning in general prose, promoted to error in skills and guides.
+# Hard error: flatten same-line nested parentheses in prose (skips multi-line to avoid cross-paragraph noise).
 extends: existence
 message: "Avoid nested parentheses ('%s') in prose."
-level: warning
+level: error
 nonword: true
 tokens:
   - '\([^()\n]*\([^()\n]*\)'

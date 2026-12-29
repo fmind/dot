@@ -1,9 +1,0 @@
-# Docs: https://vale.sh/docs/topics/styles/
-# Hard errors: emojis (including status circles) look cluttered and artificial in human copy.
-extends: existence
-message: "Drop emoji '%s'; state the point clearly in plain words or soft semantic styling."
-level: error
-nonword: true
-tokens:
-  - '[\x{1F300}-\x{1FAFF}]'
-  - "[⚠⚡✅❌✨⚙☀★⭐⏪❗❓❤⏳]"

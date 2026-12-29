@@ -5,41 +5,25 @@ description: "Run FinOps-bounded BigQuery dry runs, parameterized SQL, partition
 
 # BigQuery (`bq` & Python Storage Read)
 
-Query and inspect BigQuery datasets safely with hard byte caps, partition pruning, and parameterized SQL.
+Query BigQuery with hard byte caps, partition pruning, and parameterized SQL. [gcloud](../SKILL.md) owns auth, and [sql](../../sql/SKILL.md) owns local engines.
 
-[gcloud](../SKILL.md) owns auth and project identity, while [sql](../../sql/SKILL.md) owns local Parquet, SQLite, and Postgres analysis.
+## FinOps Workflow
 
-## Workflow (`bq` FinOps Dry-Run & Hard Caps)
-
-### 1. Always dry-run before querying
-
-- Check `totalBytesProcessed` before spending slot or byte quota because `LIMIT` does not reduce bytes scanned without clustering, partitioning, or replacing `SELECT *`.
+- **Dry-run first**: Check `totalBytesProcessed` before spending quota because `LIMIT` does not cut bytes scanned without pruning or dropping `SELECT *`.
+- **Parameterize and cap**: Never interpolate untrusted strings. Pass typed `--parameter`, pin `--maximum_bytes_billed`, and request JSON or CSV output.
+- **Prune raw partition columns**: Inspect `timePartitioning` and `clustering` with `bq show --format=prettyjson`, and never wrap partition columns in `DATE(...)`.
+- **Billing and Trends**: Prune `gcp_billing_export_resource_v1_<account_id>` by `_PARTITIONDATE`.
+- Prune `bigquery-public-data.google_trends.international_top_terms` by `refresh_date`.
 
 ```bash
+bq show --format=prettyjson <project>:<dataset>.<table>
 bq query --project_id=<project-id> --use_legacy_sql=false --dry_run --format=prettyjson \
   --parameter='since:DATE:<YYYY-MM-DD>' \
   'SELECT event_date, count(*) AS n FROM `<project>.<dataset>.<table_id>` WHERE event_date >= @since GROUP BY 1'
-```
-
-### 2. Enforce hard billing caps and parameterized queries
-
-- Never interpolate untrusted strings into SQL.
-- Pass typed `--parameter`, pin `--maximum_bytes_billed`, and request `--format=prettyjson` or `--format=csv`.
-
-```bash
 bq query --project_id=<project-id> --use_legacy_sql=false \
   --maximum_bytes_billed=1073741824 --format=prettyjson \
   --parameter='since:DATE:<YYYY-MM-DD>' \
   'SELECT id, status FROM `<project>.<dataset>.events` WHERE event_date >= @since LIMIT 100'
-```
-
-### 3. Check partition and cluster pruning
-
-- Inspect `timePartitioning` and `clustering` fields before scanning, and avoid `SELECT *` on columnar storage.
-- Filter on raw partition columns directly because wrapping columns in `DATE(...)` disables partition pruning unless matching a partitioned expression.
-
-```bash
-bq show --format=prettyjson <project>:<dataset>.<table>
 ```
 
 ```sql
@@ -51,20 +35,11 @@ WHERE _PARTITIONDATE >= @since
 GROUP BY 1 ORDER BY net_cost DESC LIMIT 20
 ```
 
-```sql
--- Google Trends public dataset for content and demand research (dry-run first, prune by refresh_date):
-SELECT term, rank, refresh_date
-FROM `bigquery-public-data.google_trends.international_top_terms`
-WHERE refresh_date >= @since AND country_code = 'FR'
-ORDER BY refresh_date DESC, rank ASC LIMIT 25
-```
+## Python & Polars Storage Read
 
-## Python, Polars & Gotchas
+Install `google-cloud-bigquery` plus `google-cloud-bigquery-storage` for bulk exports.
 
-### Python and Polars Storage Read
-
-- Install `google-cloud-bigquery` plus `google-cloud-bigquery-storage` for bulk analytics exports.
-- Set `dry_run = True` first for unverified scans, enforce `maximum_bytes_billed`, and export Arrow batches into [polars](../../mlops/references/polars.md) or scan via `polars-bigquery` (`scan_table`).
+Export Arrow batches into [polars](../../mlops/references/polars.md) or scan via `polars-bigquery` (`scan_table`).
 
 ```python
 params = [bigquery.ScalarQueryParameter("since", "DATE", "<YYYY-MM-DD>")]
@@ -79,13 +54,7 @@ run_cfg = bigquery.QueryJobConfig(
 df = pl.from_arrow(client.query(sql, job_config=run_cfg).to_arrow())
 ```
 
-### IAM gotchas
+## IAM Gotchas
 
-- **Linked datasets inherit `projectReaders`**: `google_logging_linked_dataset` (`type = "LINKED"`) carries `specialGroup: projectReaders` and rejects dataset-level IAM with HTTP 400.
+- **Linked dataset IAM**: `google_logging_linked_dataset` (`type = "LINKED"`) inherits `specialGroup: projectReaders` and rejects dataset-level IAM with HTTP 400.
 - **Project-level viewers apply**: Project `roles/bigquery.dataViewer` or `roles/viewer` grants reads regardless of `roles/logging.viewAccessor`.
-
-## Documentation
-
-- [BigQuery dry runs](https://docs.cloud.google.com/bigquery/docs/running-queries)
-- [Parameterized queries](https://docs.cloud.google.com/bigquery/docs/parameterized-queries)
-- [Storage Read API](https://docs.cloud.google.com/bigquery/docs/reference/storage)

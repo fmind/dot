@@ -10,6 +10,7 @@ Shared engineering contracts applied across Python, Go, and polyglot projects wi
 ## Routing
 
 - **Load alongside stack skills**: Pair these guides with [python](../python/SKILL.md), [go](../go/SKILL.md), [web-frontend](../web-frontend/SKILL.md), [sql](../sql/SKILL.md), or [infra](../infra/SKILL.md).
+- **Skip covered stack guides**: Skip an `engineering` guide when the active stack guide already covers that surface, unless setting a cross-language contract.
 - **Pick only active boundaries**: Skip guides that do not match the task so agent context stays lean and focused.
 
 ## Task guides

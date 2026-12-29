@@ -5,67 +5,62 @@ description: "Build Zensical docs, courses, and API sites, deploy Pages, or migr
 
 # Documentation Sites
 
-Use Zensical opt-in for flagship multi-page docs, Python libraries needing `mkdocstrings` API reference, standalone sites, and courses, keeping an existing generator only when requested.
+Opt-in Zensical setup after the [3-stage ladder](../../SKILL.md#routing) earns a hosted site, Python `mkdocstrings` API docs, standalone docs, or a course.
 
-Keep simple projects on `README.md` only and grow Go or medium repos with plain GitHub-rendered `docs/*.md` (plus `pkg.go.dev` for Go APIs).
-
-Add Zensical to a Go repo only when a flagship product explicitly needs a hosted site.
-
-[docs/repository](../repository/GUIDE.md) owns README and `AGENTS.md` sync, and [authoring](authoring.md) owns progressive site structure.
+See [configuration](configuration.md) for theme flags, plugins, and Zensical Markdown, and [migration](migration.md) for MkDocs or Hugo moves.
 
 ## Workflow
 
-### 1. Add dev dependencies
+### 1. Add dependencies and starter config
 
-- Check the [latest Zensical release](https://github.com/zensical/zensical/releases) and add Zensical, plus `mkdocstrings-python` for library API docs.
+- Check [Zensical releases](https://github.com/zensical/zensical/releases) and add `zensical`, plus `mkdocstrings-python` for Python library API docs.
+- Copy [zensical.toml](templates/zensical.toml) and [index.md](templates/index.md) (to `docs/index.md`), filling placeholders and setting `site_url`.
+- Uncomment `mkdocstrings` and `api-autonav` for library API docs per [configuration](configuration.md).
 
 ```bash
 UV_MALWARE_CHECK=1 uv add --dev zensical
 ```
 
-### 2. Apply the unified starter
+### 2. Author lean progressive pages
 
-- Copy [zensical.toml](templates/zensical.toml) and [index.md](templates/index.md) to `docs/index.md`, fill placeholders, and set `site_url`.
-- Uncomment `mkdocstrings` and `api-autonav` for library API docs per [configuration](configuration.md).
+- Keep `README.md` to a 1-page pitch, smoke command, and link to Getting Started so install guides never duplicate.
+- Start with 3 to 5 pages (Home, Getting Started, Reference, adding Guides or Upgrades only when earned) and avoid empty Diataxis folders.
+- For courses or workshops, split a zero-terminal Visual Path from an Engineer Path and copy [lesson.md](templates/lesson.md).
 
-### 3. Write progressive pages under `docs/`
+### 3. Wire tasks, ignores, and strict builds
 
-- Follow [authoring](authoring.md) so small tools stay at 3 to 5 concise pages.
-- Keep `README.md` to a 1-page value pitch, smoke command, and link to Getting Started so install guides do not duplicate.
-
-### 4. Wire tasks and verify locally
-
-- Add `build` and `serve` from [mise.toml](templates/mise.toml) to the repo's existing `mise.toml`, or suffix `:docs` if `build` already exists.
-- Add `site/`, `.cache/`, and `.venv/` to `.gitignore` (`betterleaks.toml` skips `.venv/`, never `.cache/` or `.env*`).
+- Add `build` and `serve` from [mise.toml](templates/mise.toml) (suffix `:docs` if `build` already exists).
+- Add `site/`, `.cache/`, and `.venv/` to `.gitignore`.
+- [betterleaks.toml](../../../code-security/templates/betterleaks.toml) skips `.venv/` while never skipping `.cache/` or `.env*`.
 - Confirm strict builds exit 0.
 
 ```bash
 uv run --locked zensical build --clean --strict
 ```
 
-### 5. Publish Pages
+### 4. Publish Pages
 
-- Versioned repos with `cd.yml` publish Pages on `v*` tags per [cd-deploy](../../../github/references/ci-cd/cd-deploy.md#github-pages-pipeline) so CI stays read-only.
-- Standalone doc sites or courses follow [standalone](standalone.md), and existing MkDocs or Hugo sites follow [migration](migration.md).
+- Versioned repos with `cd.yml` publish Pages on `v*` tags per [cd](../../../github/references/ci-cd/cd.md#github-pages-pipeline) so CI stays read-only.
+- Standalone doc sites or courses publish from `main` via [docs.yml](templates/docs.yml).
+
+## Standalone Sites & Courses
+
+- Bootstrap repo files per [github/bootstrap](../../../github/references/bootstrap.md), then run `uv init --bare <slug>`.
+- Set `package = false`, `preview-features = ["audit-command", "malware-check"]`, and `exclude-newer = "2d"` under `[tool.uv]` before adding `zensical`.
+- Copy [mise.toml](templates/mise.toml), [lefthook.yml](templates/lefthook.yml), [typos.toml](templates/typos.toml) (`.typos.toml`), and [docs.yml](templates/docs.yml).
+- Copy [dprint.jsonc](../../../mise/templates/dprint.jsonc) adding `"list.indentKind": "pythonMarkdown"` under `markdown`, and align `.python-version` with `mise.toml`.
+- Copy [betterleaks.toml](../../../code-security/templates/betterleaks.toml) as `.betterleaks.toml`, and optional [abbreviations.md](templates/abbreviations.md) to `includes/abbreviations.md`.
+- Serve locally, inspect desktop and `390x844` renders via [playwright](../../../web-frontend/references/playwright.md) or [chrome-devtools](../../../web-frontend/references/chrome-devtools.md), and run Vale ([humanize](../../../humanize/SKILL.md#align--pre-send-gate)) plus `lychee`.
+
+```bash
+uv run --locked zensical serve -a 127.0.0.1:${PORT:-8000}
+```
 
 ## Gotchas
 
-### Build diagnostics
-
 - **Read errors from the top**: Strict builds print `file:line:col` before tracebacks and emit ANSI even when piped.
-- **Strict mode skips Markdown syntax checks**: Unclosed fences and unknown icons build silently, so inspect rendered pages directly.
-
-### Configuration and branding
-
-- **Set `site_url` accurately**: `llmstxt` aborts without it, and wrong prefixes break sitemaps and instant nav per [configuration](configuration.md).
-- **Pre-1.0 limits**: Zensical drops unsupported MkDocs Python plugins silently, rejects `docs_dir = "."`, breaks on uv symlinks, and lacks `serve --strict`.
-- **Optional Fmind theme**: `~/.agents/themes/zensical/fmind.css` adds light-mode tokens and `[data-md-color-scheme="slate"]` Mermaid dark-mode overrides.
-- Set Google Sans and Google Sans Code under `[project.theme.font]`.
-- **Preserve site branding**: Keep customer branding and generate Fmind visuals via [diagrams-as-code](../../../diagrams-as-code/SKILL.md).
-
-## Documentation
-
-- [Zensical docs](https://zensical.org/docs/get-started/)
-- [Zensical plugins](https://zensical.org/docs/compatibility/mkdocs/plugins/)
-- [configuration](configuration.md)
-- [humanize](../../../humanize/SKILL.md)
+- **Strict mode skips Markdown syntax**: Unclosed fences and unknown icons build silently, so inspect rendered pages directly.
+- **Set `site_url` accurately**: `llmstxt` aborts without it, and wrong prefixes break sitemaps and instant nav.
+- **Pre-1.0 limits**: Zensical silently drops unsupported MkDocs Python plugins, rejects `docs_dir = "."`, breaks on uv symlinks, and lacks `serve --strict`.
+- **Optional Fmind theme**: `~/.agents/themes/zensical/fmind.css` adds light tokens and `[data-md-color-scheme="slate"]` Mermaid dark-mode overrides.
+- Set Google Sans and Google Sans Code under `[project.theme.font]`, keeping customer branding on client sites.

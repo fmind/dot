@@ -28,13 +28,12 @@ import (
 const concurrency = 16
 
 var (
-	exactVerRe       = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
-	goModVerRe       = regexp.MustCompile(`(?m)^go\s+(\d+\.\d+)(?:\.\d+)?\s*$`)
-	goVulnToolRe     = regexp.MustCompile(`(?m)(?:^tool\s+golang\.org/x/vuln/cmd/govulncheck\s*$|^\s+golang\.org/x/vuln/cmd/govulncheck\s*$)`)
-	goCapslockToolRe = regexp.MustCompile(`(?m)(?:^tool\s+github\.com/google/capslock/cmd/capslock\s*$|^\s+github\.com/google/capslock/cmd/capslock\s*$)`)
-	miseUpgradeBad   = regexp.MustCompile(`mise\s+upgrade\s+[^\n]*(?:--bump|--local)\b`)
-	legacyRunnerRe   = regexp.MustCompile(`(?m)^\s*runs-on:\s*ubuntu-24\.04\s*(?:#.*)?$`)
-	pySpecRe         = regexp.MustCompile(`^(<=|>=|==|<)\s*(\d+\.\d+)(?:\.(?:\d+|\*))?$`)
+	exactVerRe     = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+	goModVerRe     = regexp.MustCompile(`(?m)^go\s+(\d+\.\d+)(?:\.\d+)?\s*$`)
+	goVulnToolRe   = regexp.MustCompile(`(?m)(?:^tool\s+golang\.org/x/vuln/cmd/govulncheck\s*$|^\s+golang\.org/x/vuln/cmd/govulncheck\s*$)`)
+	miseUpgradeBad = regexp.MustCompile(`mise\s+upgrade\s+[^\n]*(?:--bump|--local)\b`)
+	legacyRunnerRe = regexp.MustCompile(`(?m)^\s*runs-on:\s*ubuntu-24\.04\s*(?:#.*)?$`)
+	pySpecRe       = regexp.MustCompile(`^(<=|>=|==|<)\s*(\d+\.\d+)(?:\.(?:\d+|\*))?$`)
 )
 
 // Options configures `dot check repo`.
@@ -203,9 +202,6 @@ type miseTOMLDoc struct {
 			File any `toml:"file"`
 		} `toml:"_"`
 	} `toml:"env"`
-	Vars struct {
-		GovulncheckVersion string `toml:"govulncheck_version"`
-	} `toml:"vars"`
 	Tools map[string]any `toml:"tools"` //allow:dynamic-map mise.toml tool specs may be string or inline table
 }
 
@@ -338,7 +334,7 @@ func checkMiseFile(rootFS *os.Root, hasGoMod bool, pins CanonicalPins, res *Repo
 	}
 	checkMiseEnv(hasGoMod, doc, res)
 	if miseUpgradeBad.Match(raw) {
-		res.Drifts = append(res.Drifts, "mise.toml: avoid 'mise upgrade --bump/--local' under locked mode (use 'dot tool mise upgrade')")
+		res.Drifts = append(res.Drifts, "mise.toml: avoid 'mise upgrade --bump/--local' under locked mode (upgrade mise pins outside mise.toml via 'dot tool mise upgrade')")
 	}
 	lockDoc, hasLock, lockErr := loadRepoLock(rootFS)
 	if lockErr != nil {
@@ -347,11 +343,6 @@ func checkMiseFile(rootFS *os.Root, hasGoMod bool, pins CanonicalPins, res *Repo
 		res.Drifts = append(res.Drifts, "missing mise.lock")
 	}
 	checkMiseTools(toMiseToolSpecs(doc.Tools), lockDoc, hasLock, pins, res)
-	if pins.GovulncheckVersion != "" {
-		if gv := strings.TrimSpace(doc.Vars.GovulncheckVersion); gv != "" && gv != pins.GovulncheckVersion {
-			res.Drifts = append(res.Drifts, fmt.Sprintf("vars.govulncheck_version: got %s != canonical %s", gv, pins.GovulncheckVersion))
-		}
-	}
 }
 
 func checkRepoContext(dir, home string, global contextbudget.GlobalScope, globalErr error, res *RepoResult) {
@@ -475,11 +466,7 @@ func checkGoFloor(rootFS *os.Root, hasGoMod bool, pins CanonicalPins, res *RepoR
 	if pins.GovulncheckVersion != "" && goVulnToolRe.MatchString(text) {
 		res.Drifts = append(res.Drifts, "go.mod: move tool golang.org/x/vuln/cmd/govulncheck to tools/govulncheck.mod")
 	}
-	if goCapslockToolRe.MatchString(text) {
-		res.Drifts = append(res.Drifts, "go.mod: move tool github.com/google/capslock/cmd/capslock to tools/capslock.mod")
-	}
 	checkIsolatedGoTool(rootFS, "tools/govulncheck.mod", "govulncheck", goToolReqGovulnRe, pins.GovulncheckVersion, res)
-	checkIsolatedGoTool(rootFS, "tools/capslock.mod", "capslock", goToolReqCapslockRe, pins.CapslockVersion, res)
 }
 
 func checkIsolatedGoTool(rootFS *os.Root, rel, label string, re *regexp.Regexp, canonical string, res *RepoResult) {

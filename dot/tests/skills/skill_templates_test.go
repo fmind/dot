@@ -164,25 +164,14 @@ with tempfile.TemporaryDirectory() as td:
 func TestDotCLICommandInventoryParity(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	contracts, err := os.ReadFile(filepath.Join(root, "skills/dot-cli/references/contracts.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	workflows, err := os.ReadFile(filepath.Join(root, "skills/dot-cli/references/daily-workflows.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		name string
-		data string
-	}{
-		{"contracts.md", string(contracts)},
-		{"daily-workflows.md", string(workflows)},
-	} {
-		for _, req := range []string{"github", "baseline", "covcheck", "gws", "mise", "upgrade"} {
-			if !strings.Contains(tc.data, req) {
-				t.Errorf("%s missing dot tool reference %q", tc.name, req)
-			}
+	data := string(workflows)
+	for _, req := range []string{"github", "baseline", "covcheck", "gws", "mise", "upgrade"} {
+		if !strings.Contains(data, req) {
+			t.Errorf("daily-workflows.md missing dot tool reference %q", req)
 		}
 	}
 }

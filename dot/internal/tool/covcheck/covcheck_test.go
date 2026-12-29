@@ -95,6 +95,7 @@ func TestValidateOptionsRejectsBadInputs(t *testing.T) {
 		{BlackboxEnv: "GOFLAGS"},
 		{BlackboxEnv: "GOTOOLCHAIN"},
 		{BlackboxEnv: "LD_PRELOAD"},
+		{RequireBlackbox: true},
 	} {
 		if _, ok := errors.AsType[*errs.UsageError](validateOptions(&opts)); !ok {
 			t.Fatalf("expected UsageError for %+v", opts)
@@ -257,6 +258,16 @@ func TestRunMatrixWithFakeRunner(t *testing.T) {
 		})
 		if err == nil || !strings.Contains(err.Error(), "black-box coverage directory is empty") {
 			t.Fatalf("expected empty blackbox error, got %v", err)
+		}
+	})
+
+	t.Run("text_test_exit2_maps_to_exit1", func(t *testing.T) {
+		t.Parallel()
+		var out, errBuf bytes.Buffer
+		st := &app.State{Stdout: &out, Stderr: &errBuf, Runner: makeFakeCovRunner(2, "compile error", false)}
+		err := Run(t.Context(), st, Options{MinTotal: 40, MinPackage: 40})
+		if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+			t.Fatalf("expected SilentExitError(1) for go test exit 2, got %v", err)
 		}
 	})
 }

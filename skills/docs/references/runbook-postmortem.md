@@ -5,53 +5,35 @@ description: "Write Day-2 operational runbooks, safe cutover plans, SLO alerts, 
 
 # Runbooks, Cutovers & Postmortems
 
-Author Day-2 runbooks, production cutover checklists, and blameless postmortems that an unfamiliar on-call engineer can run under pressure.
+Author scannable operational docs with verified commands and minute-scale rollback.
 
-Pair executive incident updates with [humanize](../../humanize/SKILL.md) and architecture trade-offs with [adr-rfc](adr-rfc.md).
+Pair executive incident updates with [humanize](../../humanize/SKILL.md) and trade-offs with [adr-rfc](adr-rfc.md).
 
 ## Operational Runbooks (`docs/runbooks/<service>.md`)
 
-Keep each runbook scannable in under 2 minutes with verified, copy-pasteable commands.
+- **Service card**: List owner, escalation path, runtime, region, dependencies, and dashboard links with zero secrets.
+- **SLO triggers**: Alert on multi-window burn rates (availability, latency, freshness, queue lag) per [python/observability](../../python/references/observability.md) or [go/observability](../../go/references/observability.md).
+- **Read-only diagnostics first**: Pin `--project`, `--context`, time window, and `--limit` via [gcloud](../../gcloud/SKILL.md), [pup](../../cloud-ops/references/saas-ops.md#datadog), [kubernetes](../../infra/references/kubernetes.md), or [postgres](../../sql/references/postgres.md).
+- **Minute-scale mitigations**: Lead with reversible rollback, traffic shift, flag flip, or scale-down, noting N-1 safety and verification checks.
 
-- **Service card and blast radius**: List owner, escalation path, runtime, region, key dependencies, and dashboard links without committing secrets.
-- **User-symptom triggers**: Alert on multi-window SLO burn rates for availability, latency, freshness, or queue lag instead of noisy CPU spikes.
-- **Bounded read-only diagnostics first**: Run pinned commands with `--project`, `--context`, time window, and `--limit` using [gcloud](../../gcloud/SKILL.md), [pup](../../cloud-ops/references/pup.md), [kubernetes](../../infra/references/kubernetes.md), or [postgres](../../sql/references/postgres.md).
-- **Safe mitigations and minute-scale rollback**: Mitigate impact first with reversible steps like rollback, traffic shift, flag flip, or scale-down, noting N-1 compatibility and verification checks.
+## Solo Launch Readiness (PRR)
 
-## Launch Readiness (Solo PRR)
-
-Run a brief Go/No-Go check before first production traffic or a major cutover.
-
-- **SLOs and alerts**: Confirm availability and latency SLOs wire to burn-rate alerts and trace-correlated JSON logs.
-- **Cost ceilings**: Pair 50%, 80%, and 100% billing alerts with hard quotas and caps, such as `max-instances` on GCP, per [finops](../../estimate/references/finops.md).
-- **Access and secrets**: Keep services private by default with least-privilege runtime identities and version-pinned secrets, such as IAP and Secret Manager on GCP.
-- **Probes and rollbacks**: Verify `/health` and `/ready` on the candidate digest, backup restores, and a rehearsed rollback command.
+- **Telemetry and caps**: Verify burn-rate alerts, trace-correlated JSON logs, and 50/80/100% billing alerts paired with hard quotas (`max-instances`) per [finops](../../estimate/references/finops.md).
+- **Access and rollback**: Confirm private-by-default IAM, pinned secrets, `/health` and `/ready` on the candidate digest, backup restores, and a tested rollback.
 
 ## Cutover & Migration Plans
 
-Run this checklist before a risky rollout, schema migration, or provider cutover.
-
-- **Pre-flight**: Record snapshots, verify rollback permissions, confirm expand-contract N-1 safety without locking DDL, and freeze baseline metrics.
-- **Phased steps and abort gates**: Number steps with explicit verification checks like `exit 0`, green SLOs, or [http-probing](../../engineering/references/http-probing.md), plus quantitative abort triggers.
-- **Rehearsed rollback**: Write and test exact undo commands on staging or a snapshot before starting.
+- **Pre-flight and abort gates**: Capture snapshots and confirm N-1 expand-contract safety without locking DDL.
+- Number each step with `exit 0` or [http-probing](../../engineering/references/http-probing.md) checks plus abort triggers.
+- **Rehearsed undo**: Test exact rollback commands on staging or a snapshot before starting.
 
 ## Blameless Postmortems (`docs/postmortems/YYYY-MM-DD-<slug>.md`)
 
-Focus strictly on system design, observability, and guardrail gaps, never individual blame.
+- **Plain summary first**: Lead with 1 to 2 plain sentences on impact, duration, and recovery above a UTC timeline table (no raw terminal dumps).
+- **Gaps and actions**: Name why gates missed the failure and tag actions `prevent`, `detect`, or `mitigate` with owner, issue, and due date.
+- Prefer deterministic checks over reminders.
 
-- **Plain summary first**: Open with 1 to 2 plain sentences on impact, duration, and recovery before placing UTC times and metrics in a table below.
-- **UTC timeline**: Log alerts, dashboards, PRs, and decisions chronologically without raw terminal dumps.
-- **Root cause and contributing factors**: Explain why the failure happened, why gates or alerts missed it, and what worked well.
-- **Bounded follow-ups**: Tag each action item prevent, detect, or mitigate with one owner, issue, and due date, favoring deterministic checks over reminders.
-
-## Boundaries & Review
+## Boundaries
 
 - **Live incidents**: Preserve evidence first, and never mutate production, rotate keys, or send external ETAs without explicit owner authority.
-- **Verify safety**: Confirm every mutating command pairs a pre-check, blast-radius note, post-check, and tested rollback before publishing.
-
-## Documentation
-
-- [Google SRE: Postmortem Culture](https://sre.google/workbook/postmortem-culture/)
-- [Google SRE: Alerting on SLOs](https://sre.google/workbook/alerting-on-slos/)
-- [python/observability](../../python/references/observability.md)
-- [go/observability](../../go/references/observability.md)
+- **Mutating commands**: Pair every mutating step with a pre-check, blast-radius note, post-check, and tested rollback.

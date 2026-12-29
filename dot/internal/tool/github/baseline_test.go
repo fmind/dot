@@ -27,7 +27,8 @@ func TestBaselineValidationAndCheckRun(t *testing.T) {
 		{Owner: "owner", Workers: 0},
 		{Owner: "owner", Workers: 17},
 		{Repository: "owner/repo", Disable: []string{"bogus"}},
-		{Owner: "owner", Secrets: []string{"HOMEBREW_TAP_TOKEN"}},
+		{Owner: "owner", Secrets: []string{"release:WORKFLOW_DISPATCH_TOKEN"}},
+		{Repository: "owner/repo", Secrets: []string{"staging:WORKFLOW_DISPATCH_TOKEN"}},
 		{Repository: "owner/repo", Secrets: []string{"bad-name"}},
 	} {
 		if err := github.RunBaseline(t.Context(), st, bad); err == nil {

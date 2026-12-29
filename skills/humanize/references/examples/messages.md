@@ -1,6 +1,8 @@
 # Message, Email, and Status Examples
 
-Targets: 1 to 2 sentence paragraphs, warm voice, zero em dashes, emojis, middots, or prose backticks (see [collaboration](collaboration.md) for pushback and PRs).
+Use 1 to 2 sentence paragraphs, warm voice, zero em dashes, emojis, middots, or prose backticks.
+
+See [collaboration](collaboration.md) for pushback and PR examples.
 
 ## 1. Chat Message (plus thread reply)
 
@@ -77,20 +79,18 @@ Customer follow-up FR (`vous`, neutral warmth, concrete nouns, colored leads):
 
 Status update:
 
-> **EU search: on track for Friday cutover.**
+> **Billing exports: on track for Friday cutover.**
 >
-> - Shadow replay: 140 ms median (was 420 ms), zero regressions.
-> - Backups and fallback alerts are live in staging.
+> - Nightly replay matched legacy totals across 30 days with zero drift.
+> - Rollback toggle and lag alerts are live in staging.
 >
 > **Next step:** Marc to confirm Friday 14:00 CET by Thursday noon.
 
 Public post (concrete claim, zero hook-bait, verified link and credit):
 
-> Moving staging search to one EU node cut median latency from 420 ms to 140 ms at one-third the cost.
+> Replaying 10,000 anonymized queries caught two ranking regressions before rollout and cut median latency by 3x.
 >
-> Replaying 10,000 anonymized queries caught two ranking regressions before rollout.
->
-> Scripts and notes: [search migration repo](https://example.test/docs/search-test), with [@claire-dev](https://example.test/claire-dev).
+> Scripts and notes: [benchmark repo](https://example.test/docs/benchmark-notes), with [@claire-dev](https://example.test/claire-dev).
 
 ## 4. Message anti-patterns
 

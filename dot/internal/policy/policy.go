@@ -224,7 +224,7 @@ func resolveDenyHome(home string) (effectiveHome string, isRealHome bool) {
 // ExpandAntigravityDenyRules formats AntigravityDenyPaths as read_file(...) deny rules,
 // expanding leading ~/ paths against home and including tenant ~/.config/gws-* directories
 // (plus host env-configured XDG/GCloud/GWS/SonarQube paths when home matches the current user's home).
-func appendDenyVariants(p, effectiveHome, xdgCfg, gcloudCfg, extraSonar string, extraGWS []string, add func(string)) {
+func appendDenyVariants(p, effectiveHome, xdgCfg, gcloudCfg, extraSonar string, extraGWS, extraSigning []string, add func(string)) {
 	target := p
 	if p == "~" || len(p) >= 2 && p[:2] == "~/" {
 		target = fsx.ExpandPath(p, effectiveHome)
@@ -245,6 +245,11 @@ func appendDenyVariants(p, effectiveHome, xdgCfg, gcloudCfg, extraSonar string, 
 			add(g)
 		}
 	}
+	if p == "~/.ssh/id_ed25519_signing" {
+		for _, k := range extraSigning {
+			add(k)
+		}
+	}
 	if p == "~/.sonar/sonarqube-cli/tokens.json" && extraSonar != "" {
 		add(extraSonar)
 	}
@@ -255,14 +260,19 @@ func ExpandAntigravityDenyRules(home string) []string {
 	xdgCfg := customXDGConfigDir(effectiveHome, isRealHome)
 	gcloudCfg := customGcloudConfigDir(effectiveHome, isRealHome)
 	extraGWS := collectExtraGWSRules(effectiveHome, isRealHome, xdgCfg)
+	extraSigningTargets := discoverExtraSigningKeys(effectiveHome)
+	extraSigning := make([]string, 0, len(extraSigningTargets))
+	for _, k := range extraSigningTargets {
+		extraSigning = append(extraSigning, "read_file("+k.Path+")")
+	}
 	extraSonar := ""
 	if isRealHome {
 		if sonarEnv := strings.TrimSpace(os.Getenv("SONARQUBE_CLI_KEYCHAIN_FILE")); sonarEnv != "" {
 			extraSonar = "read_file(" + fsx.ExpandPath(sonarEnv, effectiveHome) + ")"
 		}
 	}
-	rules := make([]string, 0, len(AntigravityDenyPaths)+len(extraGWS)+4)
-	seen := make(map[string]struct{}, len(AntigravityDenyPaths)+len(extraGWS)+4)
+	rules := make([]string, 0, len(AntigravityDenyPaths)+len(extraGWS)+len(extraSigning)+4)
+	seen := make(map[string]struct{}, len(AntigravityDenyPaths)+len(extraGWS)+len(extraSigning)+4)
 	add := func(rule string) {
 		if _, dup := seen[rule]; dup {
 			return
@@ -271,7 +281,7 @@ func ExpandAntigravityDenyRules(home string) []string {
 		rules = append(rules, rule)
 	}
 	for _, p := range AntigravityDenyPaths {
-		appendDenyVariants(p, effectiveHome, xdgCfg, gcloudCfg, extraSonar, extraGWS, add)
+		appendDenyVariants(p, effectiveHome, xdgCfg, gcloudCfg, extraSonar, extraGWS, extraSigning, add)
 	}
 	return rules
 }

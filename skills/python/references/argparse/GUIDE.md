@@ -1,78 +1,70 @@
 ---
 name: argparse
-description: "Design CLI contracts (streams, exits, JSON) and build stdlib argparse CLIs."
+description: "Design CLI contracts (streams, exits, JSON) and build stdlib argparse CLIs with Fish completions."
 ---
 
 # CLI Contracts & Python CLIs
 
-Define a stable human and machine CLI contract using stdlib `argparse` (`0` deps, fast cold startup).
+Apply [engineering/cli-contracts](../../../engineering/references/cli-contracts.md) for help, streams, exits, `NO_COLOR`, JSON, and safety.
 
-Use [external CLI frameworks](cli-frameworks.md) only when deeply nested typed command trees outgrow stdlib, while [foundation](../foundation/GUIDE.md) owns packaging.
+Default to stdlib `argparse` (`0` deps, fast startup), using external frameworks only for deeply nested command trees.
 
-## Defaults for New CLIs
+## Bootstrap & Starter Layout
 
-Apply [engineering/cli-contracts](../../../engineering/references/cli-contracts.md) for help, streams, exits, `NO_COLOR`/TTY, machine JSON, secrets, config precedence, and safety.
+- Single-file scripts use [script](../script/GUIDE.md), and packages layer onto [foundation](../foundation/GUIDE.md).
+- Wire `<slug> = "<package>:main"` under `[project.scripts]`.
+- Copy [init-cli.py](templates/init-cli.py) to `src/<package>/__init__.py` and [main.py.template](templates/main.py.template) to `__main__.py`.
+- Copy [test_smoke.py.template](templates/test_smoke.py.template) and [test_cli.py.template](templates/test_cli.py.template) to `tests/`.
+- Keep `init-cli.py` lean (lazy `--version`, `--color`/`--no-color`, JSON helpers, exit `2` on bare `<slug>`).
+- Split `formatting.py` past ~200 lines and add `pytest-claims` per [acceptance](../testing/acceptance.md) past tiny utilities.
+- Add `patch = ["subprocess"]` only with `pytest-cov`.
+- Qualify the wheel in a fresh venv checking `<slug>`, `python -m <package>`, `--help`, `--version`, and exit `2`.
 
-- **Python specifics**: Exit cleanly on `BrokenPipeError` and route bad input through `parser.error(...)` for exit `2`.
-- Catch `TimeoutError` before `OSError` to emit `error_code` `timeout` under `--json`, and set `NO_COLOR=1` in tests because modern Python colors TTY help and errors.
-- **Keep CLI modules lean**: Use `argparse` with `allow_abbrev=False` for standard CLIs and preserve side-effect-free help and version.
+## Parser, Streams & Testing
 
-## Workflow
+- **Isolate `Namespace`**: Build parsers inside `build_parser()` reading `os.environ.get("APP_CONFIG") or None` in `main()`.
+- Bind subparsers via `set_defaults(handler=...)` and unpack `args` into typed handlers or dataclasses.
+- **Exit `2` and pipe safety**: Pass `allow_abbrev=False` (`suggest_on_error=True` defaults on in modern Python).
+- Validate via `choices`, `type`, `nargs`, `required`, and `parser.error(...)`, exiting cleanly on `BrokenPipeError`.
+- Catch `TimeoutError` before `OSError` to emit `error_code: timeout` under `--json`.
+- **Subparsers and root flags**: Pass `add_subparsers(title="commands", metavar="COMMAND", required=True)` so bare groups exit `2`.
+- Pass `default=argparse.SUPPRESS` on repeated subcommand root flags so they never clobber the root value.
+- **Test env and snapshots**: Call `main([...])` via `capsys` across exits `0`, `1`, `2`, `130`, `--json`, and redaction.
+- Set `NO_COLOR=1` and strip `FORCE_COLOR`, `CLICOLOR_FORCE`, `CLICOLOR`, and `PYTHON_COLORS` because modern Python colors TTY help.
+- Snapshot multi-command `--help` at `COLUMNS=80`.
+- **Startup latency**: Defer heavy SDKs or cold subcommands via [lazy import](../language.md#modern-stdlib-and-syntax).
+- Profile with `uv run python -X importtime -c 'import <package>'`.
 
-### 1. Bootstrap the package or script
+## Dynamic Fish Completions & Compact Tables
 
-- **Single-file scripts**: Use [script](../script/GUIDE.md).
-- **Starter code**: Layer onto [foundation](../foundation/GUIDE.md) using [init-cli.py](templates/init-cli.py) at `src/<package>/__init__.py` and [main.py.template](templates/main.py.template) at `src/<package>/__main__.py`.
-- **Default shape**: Keep [init-cli.py](templates/init-cli.py) lean with lazy `--version`, `--color`, `--no-color`, `use_color`/`style`/`write_json`/`write_json_error`, and exit `2` on bare `<slug>`.
-- **No pre-parse scanning**: Stdlib `argparse` owns exit `2` usage errors while `--json` envelopes cover post-parse failures.
-- **Optional helpers**: Drop subparsers for single-command tools, add [completions](completions.md) only when needed, and split `formatting.py` past ~200 lines.
-- **Entry point and tests**: Wire `<slug> = "<package>:main"` under `[project.scripts]`, add `patch = ["subprocess"]` only with `pytest-cov`, and copy [test_smoke.py.template](templates/test_smoke.py.template) and [test_cli.py.template](templates/test_cli.py.template).
-- **Acceptance specs**: Add `pytest-claims` specs under `tests/claims/` per [testing/acceptance](../testing/acceptance.md) past tiny utilities.
-- **Qualify**: Document tasks in `AGENTS.md`, pass repo gates, install the wheel in a fresh venv, and check `<slug>`, `python -m <package>`, `--help`, `--version`, and exit `2`.
+- Avoid `argcomplete` and `rich`, storing public metadata in `CommandNode(parser, summary, actions, children)`.
+- Skipping private `parser._actions` keeps strict `ty` green.
+- Walk `complete(tree, argv)` handling pending values, `--`, `--flag=prefix`, flags, and positional `choices`.
+- Check `is not None` (never truthiness: Fish sends `""` after a trailing space).
+- Validate `~/.config/fish/completions/<slug>.fish` with `fish --no-config --no-execute`.
 
-```bash
-uv run <slug> greet
+```python
+if (current := os.environ.get("_<SLUG_UPPER>_COMPLETE")) is not None:
+    for value, description in complete(tree, [*raw_argv, current]):
+        sys.stdout.write(f"{value}\t{description}\n" if description else f"{value}\n")
+    return
 ```
 
-### 2. Isolate `Namespace` at the boundary
-
-- Build parsers in `build_parser()`, bind subparsers via `set_defaults(handler=...)`, and unpack `args` into typed handlers or a typed dataclass.
-- Pass `allow_abbrev=False`, noting `suggest_on_error=True` defaults on in modern Python and needs explicit opt-in or omission on older minors.
-
-### 3. Fail invalid input with exit `2`
-
-- Validate arguments via `choices`, `type`, `nargs`, `required`, and `parser.error(...)` so bad input exits `2` with stderr usage rather than `1`.
-
-### 4. Test streams and snapshot `--help`
-
-- Test `main([...])` in-process with `capsys` across exits `0`, `1`, `2`, and `130`, help and version, and piped/`NO_COLOR`/`CLICOLOR=0`.
-- Cover `--json` including structured stderr error envelopes for post-parse failures, error redaction, and one `python -m <package>` smoke test.
-- Snapshot multi-command `--help` under `NO_COLOR=1` and `COLUMNS=80`.
-
-## Gotchas
-
-### Parsers and flags
-
-- **Subparsers**: `add_parser(name, help=...)` fills parent summaries, omitting `help` hides internal commands, and `add_subparsers(title="commands", metavar="COMMAND", required=True)` exits `2` on bare groups.
-- **Repeated root flags**: Pass `default=argparse.SUPPRESS` when repeating a root flag like `--no-color` on subcommands so it never clobbers the root value.
-- **Env defaults**: Build parsers inside `main()` reading `os.environ.get("APP_CONFIG") or None`.
-
-### Output and startup
-
-- **TTY colors in tests**: Set `NO_COLOR=1` and strip `FORCE_COLOR`, `CLICOLOR_FORCE`, `CLICOLOR`, and `PYTHON_COLORS` in tests.
-- **Tables and completions**: Use [formatting & Fish completions](completions.md) without `argcomplete` or `rich`, reserving Rich or Textual with markup disabled on untrusted text for interactive human TUIs.
-- **Startup latency**: Defer heavy SDKs or cold subcommands with PEP 810 `lazy import`, or `__lazy_modules__` on older minors.
-
-```bash
-# profile package import time:
-uv run python -X importtime -c 'import <package>'
+```fish
+function __<slug>_complete
+    set -g __<slug>_candidates (_<SLUG_UPPER>_COMPLETE="$(commandline --cut-at-cursor --current-token)" <slug> (commandline --cut-at-cursor --current-process --tokens-expanded)[2..])
+    set -q __<slug>_candidates[1]
+end
+complete --command <slug> --no-files --condition __<slug>_complete --arguments '(printf "%s\n" $__<slug>_candidates)'
 ```
 
-## Documentation
+- **Tables**: Write a ~15-line `write_table(output, headers, rows, right=(), no_color=False)` in `formatting.py` using unstyled column widths.
+- Join columns with two spaces, omit trailing padding on the last column, and reserve Rich/Textual (markup off) for interactive TUIs.
 
-- [engineering/cli-contracts](../../../engineering/references/cli-contracts.md)
-- [argparse](https://docs.python.org/3/library/argparse.html)
-- [Command Line Interface Guidelines](https://clig.dev)
-- [NO_COLOR](https://no-color.org/)
-- [External CLI frameworks](cli-frameworks.md)
-- [Completions and tables](completions.md)
+## External CLI Frameworks
+
+| Framework  | Footprint / Start | Health      | Gotchas / When to Use                                                                                                                                                                                            |
+| :--------- | :---------------- | :---------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `click`    | Minimal / fast    | Pallets org | Deep groups. Read separate `result.stdout`/`stderr` in `CliRunner()` (`mix_stderr` removed).                                                                                                                     |
+| `typer`    | Heavy / slow      | FastAPI org | Existing or org typed trees (pulls Pydantic + Rich). Set `rich_markup_mode=None, pretty_exceptions_enable=False` in `@app.callback()`.                                                                           |
+| `cyclopts` | Moderate / slow   | Solo author | Existing repos only: `help_format="plaintext"`, `print_error=False, exit_on_error=False`, catch `CycloptsError` for exit `2`, `@app.default` exit `2`, `Parameter(negative="")`, `result_action="return_value"`. |

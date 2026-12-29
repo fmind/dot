@@ -1,68 +1,63 @@
 ---
 name: repository
-description: "Sync README, AGENTS.md, repo docs with verified behavior."
+description: "Sync README, AGENTS.md, and plain repo docs with verified behavior."
 ---
 
 # Repository Documentation
 
 Keep human and agent docs aligned with live code, with one canonical owner per claim.
 
+Use [docs.md](docs.md) for ownership boundaries, README structure, and Stage 2 plain `docs/*.md` pages.
+
 ## Documentation Ladder
 
-- **Stage 1 (`README.md` only)**: Default for simple projects, small CLIs (`--help` owns flags), Go libraries (`pkg.go.dev` owns API docs), and private repos.
-- **Stage 2 (`README.md` + plain `docs/*.md`)**: Default once `README.md` exceeds ~250 lines, using flat GitHub-flavored Markdown with native Mermaid ([plain docs](docs.md)).
-- **Stage 3 (Opt-in Zensical site)**: Reserve [site](../site/GUIDE.md) for flagship multi-page sites, Python `mkdocstrings` APIs, or courses. Avoid adding Python/`uv` to Go repos solely for docs.
+- **Stage 1 (`README.md` only)**: Default for simple projects, small CLIs (`--help` owns flags), Go libraries (`pkg.go.dev` owns APIs), and private repos.
+- **Stage 2 (`README.md` + plain `docs/*.md`)**: Default past ~250 lines using flat GitHub-flavored Markdown with native Mermaid ([docs.md](docs.md)).
+- **Stage 3 (Opt-in Zensical site)**: Reserve [site](../site/GUIDE.md) for flagship multi-page sites, Python `mkdocstrings` APIs, or courses. Avoid Python/`uv` in Go repos solely for docs.
 
 ## Workflow
 
-### 1. Inventory documentation surfaces
-
-- Locate `README.md`, root and nested `AGENTS.md`, `docs/`, `.github/*.md`, generated help, and `.agents/skills/*/SKILL.md` plus any repo skill catalog.
-
-### 2. Verify claims against live code
-
-- Check entry points, source, tests, manifests, mise tasks, hooks, CI, and `--help` output for every documented path, flag, version, and example.
-
-### 3. Route edits by audience
-
-- Apply [humanize](../../../humanize/SKILL.md) and [README guidance](readme.md) for scannable human docs, badges, assets, and policy links.
-- Apply [plain docs guidance](docs.md) for Stage 2 operational `docs/*.md` pages, four-way ownership boundaries, and architecture diagrams.
-- Apply [AGENTS guidance](agents.md) for concise, literal agent rules and layout, moving reusable procedures into skills.
-
-### 4. Gate and verify
-
-- Run repo doc checks, Vale on external docs, typos, `dot context --check`, `dprint check`, and `mermaid render` on changed diagrams.
-- Verify links with `lychee` (add `--include-fragments=full` and `--include-verbatim` for URL claims), inspect visuals, and run [subagent](../../../subagent/SKILL.md) review on major rewrites.
+1. **Inventory surfaces**: Check `README.md`, root and nested `AGENTS.md`, `docs/`, `.github/*.md`, `--help`, and `.agents/skills/*/SKILL.md`.
+1. **Verify live behavior**: Cross-check entry points, source, tests, manifests, `mise` tasks, hooks, CI, and `--help` for every path, flag, and example.
+1. **Route edits**: Use [humanize](../../../humanize/SKILL.md) and [docs.md](docs.md) for human docs, and the `AGENTS.md` schema below for agent instructions.
+1. **Gate and verify**: Run Vale, typos, `dot context --check`, `dprint check`, `lychee`, and `mermaid render`.
+1. Request [subagent](../../../subagent/SKILL.md) review on major rewrites.
+1. **Report honestly**: Separate local checks, CI, deploy, and publication status, noting any unverified external claims.
 
 ```bash
 dot context --check
 dprint check
 lychee --no-progress --include-fragments=full <files>
-# when diagrams change:
 mermaid render --format svg --warnings >/dev/null < diagram.mmd
 ```
 
-### 5. Report verification
+## AGENTS.md Guidance
 
-- Report changed files, concrete verification evidence, and any unverified external claims.
+Split global persona (personal defaults), project `AGENTS.md` (repo invariants), and skills (reusable procedures).
+
+Lead rules with `**<2-6 word rule>**: <detail>`.
+
+### Global persona
+
+- **Ground in real corrections**: Derive rules from explicit user requests and repeated corrections, never transcript dumps.
+- **Keep cross-cutting standards**: Hold communication, autonomy, security, taste, and done criteria globally while leaving tool manuals in skills.
+- **Dry-run scenarios**: Verify dirty-tree fixes, read-only reviews, authorized releases, blocked gates, and stop requests each yield one clear action.
+
+### Project `AGENTS.md` (`< 1,000T`, smell `> 1,200T`)
+
+Keep one shared file (never duplicated into host-specific files) with four parts:
+
+1. **Intro paragraph**: 1 to 2 sentences stating purpose, audience, north star, and subtree scope if nested.
+1. **`## Principles`**: Durable architecture, UX, and safety invariants (no library lists, versions, counts, or symbols). Reference tenet trade-offs per [balancing](../../../subagent/references/balancing.md).
+1. **`## Commands`**: Verified safe local `mise` tasks, routing multi-step deploys and releases to `.agents/skills/`.
+1. **`## Layout`**: Route directories, test and privacy boundaries, `README.md`, `SECURITY.md`, `docs/`, `docs/decisions/`, `claims/`, and `.agents/skills/`.
+   - Group more than 8 repo skills under one collection skill.
+
+Delete copied global rules or dead tasks, and add `## Gotchas` only for sharp repo footguns.
 
 ## Gotchas
 
-### Ownership and hygiene
-
-- **Regenerate, never hand-edit**: Regenerate generated docs instead of patching outputs, and report local checks, CI, deploy, and publication statuses separately.
-- **Preserve anchors and hygiene**: Preserve public anchors and exclude secrets or session state.
-
-### Markdown syntax
-
-- **Portable Markdown**: Use `1.` lists, tagged fences, relative or `~`-relative paths, and doc URL comments atop configs below any schema directive.
-- **Short lines**: Keep one short sentence per line fitting the viewport as a soft preference.
-- **Guard `$` tokens**: `dprint-plugin-markdown` parses two bare `$` characters on one line as inline LaTeX math and mangles adjacent backticks and spaces.
-- **Code-span `$` and audit backticks**: Wrap `$` tokens in inline code or split lines, and check instruction docs for escaped, unmatched, or adjacent backticks.
-
-## Documentation
-
-- [GitHub READMEs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-readmes)
-- [AGENTS.md](https://agents.md)
-- [Agent Skills](https://agentskills.io/specification)
-- [dprint](../../../mise/references/dprint.md)
+- **Regenerate, never hand-edit**: Regenerate generated docs instead of patching outputs, preserving public anchors and excluding secrets or session state.
+- **Portable Markdown**: Use `1.` lists, tagged fences, relative or `~`-relative paths, and doc URL comments below any config schema directive.
+- **Guard `$` tokens**: `dprint-plugin-markdown` parses two bare `$` chars on one line as inline LaTeX math and mangles adjacent backticks and spaces.
+- Wrap `$` tokens in inline code or split lines, and audit instruction docs for escaped, unmatched, or adjacent backticks.

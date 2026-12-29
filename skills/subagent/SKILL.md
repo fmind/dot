@@ -5,52 +5,42 @@ description: "Author, compile, calibrate, and run read-only adversarial reviewer
 
 # Adversarial Reviewer Subagents
 
-Keep producers dynamic (built-in subagents plus skills) and rules in `skills/`, encoding gates as 8 static, read-only reviewer `supagents`.
+Keep producers dynamic (built-in subagents plus skills) and encode gates as 8 static, read-only reviewer `supagents` ([repo](https://github.com/fmind/supagents)).
 
-Pass active skill paths at invocation (Skill-as-Rubric). Project `AGENTS.md`, `DESIGN.md`, and `SECURITY.md` override defaults without weakening security, and the coordinator arbitrates via [balancing](references/balancing.md).
+Pass active skill paths at invocation (Skill-as-Rubric), and arbitrate findings via [balancing](references/balancing.md).
 
 ## Triggering & Coordinator Loop
 
-### 1. Skip routine changes (`Tier 0`)
+### 1. Skip routine edits (`Tier 0`)
 
-- Skip reviewers on routine local edits, tested refactors, and short 1:1 replies.
-- Reserve reviewers for explicit asks, PR or release gates, or untrusted security, architecture, or external-publish boundaries.
+- Skip reviewers on routine local edits, tested refactors, and short replies.
+- Reserve them for explicit asks, PR/release gates, or untrusted security, architecture, or publish boundaries.
 
-### 2. Preflight and bundle evidence
+### 2. Preflight and invoke (`Tier 1`-`3`)
 
-- Run `dot context --check`, linters, tests, scanners, and renders first.
-- Pass a pre-generated `git diff` (or numbered excerpts since `read_file` omits line numbers) and a compact tracked file manifest (`git ls-files` or targeted listing).
-- Name explicit present root docs (`AGENTS.md`, `DESIGN.md`, `SECURITY.md`, or `none`), logs, and skills, using `dot review` for headless runs ([headless-review](../agent-harnesses/references/headless-review.md)).
+- Run gates, tests, and renders first, bundling diffs, manifests, and root docs per [headless-review](../agent-harnesses/references/headless-review.md).
+- **Tier 1 (`1`)**: One matching role. **Tier 2 (`2`)**: `code` + `security`, `code` + `design`, or `human` + `factcheck`.
+- **Tier 3 (`3`-`4`)**: `code` + `security` + `design` (plus `project`) on sweeps and release gates.
+- Host caps and `--model` overrides live in [cross-harness-agents](../agent-harnesses/references/cross-harness-agents.md#permission-limits) and [headless-review](../agent-harnesses/references/headless-review.md).
 
-### 3. Invoke reviewers (`Tier 1` to `Tier 3`)
+### 3. Triage and ratchet
 
-- **Tier 1 (`1` role)**: Run one matching role from the table below on focused diffs with target paths and skills.
-- **Tier 2 (`2` roles)**: Pair two roles on higher-risk diffs or PRs (`code` + `security`, `code` + `design` for refactors, or `human` + `factcheck` for external claims).
-- **Tier 3 (`3` to `4` roles)**: Run `code` + `security` + `design` and/or `project` on whole-repo sweeps and release gates.
-- **Follow-ups and fast Round 2**: Keep `AGY.model: inherit` on `code`, `design`, and `security` for deep Round 1 and release gates.
-- **Fast Round 2**: Pass narrow fix-diff-only prompts or run `dot review --agent <role> --model <fast-model> --effort medium` (headless `agy --agent` overrides frontmatter `model:`).
-- **Headless flags**: Check [permission limits](../agent-harnesses/references/cross-harness-agents.md#permission-limits) for headless `--model` flags.
-
-### 4. Triage and ratchet
-
-- Verify `loc:` live, fix `P0`s (`BLOCK`), arbitrate `P1`s (`REVISE`) per [balancing](references/balancing.md), apply quick `P2`/`DELETIONS` once, and cap at `2` rounds.
+- Verify `loc:` live, fix `P0`s (`BLOCK`), arbitrate `P1`s (`REVISE`), apply quick `P2`/`DELETIONS` once, and cap at `2` rounds.
 - Run Round 2 in a fresh subagent (`invoke_subagent`, never `send_message`) on the fix diff only.
-- Promote recurring defects (`>= 2` hits) to hard gates per [lesson-learned](../skillify/references/lesson-learned.md).
+- Promote `>= 2` recurring defects per [lesson-learned](../skillify/references/lesson-learned.md).
 
 ## Author, Compile & Calibrate
 
-Follow [authoring](references/authoring.md) and [template](templates/reviewer.md), audit with `fmind-review-design`, and calibrate per [calibration](references/calibration.md).
+Follow [authoring](references/authoring.md), [template](templates/reviewer.md), and [calibration](references/calibration.md), auditing with `fmind-review-design`.
 
 ```bash
-supagents build --strict --project && supagents clean --project --no-input && supagents check --strict --project
+supagents build --strict --scope project && supagents clean --scope project --no-input && supagents check --strict --scope project
 ```
 
 ## Core Roles
 
-Global `fmind-review-*` roles inherit `_reviewer_base.md` plus `_reviewer.md` (air-gapped) or `_reviewer_web.md` (public web). Startup discovery owns each role's full description.
-
-- **`inherit` model**: `code`, `design`, `security`
-- **`flash` model**: `human`, `visuals`, `uiux`, `project`, `factcheck` (`_reviewer_web`)
+- **`inherit`**: `code`, `design`, `security`.
+- **`flash`**: `human`, `visuals`, `uiux`, `project`, `factcheck` (`_reviewer_web`).
 
 ## Task guides
 
@@ -64,11 +54,10 @@ Global `fmind-review-*` roles inherit `_reviewer_base.md` plus `_reviewer.md` (a
 
 ## Gotchas
 
-- **Startup snapshot**: `agy` snapshots custom agents on start, so test edits in a fresh or headless run (`go -C dot test -tags live ./tests/workstation`).
-- **Retired global roles**: Deleting `dot_agents/supagents/fmind-review-*.md` prunes `~/.agents/supagents/` on apply.
+- **Startup snapshot**: `agy` snapshots agents on start, so verify edits in fresh runs (`go -C dot test -tags live ./tests/workstation`).
+- **Retired roles**: Deleting `dot_agents/supagents/fmind-review-*.md` prunes `~/.agents/supagents/` on apply.
 
 ## Documentation
 
-- [supagents](https://github.com/fmind/supagents)
 - [humanize](../humanize/SKILL.md)
 - [headless-review](../agent-harnesses/references/headless-review.md)

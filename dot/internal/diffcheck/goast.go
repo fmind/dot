@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"regexp"
 	"strings"
 )
@@ -63,13 +64,9 @@ func InspectGoSource(rel, content string, addedLines map[int]bool) []Finding {
 		default:
 			return true
 		}
-		ident, ok := sel.X.(*ast.Ident)
-		if !ok {
-			return true
-		}
 		line := fset.Position(call.Pos()).Line
 		if shouldInspectLine(line, addedLines) {
-			add(line, "test_suppression", ident.Name+"."+sel.Sel.Name+"()")
+			add(line, "test_suppression", types.ExprString(sel.X)+"."+sel.Sel.Name+"()")
 		}
 		return true
 	})

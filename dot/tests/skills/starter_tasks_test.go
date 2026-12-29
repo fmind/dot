@@ -91,10 +91,8 @@ func TestStarterTaskGraphValidates(t *testing.T) {
 				if s, _ := vulnTask["run"].(string); strings.Contains(s, "@latest") {
 					t.Fatalf("go starter vuln must not use @latest: %q", s)
 				}
-				capsTask, _ := tasks["caps"].(map[string]any)
-				capsRun, _ := capsTask["run"].(string)
-				if !strings.Contains(capsRun, "capslock") || strings.Contains(capsRun, "@latest") {
-					t.Fatalf("go starter caps must pin capslock without @latest: %q", capsRun)
+				if _, ok := tasks["caps"]; ok {
+					t.Fatal("go starter must not include retired caps task")
 				}
 			}
 			allTask, _ := tasks["all"].(map[string]any)
@@ -403,6 +401,8 @@ func TestStarterMatchesRepoCoreGuardrails(t *testing.T) {
 	coreSecureRuns, _ := coreSecure["run"].([]any)
 	coreFmt, _ := coreTasks["format"].(map[string]any)
 	coreFmtRun, _ := coreFmt["run"].(string)
+	coreUpgrade, _ := coreTasks["upgrade"].(map[string]any)
+	coreUpgradeRuns, _ := coreUpgrade["run"].([]any)
 
 	for _, starter := range starterNames {
 		cfg := readTOMLMap(t, filepath.Join(root, starters[starter]))
@@ -429,6 +429,19 @@ func TestStarterMatchesRepoCoreGuardrails(t *testing.T) {
 		for _, raw := range coreSecureRuns {
 			if cmd, ok := raw.(string); ok && !containsStringSlice(secRuns, cmd) {
 				t.Fatalf("%s missing repo-core secure: %s", starter, cmd)
+			}
+		}
+		upg, _ := tasks["upgrade"].(map[string]any)
+		upgRuns, _ := upg["run"].([]any)
+		for _, raw := range coreUpgradeRuns {
+			if cmd, ok := raw.(string); ok && !containsStringSlice(upgRuns, cmd) {
+				t.Fatalf("%s missing repo-core upgrade: %s", starter, cmd)
+			}
+		}
+		for _, raw := range upgRuns {
+			cmd, _ := raw.(string)
+			if strings.HasPrefix(cmd, "dot ") || strings.HasPrefix(cmd, "mise exec -- ") || strings.Contains(cmd, "mise upgrade") {
+				t.Fatalf("%s tasks.upgrade must avoid dot, mise exec --, and mise upgrade: %q", starter, cmd)
 			}
 		}
 		fmtTask, _ := tasks["format"].(map[string]any)

@@ -6,6 +6,7 @@ name: Security
 # pinned scanners, whole history, no reports to parse. A finding fails the job.
 on:
   schedule:
+    # Stagger Monday cron minutes across repos so online audits do not spike rate limits together.
     - cron: "17 3 * * 1"
   workflow_dispatch:
 permissions: {}
@@ -40,6 +41,7 @@ jobs:
         with:
           min_version: "2026.12.12"
           minimum_release_age: 2d
+          # Narrow to `--locked -- <subset>` (for example `arbitre betterleaks go lychee shellcheck trivy`).
           install_args: --locked
           cache: false
       - name: Scan complete Git history

@@ -13,10 +13,7 @@ import (
 	"github.com/fmind/dot/dot/internal/errs"
 )
 
-var (
-	goToolReqCapslockRe = regexp.MustCompile(`(?m)\bgithub\.com/google/capslock\s+(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b`)
-	goToolReqGovulnRe   = regexp.MustCompile(`(?m)\bgolang\.org/x/vuln\s+(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b`)
-)
+var goToolReqGovulnRe = regexp.MustCompile(`(?m)\bgolang\.org/x/vuln\s+(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b`)
 
 var canonicalTools = []string{
 	"arbitre",
@@ -44,7 +41,6 @@ var canonicalTools = []string{
 type CanonicalPins struct {
 	MinMiseVersion       string
 	GovulncheckVersion   string
-	CapslockVersion      string
 	CanonicalGoMinor     string
 	CanonicalPythonMinor string
 	Tools                map[string]string
@@ -129,11 +125,6 @@ func LoadCanonicalPins(source string) (CanonicalPins, error) {
 	if raw, err := rootFS.ReadFile(filepath.FromSlash("dot/tools/govulncheck.mod")); err == nil {
 		if m := goToolReqGovulnRe.FindSubmatch(raw); m != nil {
 			pins.GovulncheckVersion = string(m[1])
-		}
-	}
-	if raw, err := rootFS.ReadFile(filepath.FromSlash("dot/tools/capslock.mod")); err == nil {
-		if m := goToolReqCapslockRe.FindSubmatch(raw); m != nil {
-			pins.CapslockVersion = string(m[1])
 		}
 	}
 

@@ -12,8 +12,8 @@ Where managed hosts load the persona, global skills (`~/.agents/skills`), and wo
 
 ### Antigravity discovery and manifests
 
-- **Global skill precedence**: `agy` discovers user-global `~/.agents/skills` alongside the managed `~/.gemini/config/skills` symlink, and `~/.gemini` wins on name collisions.
-- **Extra global paths**: The CLI also loads `~/.gemini/antigravity-cli/skills/` and `~/.gemini/skills/`, which override workspace and personal skills and ignore manifest `exclude`.
+- **Global precedence**: `agy` loads `~/.agents/skills` and the `~/.gemini/config/skills` symlink, with `~/.gemini` winning collisions.
+- **Extra global paths**: `agy` also loads `~/.gemini/antigravity-cli/skills/` and `~/.gemini/skills/`, overriding workspace skills and ignoring `exclude`.
 - **Workspace scans**: Scans run one level deep from CWD (plus `--add-dir`) up to the repo root, never downward into subfolders.
 - **Cumulative rules and namespacing**: Rules are cumulative, plugin skills namespace `<plugin>:<skill>`, and a `SKILL.md` without `name` defaults to its folder.
 - **Manifests**: `skills.json`, `rules.json`, `agents.json`, `plugins.json`, and `workflows.json` register paths via `entries`, `inherits`, and `exclude`.
@@ -23,7 +23,8 @@ Where managed hosts load the persona, global skills (`~/.agents/skills`), and wo
 ### Cross-host verification limits
 
 - **`gh skill list`**: Preview command with `--agent`, `--scope`, and `--json` that scans host directories on disk without proving runtime loading.
-- **External and client repos**: Preserve existing third-party host layouts, keep `AGENTS.md` and `.agents/skills` primary, and remember cloud workers see only project or image-installed packages.
+- **External and client repos**: Preserve third-party layouts and keep `AGENTS.md` and `.agents/skills` primary.
+- Cloud workers see only project- or image-installed packages.
 - **Proof boundary**: Listings prove discovery only, captured model inputs prove prompt inclusion, and instrumented tests prove behavioral compliance.
 - **Native plugin catalogs**: Vet executable packages per [skill-security-review](../../code-security/references/skill-security-review.md) and [vendor-skills](vendor-skills.md) without dumping whole catalogs into `~/.agents/skills`.
 

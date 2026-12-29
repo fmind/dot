@@ -5,72 +5,57 @@ description: "Author, run, debug, and recover Brain Framework loops, daemons, gr
 
 # Loops, Daemons, and Recovery
 
-Reference for authoring, running, debugging, and recovering Brain Framework loops (`bf.yaml`, `version: 26`).
+Author, run, debug, and recover Brain Framework loops (`bf.yaml`, `version: 26`). Run `bf schema` for exhaustive YAML keys.
 
 ## `bf.yaml` Loop Rules
 
-### Commands and outputs
-
-- **Commands**: Use literal `run:` argv on the loop or its group (`shell=False`), plus optional `args:` appended to the resolved command.
-- **Explicit executables only**: `bf` never scans folders, extensions, or shebangs. `bf check --only loops` verifies POSIX executables (owner-exec, not group/world writable).
-- **Ingest vs emit**: `ingest:` (`upsert`, `snapshot`, `allow_empty`, `rolling`, `max_drop_ratio`, or `false`) conflicts with `emit:` and `mode: daemon`.
-- **Manual sources**: Declare `bf ingest`-only memory streams under top-level `sources:` (`{description?, schema?, search?: exclude}`). A name cannot appear in both `sources:` and `loops.<name>.ingest:`.
-
-### Pools, groups, and daemons
-
-- **Concurrency**: Accept integer `workers` (`1..32`) or `{pool: workers}` maps.
-- **Groups**: Declare reusable `extends`, `pool`, `timeout`, `active_hours`, `debounce`, `run`, `ingest`, `window`, `view`, `env`, `env_from`, `network`, and `home` defaults under top-level `groups.<name>:`.
-- **Inheritance**: Loops inherit group defaults via `group: <name>` and opt out of group `ingest:` with `false`.
-- **Daemon inheritance**: Daemons inherit only `run`, `view`, `env`, `env_from`, and `home`.
-- **Daemon limits**: `mode: daemon` runs under `bf watch` and forbids `when:`, `window:`, `timeout:`, `pool:`, `ingest:`, and `network:`.
-
-### Views, isolation, and exit codes
-
-- **Group and glob filters**: Use `group:` labels with `bf status --loops --group <G>` and `bf run --group <G> [--due|--failed]`, or globs/`--all` on `run`, `pause`, `resume`, and `state reset`.
-- **Views**: Optional `view:` binds `BF_VIEW` fail-closed (`exclude_attrs` and `source_filters` are export-only via `bf view export <VIEW> <DEST>`).
+- **Explicit executables (`shell=False`)**: Use literal `run:` argv plus optional `args:` because `bf` never scans folders or shebangs.
+- `bf check --only loops` verifies owner-exec POSIX bins (not group or world writable).
+- **Ingest vs emit vs sources**: `ingest:` conflicts with `emit:` and `mode: daemon`.
+- Manual `bf ingest` streams belong under `sources:` and cannot duplicate `loops.<name>.ingest:`.
+- **Pools and groups**: `workers` takes `1..32` or `{pool: workers}`, and `groups.<name>:` shares defaults (opt out of group `ingest:` via `false`).
+- **Daemons (`mode: daemon`)**: Run under `bf watch` and inherit only `run`, `view`, `env`, `env_from`, and `home`.
+- Daemons forbid `when:`, `window:`, `timeout:`, `pool:`, `ingest:`, and `network:`.
+- **Schedule triggers**: `cron:` and `every:` take optional `name:` (`BF_SCHEDULE`), and `cron:` takes `max_delay:` (`1s..7d`).
+- **Event triggers and quiet hours**: `event:` takes `debounce:` (`1s..1h`) and `cooldown:` (`1s..7d`), and triggers accept `active_hours: "HH:MM-HH:MM"`.
 - **Home isolation**: `home: isolated` confines `HOME` to `0700` `.bf/state/<loop>/home/`.
-- **Network gating**: `network: true` holds loops while offline using `watch: {wake_settle}` and a built-in TCP dial probe.
-- **Exit `10` (`skipped`)**: Marks a cycle skipped and advances cursors without `last_change`.
-- **Exit `75` (`EX_TEMPFAIL`)**: Marks a cycle or daemon deferred, holds watermarks, backs off exponentially without setting `failed`, and stays excluded from `bf logs --errors`.
+- **Views**: `view:` binds `BF_VIEW` fail-closed (`exclude_attrs` and `source_filters` require `bf view export`).
+- **Network gating**: `network: true` holds offline loops using `watch: {wake_settle}` and a TCP dial probe.
+- **Secret allowlists**: Allowlist host vars via `env_from:` (no `.env` loading). Linker, proxy, git, `UV_*`, `PIP_*`, `PATH`, `HOME`, and `BF_*` keys are blocked.
 
-### Triggers and secrets
+## Streams, Environment, and Exit Codes
 
-- **Schedule triggers**: `cron:` and `every:` accept optional `name:` (exposed via `BF_SCHEDULE`), and `cron:` accepts optional `max_delay:` (`1s..7d`).
-- **Event triggers**: `event:` accepts `debounce:` (`1s..1h`) and `cooldown:` (`1s..7d`).
-- **Quiet hours**: Schedule and event triggers accept `active_hours: "HH:MM-HH:MM"` in brain `timezone:`.
-- **Secret allowlists**: Allowlist host environment variables in per-loop `env_from:` or `groups.<name>.env_from:` (no `.env` file loading).
-- **Blocked env keys**: Linker, proxy, git, `UV_*`, `PIP_*`, `PATH`, `HOME`, and `BF_*` keys are blocked.
-
-## Streams and Environment
-
-- **`stdin`**: Matched events as JSONL.
-- **`stdout`**: Records (`ingest:`) or events (`emit:`) as JSON/JSONL.
-- **`stderr`**: Redacted structured logs appended to `logs/<loop>.jsonl`.
-- **Environment**: `BF_BRAIN`, `BF_LOOP`, `BF_STATE`, `BF_RUN`, `BF_TRIGGER`, `BF_START`, `BF_END`, `BF_VIEW`, `BF_SCHEDULE`, `BF_EVENTS_MISSED`, and `BF_CHANGED_REFS` (<=64 KiB JSON array).
+| Surface                   | Values / contract                                                                                                    |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `stdin`                   | Matched events as JSONL                                                                                              |
+| `stdout`                  | Records (`ingest:`) or events (`emit:`) as JSON or JSONL                                                             |
+| `stderr`                  | Redacted structured logs appended to `logs/<loop>.jsonl`                                                             |
+| Env (core)                | `BF_BRAIN`, `BF_LOOP`, `BF_STATE`, `BF_RUN`, `BF_TRIGGER`, `BF_VIEW`                                                 |
+| Env (window)              | `BF_START`, `BF_END`, `BF_SCHEDULE`, `BF_EVENTS_MISSED`                                                              |
+| `BF_CHANGED_REFS`         | JSON array (<=64 KiB) of changed refs                                                                                |
+| Exit `10` (`skipped`)     | Marks cycle skipped and advances cursors without `last_change`                                                       |
+| Exit `75` (`EX_TEMPFAIL`) | Defers cycle or daemon, holds watermarks, backs off exponentially without `failed`, excluded from `bf logs --errors` |
 
 ## Operate
 
 ```bash
-bf status --loops                                # Per-loop health, failures, lag
-bf state show <loop>                             # Resolved loop config + checkpoint (.bf/state/loops/<loop>.json)
-bf logs <loop> --errors                          # Inspect redacted stderr/run logs (excludes exit 10/75)
-bf run <loop> --dry-run                          # Preview selected loop without executing
+bf status --loops                                # Per-loop health, failures, lag (--group <G>)
+bf state show <loop>                             # Resolved config + checkpoint (.bf/state/loops/<loop>.json)
+bf logs <loop> --errors                          # Redacted stderr/run logs (excludes exit 10/75)
+bf run <loop> --dry-run                          # Preview without executing (--group <G>, globs, --all)
 bf run --due                                     # Dispatch due event-driven and scheduled loops
-bf run --failed --dry-run                        # Preview/rerun failed scheduled/manual loops
-bf pause <loop> --for 2h && bf resume <loop>     # Mute without editing bf.yaml (accepts globs or --all)
+bf run --failed --dry-run                        # Preview/rerun failed scheduled or manual loops
+bf pause <loop> --for 2h && bf resume <loop>     # Mute without editing bf.yaml (globs or --all)
 bf emit loop.wake --dedupe --data '{"id":"w1"}'  # Append deduplicated event
-bf watch                                         # Read-only live TUI cockpit (TTY default)
-bf watch --no-tui                                # Headless plain text snapshot stream (also default when piped)
-bf watch --jsonl                                 # Headless streaming JSONL telemetry
+bf watch                                         # TUI cockpit (TTY), --no-tui (plain), --jsonl (stream)
 ```
 
 ## Recover
 
-- **Observe `bf watch`**: Inspect with `bf status --watch 2` and never launch two supervisors.
-- **Immediate sweep**: Send `SIGUSR1` to wake daemon backoffs and retry backed-off scheduled/event loops immediately.
-- **Clear errors only**: Run `bf state reset <loop> --errors` to clear failure, backoff, and dead-letter state without wiping cursors.
-- **Reset cursors**: Run `bf state reset <loop>` to reset cursors completely.
-- **Prune orphans**: Run `bf state prune` to clean orphaned state files, dirs, logs, and unlocked lock files.
-- **Loop state helpers**: Use `bf state seen|decide|cooldown <loop>` for confined dedupe, suppressions, and cooldowns.
+- **Observe `bf watch`**: Check `bf status --watch 2` and never launch two supervisors.
+- **Immediate sweep**: Send `SIGUSR1` to wake daemon backoffs and retry backed-off scheduled or event loops immediately.
+- **Clear errors vs cursors**: `bf state reset <loop> --errors` clears failure, backoff, and dead-letter state keeping cursors (omit `--errors` to reset cursors).
+- **Prune orphans**: `bf state prune` drops orphan state, logs, and unlocked lock files.
+- **State helpers**: Use `bf state seen|decide|cooldown <loop>` for confined dedupe, suppressions, and cooldowns.
 - **Rebuild cache**: Stop `bf watch`, delete only `.bf/cache/` (never `.bf/state/`), then run `bf build`.
-- **Soft-delete records**: List IDs in `memories/<source>.forgotten`.
+- **Soft-deletes**: List deleted record IDs in `memories/<source>.forgotten`.

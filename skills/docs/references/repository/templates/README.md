@@ -13,14 +13,10 @@
 <Optional second short sentence naming who it serves or the main differentiator.>
 
 ```mermaid
-mindmap
-  root((project))
-    Area One
-      Capability A
-      Capability B
-    Area Two
-      Capability C
-      Capability D
+flowchart LR
+  Input["Input"] --> Core["Project"]
+  Core --> AreaA["Area One"]
+  Core --> AreaB["Area Two"]
 ```
 
 ## Features

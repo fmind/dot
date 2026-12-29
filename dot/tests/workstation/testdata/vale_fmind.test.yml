@@ -1,0 +1,138 @@
+# Docs: https://vale.sh/docs/cli/#test
+# External test suite for dot_config/vale/styles/Fmind rules.
+
+- name: EmDash flags markdown prose
+  input: "Shipped today — ready for review."
+  contains: Fmind.EmDash
+
+- name: EmDash flags html entities, cells, and captions
+  format: html
+  input: |
+    <p>Update &mdash; ready now.</p>
+    <p>Alpha &#8212; Beta.</p>
+    <p>Alpha &#x2014; Beta.</p>
+    <table><tr><td>Bad — text</td></tr></table>
+    <figure><figcaption>Caption — bad.</figcaption></figure>
+  want: |
+    1:9:Fmind.EmDash:Avoid em dashes in prose. Use a period, colon, comma, or parentheses.
+    2:8:Fmind.EmDash:Avoid em dashes in prose. Use a period, colon, comma, or parentheses.
+    3:8:Fmind.EmDash:Avoid em dashes in prose. Use a period, colon, comma, or parentheses.
+    4:18:Fmind.EmDash:Avoid em dashes in prose. Use a period, colon, comma, or parentheses.
+    5:27:Fmind.EmDash:Avoid em dashes in prose. Use a period, colon, comma, or parentheses.
+
+- name: EmDash flags typst prose
+  format: typ
+  input: |
+    = Launch
+    Fast — clean launch.
+  contains: Fmind.EmDash
+
+- name: EmDash allows standalone markdown table placeholders and inline code
+  input: "Avoid `—` in prose.\n\n| Metric | Value |\n| --- | --- |\n| Latency | — |\n| NBSP | \u00A0—\u00A0 |\n|Tight|—|\n"
+  want: ""
+
+- name: EmDash allows standalone html placeholders and code tags
+  format: html
+  input: "<!doctype html><p>Clean outcome.</p><code>&mdash;</code><kbd>Bad — text</kbd><samp>Bad — text</samp><table><tr><td>Latency</td><td>—</td><td>&mdash;</td><td>&nbsp;&mdash;&nbsp;</td></tr></table>"
+  want: ""
+
+- name: MiddotStrip flags spaces, nbsp, and nnbsp in markdown
+  input: "- One · Two\n- Three • Four\n- Owner\u00A0·\u00A0Date\n- Owner\u202F•\u202FStatus\n"
+  want: |
+    1:6:Fmind.MiddotStrip:Avoid middot strips (' · ') in prose. Use plain prose, a table, or clean spacing.
+    2:8:Fmind.MiddotStrip:Avoid middot strips (' • ') in prose. Use plain prose, a table, or clean spacing.
+    3:8:Fmind.MiddotStrip:Avoid middot strips (' · ') in prose. Use plain prose, a table, or clean spacing.
+    4:8:Fmind.MiddotStrip:Avoid middot strips (' • ') in prose. Use plain prose, a table, or clean spacing.
+
+- name: MiddotStrip flags html including nbsp entities
+  format: html
+  input: "<p>Owner · Date</p><p>Owner • Date</p><p>Owner&nbsp;&middot;&nbsp;Date</p>"
+  want: |
+    1:1:Fmind.MiddotStrip:Avoid middot strips (' · ') in prose. Use plain prose, a table, or clean spacing.
+    1:9:Fmind.MiddotStrip:Avoid middot strips (' · ') in prose. Use plain prose, a table, or clean spacing.
+    1:28:Fmind.MiddotStrip:Avoid middot strips (' • ') in prose. Use plain prose, a table, or clean spacing.
+
+- name: MiddotStrip flags typst prose
+  format: typ
+  input: "Owner · Date · Status."
+  contains: Fmind.MiddotStrip
+
+- name: MiddotStrip ignores inline code and plain bullet lists
+  input: |
+    Avoid `a · b` and `a • b` in prose.
+
+    Items:
+    • First item
+    • Second item
+  want: ""
+
+- name: NestedParens flags markdown prose
+  input: "Avoid (outer (inner)) notes."
+  contains: Fmind.NestedParens
+
+- name: NestedParens flags html prose
+  format: html
+  input: "<p>Avoid (outer (inner)) notes.</p>"
+  contains: Fmind.NestedParens
+
+- name: NestedParens flags typst prose and ignores typst code
+  format: typ
+  input: |
+    #set page(margin: (x: 1cm))
+    Avoid (outer (inner)) notes.
+  want: |
+    2:7:Fmind.NestedParens:Avoid nested parentheses ('(outer (inner)') in prose.
+
+- name: NestedParens allows single level, markdown links, and inline code
+  input: |
+    Use plain text (one level) and [wiki](https://example.com/a_(b)) links (separate).
+
+    Escape `outer (inner)` inside inline code.
+  want: ""
+
+- name: ProseSemicolon flags english, wrapped line two, and french spacing
+  input: |
+    First clause; second clause.
+
+    First
+    clause; second.
+
+    Point un ; point deux.
+
+    Point trois ; point quatre.
+  want: |
+    1:13:Fmind.ProseSemicolon:Avoid prose semicolons. Split into separate short sentences.
+    4:7:Fmind.ProseSemicolon:Avoid prose semicolons. Split into separate short sentences.
+    6:10:Fmind.ProseSemicolon:Avoid prose semicolons. Split into separate short sentences.
+    8:13:Fmind.ProseSemicolon:Avoid prose semicolons. Split into separate short sentences.
+
+- name: ProseSemicolon flags html prose and ignores style blocks
+  format: html
+  input: "<style>.a { color: red; }</style><p>First clause; second clause.</p>"
+  want: |
+    1:49:Fmind.ProseSemicolon:Avoid prose semicolons. Split into separate short sentences.
+
+- name: ProseSemicolon flags typst prose and ignores typst code
+  format: typ
+  input: |
+    #let x = (a: 1);
+    First clause; second clause.
+  want: |
+    2:13:Fmind.ProseSemicolon:Avoid prose semicolons. Split into separate short sentences.
+
+- name: ProseSemicolon ignores inline code, html entities, and standalone table cells
+  input: |
+    Avoid `a; b`, `a ; b`, and &amp; entities.
+
+    | Token | Value |
+    | --- | --- |
+    | Semicolon | ; |
+  want: ""
+
+- name: ProseSemicolon ignores plain text html entities, leading semicolons, and standalone cells
+  format: txt
+  input: |
+    Avoid &amp; entities and &#8212; entities.
+    ; leading comment
+    ;
+  want: ""

@@ -1,8 +1,8 @@
 # Docs: https://vale.sh/docs/topics/styles/
-# Non-blocking warning in general prose, promoted to error in skills and guides.
+# Hard error: split clauses into separate short sentences instead of prose semicolons.
 extends: existence
-message: "Avoid prose semicolons ('%s'). Split into separate short sentences."
-level: warning
+message: "Avoid prose semicolons. Split into separate short sentences."
+level: error
 nonword: true
 tokens:
-  - '(?:^|[\s(])[^&\s;|\x{00A0}\x{202F}]+[ \t\x{00A0}\x{202F}]*;[ \t\x{00A0}\x{202F}]+\S'
+  - '(?m)(?<!^|&[#\w]+);[\t\p{Zs}]+\S'

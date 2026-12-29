@@ -40,6 +40,6 @@
 | <Key metric>           | <Measured value>   | <Comparison vs baseline>      |
 | <Rollout switch>       | <Flag or toggle>   | <Instant rollback setting>    |
 
-## External sources
+## Sources
 
 - [<Primary advisory or vendor source>](https://primary.source/page) (<date>): grounds <the baseline metric or constraint>.

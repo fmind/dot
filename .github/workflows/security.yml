@@ -5,7 +5,7 @@ name: Security
 # locked dependencies, IaC templates, workflows, and documentation links.
 on:
   schedule:
-    - cron: "17 3 * * 1"
+    - cron: "14 3 * * 1"
   workflow_dispatch:
 permissions: {}
 concurrency:

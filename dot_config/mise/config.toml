@@ -2,7 +2,7 @@
 # Docs: https://mise.jdx.dev/configuration.html
 
 [settings]
-# Locked installs verify lockfile checksums. Lock time verifies provenance (tasks mise-refresh enforces digests).
+# Locked installs verify lockfile checksums. Lock time verifies provenance (`mise run lock` enforces digests).
 # asdf plugins lack lockfile checksums.
 disable_backends = ["asdf"]
 disable_update_warning = true
@@ -34,7 +34,6 @@ neovim = "aqua:neovim/neovim"
 AGENTS_CLI_TELEMETRY = "0"
 AWS_CLI_AGENT_TOOLKIT_HINT_DISABLED = "true"
 AZURE_CORE_COLLECT_TELEMETRY = "false"
-BF_BRAIN = "{{env.HOME}}/brain/fmind"
 CF_SEND_TELEMETRY = "0"
 CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS = "1"
 # Skip bash -l PATH re-sourcing so mise shims stay first in Copilot subshells.

@@ -11,8 +11,6 @@ Use [write/html](html/GUIDE.md) for clickable HTML prototypes, Figma for design 
 
 ## Core Principles
 
-### Design and safety rules
-
 - **Lean and co-editable**: Cover core screens with 2 to 3 synthetic rows per list and clear active and empty states.
 - **100% native editable shapes**: Build flat shapes, pills, and bars instead of pasted screenshots.
 - **Native typography defaults**: Default text boxes to Slides-native `Inter` and `Roboto Mono`.
@@ -27,11 +25,11 @@ Use [write/html](html/GUIDE.md) for clickable HTML prototypes, Figma for design 
 
 ### 2. Generate a flat 16:9 `.pptx` in isolated scratch
 
-- Create a `077` temp dir with a cleanup trap, and confirm local SVG brand marks contain no external `href` or `url()` before rasterizing.
+- Use `$SCRATCH` from [write](../SKILL.md#1-isolate-scratch-and-verify-live-drive-state).
+- Confirm local SVG brand marks contain no external `href` or `url()` before rasterizing.
 - Size the deck to `10 x 5.625 in` (`720 x 405 pt`) for 1:1 Slides font scaling, and clear `<a:effectRef idx="2">` on every shape with `make_flat`.
 
 ```bash
-umask 077 && SCRATCH="$(mktemp -d)" && trap 'rm -rf "$SCRATCH"' EXIT
 # optional SVG brand mark rasterization via native Typst:
 printf '#set page(width: auto, height: auto, margin: 0pt, fill: none)\n#image("logo.svg")\n' | typst compile --format png --ppi 384 - "$SCRATCH/logo.png"
 ```
@@ -50,13 +48,14 @@ def make_flat(shape) -> None:
 ### 3. Upload privately as native Google Slides
 
 - Upload via `dot tool gws drive-upload` per [write/slides](slides/GUIDE.md) using `--target-mime application/vnd.google-apps.presentation` and `--dry-run --json` first.
-- Check live `modifiedTime` via `gws drive files get` (`supportsAllDrives: true`) before updating an existing deck.
+- Check live `modifiedTime` per [write](../SKILL.md#1-isolate-scratch-and-verify-live-drive-state) before updating an existing deck.
 - Patch surgically via `gws slides presentations batchUpdate` after teammates edit in Slides instead of re-uploading a full `.pptx`.
 
 ### 4. Export PDF, render PNGs, and inspect every slide
 
 - Export `slides.pdf` from `$SCRATCH` and render 2x PNGs with `pypdfium2`.
-- Inspect every PNG for wrapping, clipping, alignment, and contrast (`>= 4.5:1` text, `>= 3:1` controls), then run `fmind-review-visuals` (plus `fmind-review-uiux` for complex flows).
+- Inspect every PNG for wrapping, clipping, alignment, and contrast (`>= 4.5:1` text, `>= 3:1` controls).
+- Run `fmind-review-visuals`, adding `fmind-review-uiux` for complex flows.
 
 ```bash
 (cd "$SCRATCH" && gws drive files export --params '{"fileId":"<FILE_ID>","mimeType":"application/pdf"}' --output slides.pdf)
@@ -70,19 +69,7 @@ UV_MALWARE_CHECK=1 uv run --no-project --preview-features malware-check --exclud
 
 ## Gotchas
 
-### Geometry and alignment
-
 - **Use `10 x 5.625 in`**: Google Slides scales `13.333 x 7.5 in` imports down by `0.75x`, shrinking typography.
 - **Left-align form inputs**: Rounded rectangles center text by default, so set `paragraph.alignment = PP_ALIGN.LEFT` inside inputs.
-
-### Contrast and sharing
-
 - **Pill contrast on tinted surfaces**: Set status pills on highlighted rows or tinted cards to `#FFFFFF` fill with a subtle border.
 - **Keep Drive sharing tight**: Never widen ACLs without explicit approval.
-
-## Documentation
-
-- [python-pptx docs](https://python-pptx.readthedocs.io/en/latest/)
-- [Google Slides API](https://developers.google.com/workspace/slides/api/guides/presentations)
-- [write/html](html/GUIDE.md)
-- [draft](draft.md)

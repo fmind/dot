@@ -5,7 +5,7 @@ description: "Operate Pi CLI fallback sessions, managed settings, and local mode
 
 # Pi CLI
 
-Operate Pi (`pi`) sessions. See [host-discovery](host-discovery.md), [cross-harness-agents](cross-harness-agents.md), and [notifications](notifications.md).
+Operate Pi (`pi`) sessions ([repo](https://github.com/earendil-works/pi), [models](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/models.md)). See [host-discovery](host-discovery.md), [cross-harness-agents](cross-harness-agents.md), and [notifications](notifications.md).
 
 ## CLI & Shell Setup
 
@@ -17,9 +17,9 @@ Operate Pi (`pi`) sessions. See [host-discovery](host-discovery.md), [cross-harn
 | `--tools`, `--exclude-tools`, `--no-mcp`      | Restrict tools and disable MCP servers                                                                                                      |
 | `pi config`                                   | Inspect active Pi config                                                                                                                    |
 
-- **Shell and version pin**: [dot-harness](https://github.com/fmind/dot/blob/main/dot_local/bin/executable_dot-harness) wraps `pi` (shims, strips `mise/installs/*` and `__MISE_*`, disables prompts/pagers), and `PI_SKIP_VERSION_CHECK=1` locks it to mise.
+- **Shell and version pin**: Wrapped by `dot-harness` ([agy-cli](agy-cli/GUIDE.md#settings-hooks--permissions)), and `PI_SKIP_VERSION_CHECK=1` locks it to mise.
 - **Managed settings**: [configs/pi-settings.json](https://github.com/fmind/dot/blob/main/configs/pi-settings.json) manages trust, analytics opt-out, and theme.
-- It seeds UI, compaction, tools, vim, and `terminal.showTerminalProgress: true` in `~/.pi/agent/settings.json` (`0600`).
+- Seeds UI, compaction, tools, vim, and `terminal.showTerminalProgress: true` in `~/.pi/agent/settings.json` (`0600`).
 
 ## Local Models (`muse-inference`)
 
@@ -56,13 +56,7 @@ muse-inference serve --config ~/.config/muse-inference/config.toml
 
 ## Optional Extensions (`fmind/pi-extensions`)
 
-- **`subagent/`**: Isolated workers per [cross-harness-agents](cross-harness-agents.md#pi).
-- **`web-search/`**: Vertex ADC `web_search` and SSRF-pinned `web_fetch`.
 - **`notify.ts`**: `OSC 777/99` alerts outside Zellij only.
-
-## Documentation
-
-- [Pi](https://github.com/earendil-works/pi)
-- [Models](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/models.md)
-- [Settings](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/settings.md)
-- [Keybindings](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/keybindings.md)
+- **`subagent/`**: Isolated single and parallel workers per [cross-harness-agents](cross-harness-agents.md#pi).
+- **`web-fetch/`**: SSRF-pinned HTTPS `web_fetch`.
+- **`web-search/`**: Vertex ADC and Gemini API `web_search`.

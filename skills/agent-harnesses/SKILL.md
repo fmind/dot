@@ -5,7 +5,7 @@ description: "Configure Antigravity (agy, Remote Control), Copilot, Pi, MCP: set
 
 # Agent Harnesses & Project Setup
 
-Operate Antigravity (`agy`), Copilot, and Pi (`pi`), register MCP servers, and configure shared repository `AGENTS.md`, `.agents/skills/`, host overrides, and vendor skills without mixing settings or lifecycles.
+Operate Antigravity (`agy`), Copilot, and Pi (`pi`), register MCP servers, and configure shared repo `AGENTS.md`, skills, and host overrides cleanly.
 
 ## Workflow
 
@@ -32,7 +32,7 @@ dot context --check
 - [pi](references/pi.md): Operate Pi CLI fallback sessions, managed settings, and local models.
 - [project-setup](references/project-setup.md): Set up repo AGENTS.md, shared skills, discovery, host overrides, and vendor skills.
 - [remote-control](references/remote-control.md): Headless agy Remote Control: session tunnels, daemon, and project registry.
-- [task-prompts](references/task-prompts/GUIDE.md): Write task, delegation, and handoff prompts, or resume, compact, and fork agy sessions.
+- [task-prompts](references/task-prompts.md): Write task, delegation, and handoff prompts, or resume, compact, and fork agy sessions.
 - [vendor-skills](references/vendor-skills.md): Search, pin, vet, and install third-party skill bundles without global installs.
 
 <!-- guides:end -->
@@ -44,7 +44,4 @@ dot context --check
 
 ## Documentation
 
-- [Antigravity CLI](https://antigravity.google/docs/cli/reference/)
-- [MCP](https://modelcontextprotocol.io/docs/getting-started/intro)
-- [AGENTS.md](https://agents.md)
 - [subagent](../subagent/SKILL.md)

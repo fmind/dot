@@ -54,8 +54,17 @@ func TestParseOutdated(t *testing.T) {
 	}
 }
 
+func writeProjectMise(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "mise.toml"), []byte("[tools]\ndprint = \"0.67.1\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRunUpgradeUpToDate(t *testing.T) {
 	t.Parallel()
+	dir := t.TempDir()
+	writeProjectMise(t, dir)
 	var out, errBuf bytes.Buffer
 	fr := &testkit.FakeRunner{
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
@@ -68,31 +77,34 @@ func TestRunUpgradeUpToDate(t *testing.T) {
 	}
 	st := app.New("", true, strings.NewReader(""), &out, &errBuf)
 	st.Runner = fr
-	if err := mise.RunUpgrade(t.Context(), st, mise.UpgradeOptions{Dir: "/proj"}); err != nil {
+	if err := mise.RunUpgrade(t.Context(), st, mise.UpgradeOptions{Dir: dir}); err != nil {
 		t.Fatalf("RunUpgrade text failed: %v", err)
 	}
 	if got := strings.TrimSpace(out.String()); got != "all mise tools are up to date" {
 		t.Fatalf("stdout = %q, want up-to-date message", got)
 	}
-	if got := fr.Calls(); len(got) != 1 || got[0].Opts.Dir != "/proj" {
+	wantCeiling := filepath.Dir(dir)
+	if got := fr.Calls(); len(got) != 1 || got[0].Opts.Dir != dir || got[0].Opts.Env["MISE_CEILING_PATHS"] != wantCeiling {
 		t.Fatalf("calls = %+v", got)
 	}
 
 	out.Reset()
-	if err := mise.RunUpgrade(t.Context(), st, mise.UpgradeOptions{Dir: "/proj", AsJSON: true}); err != nil {
+	if err := mise.RunUpgrade(t.Context(), st, mise.UpgradeOptions{Dir: dir, AsJSON: true}); err != nil {
 		t.Fatalf("RunUpgrade json failed: %v", err)
 	}
 	var rep mise.UpgradeReport
 	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
 		t.Fatalf("unmarshal report: %v (%s)", err, out.String())
 	}
-	if !rep.UpToDate || rep.DryRun || rep.Dir != "/proj" || len(rep.Specs) != 0 || len(rep.Upgraded) != 0 {
+	if !rep.UpToDate || rep.DryRun || rep.Dir != dir || len(rep.Specs) != 0 || len(rep.Upgraded) != 0 {
 		t.Fatalf("unexpected report: %+v", rep)
 	}
 }
 
 func TestRunUpgradeDryRunAndExclude(t *testing.T) {
 	t.Parallel()
+	dir := t.TempDir()
+	writeProjectMise(t, dir)
 	var out, errBuf bytes.Buffer
 	fr := &testkit.FakeRunner{
 		RunFn: func(_ []string, _ runner.RunOptions) (runner.CommandResult, error) {
@@ -102,6 +114,7 @@ func TestRunUpgradeDryRunAndExclude(t *testing.T) {
 	st := app.New("", true, strings.NewReader(""), &out, &errBuf)
 	st.Runner = fr
 	if err := mise.RunUpgrade(t.Context(), st, mise.UpgradeOptions{
+		Dir:     dir,
 		Exclude: []string{"npm:lighthouse"},
 		DryRun:  true,
 	}); err != nil {
@@ -110,12 +123,13 @@ func TestRunUpgradeDryRunAndExclude(t *testing.T) {
 	if got := strings.TrimSpace(out.String()); got != "would upgrade mise tools: dprint@0.67.2" {
 		t.Fatalf("stdout = %q", got)
 	}
-	if calls := fr.Calls(); len(calls) != 1 || calls[0].Opts.Dir != "." {
-		t.Fatalf("expected single outdated call in '.', got %+v", calls)
+	if calls := fr.Calls(); len(calls) != 1 || calls[0].Opts.Dir != dir {
+		t.Fatalf("expected single outdated call in %q, got %+v", dir, calls)
 	}
 
 	out.Reset()
 	if err := mise.RunUpgrade(t.Context(), st, mise.UpgradeOptions{
+		Dir:     dir,
 		Exclude: []string{"npm:lighthouse"},
 		DryRun:  true,
 		AsJSON:  true,
@@ -134,6 +148,7 @@ func TestRunUpgradeDryRunAndExclude(t *testing.T) {
 func TestRunUpgradeLocksBeforeInstalling(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
+	writeProjectMise(t, dir)
 	var out, errBuf bytes.Buffer
 	fr := &testkit.FakeRunner{
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
@@ -157,9 +172,13 @@ func TestRunUpgradeLocksBeforeInstalling(t *testing.T) {
 		{"mise", "lock", "--yes", "dprint@0.67.2", "lefthook@2.3.4"},
 		{"mise", "install", "--locked"},
 	}
+	wantCeiling := filepath.Dir(dir)
 	for i, want := range wantSeq {
 		if !slices.Equal(calls[i].Args, want) || calls[i].Opts.Dir != dir {
 			t.Fatalf("call[%d] = (%v, dir=%q), want (%v, dir=%q)", i, calls[i].Args, calls[i].Opts.Dir, want, dir)
+		}
+		if calls[i].Opts.Env["MISE_CEILING_PATHS"] != wantCeiling {
+			t.Fatalf("call[%d] MISE_CEILING_PATHS = %q, want %q", i, calls[i].Opts.Env["MISE_CEILING_PATHS"], wantCeiling)
 		}
 	}
 	if calls[2].Opts.Env["MISE_LOCKED"] != "1" {
@@ -201,13 +220,30 @@ func TestRunUpgradePropagatesFailures(t *testing.T) {
 					return runner.CommandResult{}, nil
 				},
 			}
+			dir := t.TempDir()
+			writeProjectMise(t, dir)
 			st := app.New("", true, strings.NewReader(""), &out, &errBuf)
 			st.Runner = fr
-			err := mise.RunUpgrade(t.Context(), st, mise.UpgradeOptions{})
+			err := mise.RunUpgrade(t.Context(), st, mise.UpgradeOptions{Dir: dir})
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) || !strings.Contains(err.Error(), "boom on "+tc.failCmd) {
 				t.Fatalf("err = %v, want substring %q and stderr", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestRunUpgradeRequiresMiseTomlInDir(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	var out, errBuf bytes.Buffer
+	fr := &testkit.FakeRunner{}
+	st := app.New("", true, strings.NewReader(""), &out, &errBuf)
+	st.Runner = fr
+	if err := mise.RunUpgrade(t.Context(), st, mise.UpgradeOptions{Dir: dir}); err == nil || !strings.Contains(err.Error(), "mise.toml") {
+		t.Fatalf("expected missing mise.toml error, got %v", err)
+	}
+	if len(fr.Calls()) != 0 {
+		t.Fatalf("expected no mise calls when mise.toml is absent, got %+v", fr.Calls())
 	}
 }
 
@@ -300,6 +336,7 @@ func TestRunUpgradeLockDirSymlinkAndLinkedRepo(t *testing.T) {
 	if err := os.MkdirAll(locksSymDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	writeProjectMise(t, repoSym)
 	linkPath := filepath.Join(locksSymDir, "uv.lock")
 	if err := os.Symlink(realTarget, linkPath); err != nil {
 		t.Fatal(err)
@@ -323,8 +360,13 @@ func TestRunUpgradeLockDirSymlinkAndLinkedRepo(t *testing.T) {
 		t.Fatalf("expected symlink untouched, got %v", lerr)
 	}
 
-	// (b) Symlinked repo --dir with regular .mise/locks entries succeeds and rolls back cleanly.
-	realRepo := filepath.Join(base, "real-repo")
+	// (b) Cross-parent symlinked repo --dir resolves physical Dir/MISE_CEILING_PATHS and rolls back cleanly.
+	parentA := filepath.Join(base, "parent-a")
+	parentB := filepath.Join(base, "parent-b")
+	if err := os.MkdirAll(parentA, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	realRepo := filepath.Join(parentB, "real-repo")
 	realLocks := filepath.Join(realRepo, ".mise", "locks", "pkg")
 	if err := os.MkdirAll(realLocks, 0o755); err != nil {
 		t.Fatal(err)
@@ -337,12 +379,23 @@ func TestRunUpgradeLockDirSymlinkAndLinkedRepo(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(realLocks, "uv.lock"), []byte(origSidecar), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	linkedRepo := filepath.Join(base, "linked-repo")
+	linkedRepo := filepath.Join(parentA, "linked-repo")
 	if err := os.Symlink(realRepo, linkedRepo); err != nil {
 		t.Fatal(err)
 	}
+	realRepoResolved, err := filepath.EvalSymlinks(realRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCeiling := filepath.Dir(realRepoResolved)
 	frLink := &testkit.FakeRunner{
-		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+		RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			if opts.Dir != realRepoResolved {
+				t.Fatalf("%v Dir = %q, want physical %q", args, opts.Dir, realRepoResolved)
+			}
+			if opts.Env["MISE_CEILING_PATHS"] != wantCeiling {
+				t.Fatalf("%v MISE_CEILING_PATHS = %q, want physical parent %q (not %q)", args, opts.Env["MISE_CEILING_PATHS"], wantCeiling, parentA)
+			}
 			switch args[1] {
 			case "outdated":
 				return runner.CommandResult{Stdout: `{"dprint":{"bump":"0.67.2"}}`}, nil
@@ -357,7 +410,7 @@ func TestRunUpgradeLockDirSymlinkAndLinkedRepo(t *testing.T) {
 		},
 	}
 	st.Runner = frLink
-	err := mise.RunUpgrade(t.Context(), st, mise.UpgradeOptions{Dir: linkedRepo})
+	err = mise.RunUpgrade(t.Context(), st, mise.UpgradeOptions{Dir: linkedRepo})
 	if err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("expected install failure through linked repo, got %v", err)
 	}

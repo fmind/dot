@@ -5,41 +5,26 @@ description: "Apply two-boundary error logging, Cloud Logging JSON fields, trace
 
 # Observability Contracts
 
-Emit lean, vendor-neutral structured JSON logs and correlated traces without leaking secrets, PII, or unbounded metric labels.
+Emit vendor-neutral structured JSON logs and correlated traces without leaking secrets, PII, or unbounded metric labels.
 
 ## Two-Boundary Logging and Cloud Logging
 
-- **Redacted external errors**: Return RFC 9457 `500` responses with `instance` and `trace_id` on HTTP, or safe recovery hints on CLIs, with zero tracebacks, SQL, or secrets.
-- **Cloud Logging JSON schema**: Emit one JSON object per event using `severity`, `message`, and `time` on `stdout` or `stderr`.
-- **Native severity promotion**: Cloud Logging promotes levels natively, since unstructured `stderr` lines default to `ERROR`.
-- **Error Reporting grouping**: Emit `severity: ERROR` with stack frames or `@type: type.googleapis.com/google.devtools.clouderrorreporting.v1beta1.ReportedErrorEvent` so Cloud Error Reporting groups crashes cleanly.
-- **Safe diagnostic fields**: Record `error_type`, `request_id`, `status`, `duration_ms`, and locals-free frames while never logging raw headers, tokens, prompts, request bodies, DSNs, or local variables.
+- **Redacted external errors**: Return RFC 9457 `500` responses with `instance` and `trace_id` on HTTP, or safe CLI recovery hints, without tracebacks, SQL, or secrets.
+- **Cloud Logging JSON schema**: Emit JSON events with `severity`, `message`, and `time` ([structured logs](https://docs.cloud.google.com/logging/docs/structured-logging)) so Cloud Logging promotes levels.
+- **Error Reporting grouping**: Emit `severity: ERROR` with stack frames or `@type: type.googleapis.com/google.devtools.clouderrorreporting.v1beta1.ReportedErrorEvent`.
+- **Safe diagnostic fields**: Log `error_type`, `request_id`, `status`, `duration_ms`, and locals-free frames, never headers, tokens, prompts, bodies, or DSNs.
 - **Library boundary**: Reusable libraries never configure global loggers, root handlers, or telemetry SDKs.
 
 ## Tracing, OTLP, and GenAI Spans
 
-- **Trace correlation fields**: Inject `trace_id`, `span_id`, and Cloud Logging's `logging.googleapis.com/trace`, `logging.googleapis.com/spanId`, and `logging.googleapis.com/trace_sampled`.
-- **Trace joins**: These fields let logs join directly with traces.
-- **Opt-in OTLP HTTP**: Enable OpenTelemetry OTLP export over `http/protobuf` port `4318` only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
-- **Bounded export and shutdown**: Cap exporter timeouts at roughly `5s`, bound queues so collector outages never block requests, and flush spans gracefully on shutdown.
-- **GenAI privacy**: Emit `gen_ai.operation.name`, model, tokens, and tool names while setting `ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS=false` and unsetting `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT`.
+- **Trace correlation fields**: Inject `trace_id`, `span_id`, `logging.googleapis.com/trace`, `spanId`, and `trace_sampled` so logs join with traces.
+- **Opt-in OTLP HTTP**: Export OpenTelemetry over `http/protobuf` port `4318` only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+- **Bounded export and shutdown**: Cap exporter timeouts near `5s`, bound queues so collector outages never block requests, and flush spans on shutdown.
+- **GenAI privacy**: Emit `gen_ai.operation.name`, model, tokens, and tool names with `ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS=false`.
+- **Disable content capture**: Leave `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` unset.
 
 ## Sampling, Cardinality, and Tests
 
 - **Production sampling**: Use `parentbased_traceidratio` in production and reserve 100% sampling for local development.
 - **Low-cardinality metrics**: Never attach user IDs, raw URLs, prompts, error strings, or tool arguments as metric labels.
-- **Hermetic telemetry tests**: Never point unit tests at a dead `127.0.0.1:4318` collector, using in-memory span exporters or discard handlers instead.
-
-## Documentation
-
-### External standards
-
-- [Cloud Logging structured logs](https://docs.cloud.google.com/logging/docs/structured-logging)
-- [OTLP exporter configuration](https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/)
-- [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai/tree/main/docs/gen-ai)
-
-### Companion guides
-
-- [python/observability](../../python/references/observability.md)
-- [go/observability](../../go/references/observability.md)
-- [gcloud/cloud-run](../../gcloud/references/cloud-run/GUIDE.md)
+- **Hermetic telemetry tests**: Use in-memory span exporters or discard handlers instead of pointing unit tests at a dead `127.0.0.1:4318` collector.

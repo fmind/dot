@@ -140,7 +140,7 @@ func TestSupagentLiveCalibration(t *testing.T) {
 			if c.PromptNote != "" {
 				prompt += " " + c.PromptNote
 			}
-			args := []string{"--agent", c.Role, "--model", model}
+			args := []string{"--no-server", "--agent", c.Role, "--model", model}
 			if effort != "" {
 				args = append(args, "--effort", effort)
 			}

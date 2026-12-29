@@ -5,7 +5,7 @@ description: "Search, pin, vet, and install third-party skill bundles without gl
 
 # Vendor Skill Packages
 
-Shared review-first policy for third-party skill bundles using `gh skill` first with zero Node runtime.
+Shared review-first policy for third-party skill bundles using `gh skill` first with zero Node runtime ([preview](https://cli.github.com/manual/gh_skill_preview), [install](https://cli.github.com/manual/gh_skill_install)).
 
 Tool guides name only the upstream repo and selection.
 
@@ -38,7 +38,7 @@ gh skill install <owner/repo> <name> --pin <tag-or-sha>
 
 ## Fallback (Non-GitHub or Lockfile)
 
-- Use `DISABLE_TELEMETRY=1 npx --yes skills@<version>` ephemerally only for non-GitHub hosts or `skills-lock.json` workflows, never exporting `DISABLE_TELEMETRY=1` globally.
+- Use `DISABLE_TELEMETRY=1 npx --yes skills@<version>` ephemerally for non-GitHub hosts or `skills-lock.json` ([CLI](https://www.skills.sh/docs/cli)), never exporting it globally.
 - Install project-scoped (never `-g` or `--global`), restore CI with `--frozen-lockfile`, and never mix managers on one skill.
 
 ```bash
@@ -51,9 +51,8 @@ DISABLE_TELEMETRY=1 npx --yes skills@<version> install --frozen-lockfile
 - **Check collisions first**: Compare frontmatter `name` against `~/.agents/skills` and `.agents/skills` per [same-name resolution](host-discovery.md#same-name-resolution).
 - **Avoid duplicates**: Never install a duplicate where `~/.agents/skills` loads, and preview via `gh skill preview` or `skills use` instead.
 - **Isolated workers only**: Install a duplicate only in isolated workers or CI lacking the global catalog, stating the trade-off.
-
-## Documentation
-
-- [gh skill preview](https://cli.github.com/manual/gh_skill_preview)
-- [gh skill install](https://cli.github.com/manual/gh_skill_install)
-- [skills CLI](https://www.skills.sh/docs/cli)
+- **Known skipped bundles**: Skip `cli/cli` `gh` (covered by [github](../../github/SKILL.md)), leaving `gh-skill` and `github/awesome-copilot` `github-issues` opt-in.
+- **Browser bundles**: Preview `ChromeDevTools/chrome-devtools-mcp` (`chrome-devtools-cli`, `a11y-debugging`, `memory-leak-debugging` only, skipping `chrome-devtools`).
+- Preview `microsoft/playwright-cli` (`playwright-cli` only, skipping `openai/skills` `playwright` and auditing `allowed-tools` on `npx`/`npm`).
+- Track `GoogleChrome/modern-web-guidance` project-scoped only.
+- **Workspace bundle**: Audit [googleworkspace/cli skills](https://github.com/googleworkspace/cli/tree/main/skills) individually before installing alongside [gws](../../gws/SKILL.md).

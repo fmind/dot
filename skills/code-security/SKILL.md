@@ -11,22 +11,9 @@ This skill is named `code-security` to avoid colliding with Claude and Copilot `
 
 ## Workflow
 
-### Scope reviews and scanners
-
 - Load the matching guide below for every active surface.
 - Apply risk-gated fresh-session security review per [subagent](../subagent/SKILL.md) when crossing trust, IAM, or compliance boundaries.
-
-### Encrypt files with `age`
-
-- Pin `age` per project (`mise use --pin age`) and never print, log, or commit plaintext or private keys (`0600`).
-
-```bash
-# age file encryption (pin per project first):
-age-keygen -o <key>
-age -r <recipient> -o <file>.age <file>
-# encrypt to multiple recipients via -R <recipients-file>, decrypt with:
-age -d -i <key> <file>.age
-```
+- For standalone `age` file encryption and SOPS/KMS state encryption, use [state-encryption](../infra/references/state-encryption.md).
 
 ## Task guides
 
@@ -34,7 +21,7 @@ age -d -i <key> <file>.age
 
 - [ai-red-team](references/ai-red-team/GUIDE.md): Red-team AI apps/agents (Go/pytest probes, garak/promptfoo, PyRIT): injection, tool misuse, authority.
 - [betterleaks](references/betterleaks.md): Scan the working tree and history for secrets, and handle confirmed exposure.
-- [code-review](references/code-review/GUIDE.md): Assess code and repository security, and verify findings and repairs.
+- [code-review](references/code-review.md): Assess code and repository security, and verify findings and repairs.
 - [opengrep](references/opengrep.md): Run local intrafile and cross-file taint SAST scans with opengrep.
 - [skill-security-review](references/skill-security-review.md): Review third-party skills and agent extensions for supply-chain risk.
 - [sonarqube](references/sonarqube.md): SonarQube quality gates, issues, local scans, and server AI gates via sonar.
@@ -46,9 +33,7 @@ age -d -i <key> <file>.age
 
 ## Documentation
 
-- [OWASP Cheat Sheets](https://cheatsheetseries.owasp.org/)
-- [OWASP Agentic Top 10](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/)
-- [MITRE ATLAS](https://atlas.mitre.org/)
 - [github](../github/SKILL.md)
 - [infra](../infra/SKILL.md)
 - [cloud-run](../gcloud/references/cloud-run/GUIDE.md)
+- [state-encryption](../infra/references/state-encryption.md)

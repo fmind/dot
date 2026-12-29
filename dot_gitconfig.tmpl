@@ -136,7 +136,7 @@
 # Always use personal email in personal checkouts and this source tree (`~/` resolves symlinks).
 {{- $source := printf "%s/" .chezmoi.sourceDir }}
 {{- if hasPrefix (printf "%s/" .chezmoi.homeDir) $source }}{{ $source = printf "~/%s" (trimPrefix (printf "%s/" .chezmoi.homeDir) $source) }}{{ end }}
-{{- range list $source "~/fmind/" "~/brain/" }}
+{{- range list $source "~/fmind/" }}
 [includeIf {{ printf "gitdir/i:%s" . | quote }}]
     path = ~/.config/git/personal.gitconfig
 {{- end }}

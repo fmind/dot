@@ -6,9 +6,9 @@ New packages only (`uv init` skipped to avoid overwrites). [github/bootstrap](..
 
 Follow [github/bootstrap](../../../github/references/bootstrap.md#repository-tiers-canonical-model):
 
-- **Lean / Solo** (internal tools, prototypes): Keep `python`, `uv`, and `betterleaks` in [mise.toml](templates/mise.toml) with `ruff`, `ty`, locks, `mise tasks validate`, and `betterleaks`.
-- Drop `dprint`, `lefthook`, `arbitre`, `shellcheck`, and `lychee` (plus their `mise.toml` task lines) for Lean / Solo repos.
-- **Standard / Complex** (published packages, services, CI): Keep full [mise.toml](templates/mise.toml) mirroring [repo-core.toml](../../../mise/templates/repo-core.toml) with `dprint`, `lefthook`, `arbitre`, `shellcheck`, and `lychee`.
+- **Lean / Solo**: Keep `python`, `uv`, and `betterleaks` in [mise.toml](templates/mise.toml) with `ruff`, `ty`, locks, and `mise tasks validate`.
+- Drop `dprint`, `lefthook`, `arbitre`, `shellcheck`, and `lychee`.
+- **Standard / Complex**: Keep full [mise.toml](templates/mise.toml) mirroring [repo-core.toml](../../../mise/templates/repo-core.toml) with `dprint`, `lefthook`, `arbitre`, `shellcheck`, and `lychee`.
 - **Docs repos**: Add `typos` and [typos.toml](../../../docs/references/site/templates/typos.toml) per [docs site mise.toml](../../../docs/references/site/templates/mise.toml).
 
 ## Workflow
@@ -24,12 +24,11 @@ printf '%s\n' '<exact-python-version>' > <slug>/.python-version
 cd <slug>
 ```
 
-### 2. Write `pyproject.toml`
+### 2. Write `pyproject.toml` and starter files
 
-- Copy [pyproject.toml.template](templates/pyproject.toml.template), drop `[project.urls]` internally, add `Documentation`/`Security` only when earned, keep email-less `authors`, `dependencies = []`, and no `[project.scripts]`.
-- Set `license = "LicenseRef-Proprietary"` privately or `MIT` for public OSS ([project-license](../../../github/references/project-license/GUIDE.md)).
-
-### 3. Copy starter files and lock
+- Copy [pyproject.toml.template](templates/pyproject.toml.template), drop `[project.urls]` internally, and add `Documentation` or `Security` only when earned.
+- Keep email-less `authors`, `dependencies = []`, and no `[project.scripts]`.
+- Set `license = "LicenseRef-Proprietary"` privately or `MIT` publicly ([project-license](../../../github/references/project-license/GUIDE.md)).
 
 | Destination                 | Template                                                              |
 | :-------------------------- | :-------------------------------------------------------------------- |
@@ -49,15 +48,11 @@ cd <slug>
 mise trust && mise lock && uv lock
 ```
 
-### 4. Layer profiles and extensions
+### 3. Layer profiles and qualify
 
-- **Profiles**: [argparse](../argparse/GUIDE.md#1-bootstrap-the-package-or-script), [fastapi](../fastapi/bootstrap.md), [mlops](../../../mlops/SKILL.md), or [agent-frameworks](../../../agent-frameworks/SKILL.md).
-- **Releases, claims, docs**: Use GitHub Releases (`.agents/skills/release/SKILL.md` per [library-maintenance](../craft/library-maintenance.md)) and `pytest-claims` ([acceptance](../testing/acceptance.md)).
-- Add [docs/site](../../../docs/references/site/GUIDE.md) when earned, and `[tasks."test:integration"]` only once marked tests exist.
-
-### 5. Install and qualify
-
-- Add `.github/workflows/` ([github/ci-cd](../../../github/references/ci-cd/GUIDE.md)) before `arbitre`. CI sets `UV_NO_EDITABLE: "1"` ([library-maintenance](../craft/library-maintenance.md#compatibility--release-verification)).
+- **Profiles**: [argparse](../argparse/GUIDE.md#bootstrap--starter-layout), [fastapi](../fastapi/GUIDE.md), [mlops](../../../mlops/SKILL.md), or [agent-frameworks](../../../agent-frameworks/SKILL.md).
+- **Releases, claims, docs**: Use GitHub Releases per [library maintenance](GUIDE.md#library-maintenance-deltas), `pytest-claims` ([acceptance](../testing/acceptance.md)), and [docs/site](../../../docs/references/site/GUIDE.md) when earned.
+- Add `.github/workflows/` ([github/ci-cd](../../../github/references/ci-cd/GUIDE.md)) with `UV_NO_EDITABLE: "1"` before `arbitre`, and add `[tasks."test:integration"]` only once marked tests exist.
 
 ```bash
 mise run install && mise run all

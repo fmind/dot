@@ -16,10 +16,7 @@ import (
 	"github.com/fmind/dot/dot/internal/report"
 )
 
-const (
-	signingPrivKey    = "~/.ssh/id_ed25519_signing"
-	maxSecretDirDepth = 4
-)
+const maxSecretDirDepth = 4
 
 var (
 	gwsSecretSuffixes = map[string]struct{}{".enc": {}, ".json": {}, ".key": {}, ".pem": {}}
@@ -223,28 +220,11 @@ func appendSigningKeyChecks(results []CheckResult, home, label, overridePath str
 	return results
 }
 
-func appendExtraSigningKeys(results []CheckResult, home string, fix bool) []CheckResult {
-	sshDir := fsx.ExpandPath("~/.ssh", home)
-	entries, err := os.ReadDir(sshDir)
-	if err != nil {
-		return results
-	}
-	var extra []string
-	for _, e := range entries {
-		name := e.Name()
-		if strings.HasPrefix(name, "id_ed25519_signing_") && !strings.HasSuffix(name, ".pub") {
-			extra = append(extra, name)
-		}
-	}
-	slices.Sort(extra)
-	for _, name := range extra {
-		results = appendSigningKeyChecks(results, home, "~/.ssh/"+name, filepath.Join(sshDir, name), fix)
-	}
-	return results
-}
-
 func secretResults(home string, fix bool) []CheckResult {
-	results := appendExtraSigningKeys(appendSigningKeyChecks(nil, home, signingPrivKey, "", fix), home, fix)
+	var results []CheckResult
+	for _, key := range policy.ResolveDoctorSigningKeys(home) {
+		results = appendSigningKeyChecks(results, home, key.Label, key.Path, fix)
+	}
 	for _, target := range policy.ResolveDoctorSecretFiles(home) {
 		if !lexists(target.Path) {
 			continue

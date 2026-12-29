@@ -17,20 +17,14 @@ Keep client identities, tokens, CA certificates, and workspace trust boundaries 
 - **Strict multi-tenant isolation**: Use a separate OS user, container, or `$HOME` when accounts must never share local caches.
 - **Git corporate defaults**: Put corporate defaults and a host-local `gpg.ssh.allowedSignersFile` in unmanaged `~/.config/git/config.local`.
 - **Personal repo overrides**: `personal.gitconfig` restores personal identity, `allowed_signers`, and signing state in `~/.local/share/chezmoi` and `~/fmind/`.
-- **Dual-account signing keys**: Set `git_personal_signing_key` (e.g. `~/.ssh/id_ed25519_signing_personal`) in `~/.config/chezmoi/chezmoi.toml` because GitHub forbids reusing one key across accounts.
+- **Dual-account signing keys**: Set `git_personal_signing_key` in `~/.config/chezmoi/chezmoi.toml` because GitHub forbids reusing one key across accounts.
 
 ## Workspace and Shell Overrides
 
 ### Agent and Fish boundaries
 
 - **Dot workspace lists**: Set host `pull.directories` and `trust.github_owners` in unmanaged `~/.config/dot.yaml`.
-- **Antigravity tightening**: Tightened keys in `~/.gemini/antigravity-cli/settings.json` (`allowNonWorkspaceAccess`, `toolPermission`, `model`) and `~/.gemini/config/config.json` (`userSettings.*`) survive `apply`.
+- **Antigravity tightening**: Narrowed `allowNonWorkspaceAccess`, `toolPermission`, `model`, and `userSettings.*` values in Antigravity settings survive `apply`.
 - **Secret-path denies**: Managed Antigravity `deny` rules keep credential files human-only while leaving commands unobstructed.
-- **Non-secret Fish overrides**: Put local aliases, functions, corporate CA vars (`SSL_CERT_FILE`, `UV_NATIVE_TLS=true`, `NODE_EXTRA_CA_CERTS`), and proxy vars in `~/.public.fish`.
-- **Private interactive Fish overrides**: Store personal secrets and PATs in `dot secret` (never exported at shell startup), and reserve `0600` `~/.private.fish` for private interactive-only aliases or functions.
-
-## Documentation
-
-- [fmind/dot](https://github.com/fmind/dot)
-- Companion guide: [authentication](authentication.md)
-- Companion guide: [daily-workflows](daily-workflows.md)
+- **Non-secret Fish overrides**: Put local aliases, CA vars (`SSL_CERT_FILE`, `UV_NATIVE_TLS=true`, `NODE_EXTRA_CA_CERTS`), and proxy vars in `~/.public.fish`.
+- **Private interactive Fish overrides**: Store secrets in `dot secret`, never at startup, and reserve `0600` `~/.private.fish` for private interactive aliases.

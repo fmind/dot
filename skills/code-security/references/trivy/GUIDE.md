@@ -13,67 +13,49 @@ Scan non-`uv` dependencies, IaC, images, licenses, and SBOMs with committed [tri
 
 ## Workflow
 
-### 1. Run scoped scans
-
 - Pass `--config trivy.yaml` explicitly, `--skip-dirs ''` on images, and `--tf-vars` for OpenTofu modules.
+- Wire Trivy in `[tasks.secure]` (called weekly in `security.yml` per [github/ci-cd](../../../github/references/ci-cd/GUIDE.md)), running periodic audits under `umask 077` to a `0600` path outside the repo.
+- Ignore specific IDs with reasons in `.trivyignore` or `.trivyignore.yaml` (`--ignorefile`), never severities ([filtering docs](https://trivy.dev/docs/latest/configuration/filtering/)).
+- Pass `--ignorefile /dev/null` on unfiltered deployed-image scans so repo waivers never mask runtime evidence.
+
+```yaml
+# .trivyignore.yaml
+misconfigurations:
+  - id: DS-0026
+    paths: [Dockerfile]
+    statement: Cloud Run probes /health via startup_probe and liveness_probe.
+vulnerabilities:
+  - id: CVE-2026-000001
+    expired_at: 2027-03-01
+    paths: [.mise/locks/npm-tool/1.0.0/aube-lock.yaml]
+    statement: Dev-only dependency, not shipped in the production image.
+```
 
 ```bash
 # repo: deps, IaC, licenses (HIGH/CRITICAL, fixed):
 trivy --config trivy.yaml fs .
 # IaC + Dockerfile misconfigs incl. MEDIUM:
 trivy --config trivy.yaml config --severity MEDIUM,HIGH,CRITICAL .
-# local tarball (check:image) and pushed digest:
+# local tarball and pushed digest (keep --skip-dirs '' for /app/.venv):
 trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret --input tmp/image.tar
 trivy --config trivy.yaml image --skip-dirs '' --scanners vuln,secret <registry>/<slug>@<digest>
 # CycloneDX SBOM from digest:
 trivy --config trivy.yaml image --skip-dirs '' --scanners '' --format cyclonedx -o sbom.json <registry>/<slug>@<digest>
-# OpenTofu modules:
+# OpenTofu modules and periodic unfixed/MEDIUM audit:
 trivy --config trivy.yaml fs --tf-vars terraform.example.tfvars .
-```
-
-### 2. Wire `[tasks.secure]` and periodic audits
-
-- Run Trivy inside `[tasks.secure]` (called weekly in `security.yml` per [github/ci-cd](../../../github/references/ci-cd/GUIDE.md)).
-- Run periodic unfixed-CVE and `MEDIUM` misconfig audits under `umask 077` to a `0600` path outside the repo.
-
-```toml
-# mise.toml [tasks.secure]
-run = ["trivy --quiet --config trivy.yaml fs ."]
-```
-
-```bash
-# periodic unfixed-CVE and MEDIUM misconfig audit:
 trivy --config trivy.yaml fs --scanners vuln,misconfig --severity MEDIUM,HIGH,CRITICAL --ignore-unfixed=false --exit-code 0 --format json --output "$REPORT_PATH" .
 ```
 
-### 3. Triage findings
-
-- Ignore specific IDs with reasons in `.trivyignore` or `.trivyignore.yaml` (`--ignorefile`), never severities ([filtering docs](https://trivy.dev/docs/latest/configuration/filtering/)).
-- Route secret findings to [betterleaks](../betterleaks.md) for verification and authorized rotation.
-
 ## Gotchas
 
-### Config and isolation
-
-- **Explicit `--config` only**: Set `TRIVY_NO_PROGRESS = "true"` in `mise.toml` `[env]`, and never set `TRIVY_CONFIG`, so ad-hoc `trivy image` ignores repo `skip-dirs`.
+- **Explicit `--config` only**: Set `TRIVY_NO_PROGRESS = "true"` in `mise.toml` `[env]`, and never set global `TRIVY_CONFIG`, so `trivy image` ignores repo `skip-dirs`.
 - **Disable telemetry**: Set `TRIVY_DISABLE_TELEMETRY=true` and `TRIVY_SKIP_VERSION_CHECK=true` globally.
 - **Untrusted repos**: Scan from outside with independent `--config`, `--ignorefile ''`, and `--skip-dirs ''`.
-
-### Images and licenses
-
 - **Digests without exclusions**: Pass `--skip-dirs ''` so repo excludes cannot hide `/app/.venv`, and scan `@<digest>` instead of mutable tags.
-- **Full license audit**: Pass `--scanners license --license-full --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL` on releases because default `HIGH,CRITICAL` skips `LGPL`, `MPL`, `CC-BY-NC`, and custom EULAs.
-
-### Locks, air-gap, and CI supply chain
-
-- **Map `aube-lock.yaml`**: `templates/trivy.yaml` maps `pnpm:aube-lock\.yaml` in `scan.file-patterns`, while `uv.lock` parses natively.
+- **Full license audit**: Pass `--scanners license --license-full --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL` on releases.
+- Default `HIGH,CRITICAL` skips `LGPL`, `MPL`, `CC-BY-NC`, and custom EULAs.
+- **Map non-standard lockfiles**: `templates/trivy.yaml` maps `pnpm:aube-lock\.yaml` and `gomod:tools/.*\.mod$` in `scan.file-patterns`, while `uv.lock` parses natively.
 - **Air-gapped runs**: Pre-cache DBs and pass `--skip-db-update`, `--skip-java-db-update`, `--skip-check-update`, and `--offline-scan` ([air-gap docs](https://trivy.dev/docs/latest/advanced/air-gap/)).
-- **Pin Trivy actions by SHA**: Never use mutable `aquasecurity/trivy-action` or `setup-trivy` tags. Require SHA pins via `arbitre`, cosign-verified binaries, and a `2d` cooldown.
+- **Pin Trivy actions by SHA**: Never use mutable `aquasecurity/trivy-action` or `setup-trivy` tags.
+- Require SHA pins via `arbitre`, cosign-verified binaries, and a `2d` cooldown.
 - **Fallbacks**: Pin `osv-scanner` for multi-ecosystem locks, or `grype` plus `syft` for containers and SBOMs, via `mise use --pin`.
-
-## Documentation
-
-- [Trivy](https://trivy.dev)
-- [Trivy releases](https://github.com/aquasecurity/trivy/releases)
-- [code-review](../code-review/GUIDE.md)
-- [containerize](../../../infra/references/containerize/GUIDE.md)

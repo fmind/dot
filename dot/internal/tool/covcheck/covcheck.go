@@ -158,6 +158,9 @@ func validateOptions(opts *Options) error {
 	if err := ValidatePkgPatterns(opts.PkgPatterns); err != nil {
 		return err
 	}
+	if opts.RequireBlackbox && opts.BlackboxEnv == "" {
+		return errs.NewUsage("--require-blackbox requires --blackbox-env")
+	}
 	return ValidateBlackboxEnv(opts.BlackboxEnv)
 }
 
@@ -480,7 +483,7 @@ func execGoTest(ctx context.Context, st *app.State, absDir string, testArgs []st
 			return fmt.Errorf("coverage test run failed: %w", err)
 		}
 		if code != 0 {
-			return &errs.SilentExitError{Code: code}
+			return &errs.SilentExitError{Code: 1}
 		}
 		return nil
 	}

@@ -14,14 +14,14 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-func (c *client) deploymentPolicies(ctx context.Context, base, envName string) (matched bool, others []ghBranchPolicy, err error) {
+func (c *client) deploymentPoliciesFor(ctx context.Context, base, envName, wantType, wantName string) (matched bool, others []ghBranchPolicy, err error) {
 	encoded := url.PathEscape(envName)
 	items, err := apiGetTyped[[]ghBranchPolicy](ctx, c, base+"/environments/"+encoded+"/deployment-branch-policies?per_page=100", true, "branch_policies", base+"/environments/"+encoded)
 	if err != nil {
 		return false, nil, err
 	}
 	for _, item := range items {
-		if item.Type == "tag" && item.Name == releaseTags {
+		if item.Type == wantType && item.Name == wantName {
 			matched = true
 		} else {
 			others = append(others, item)
@@ -208,6 +208,8 @@ func (c *client) inspectActions(ctx context.Context, base string, public bool, s
 
 type publishingInfo struct {
 	environments               map[string]envInfo
+	productionEnv              *envInfo
+	productionProblems         []string
 	otherPolicies              map[string][]ghBranchPolicy
 	missingTagPolicies         map[string]struct{}
 	publishes                  bool
@@ -215,33 +217,42 @@ type publishingInfo struct {
 	immutableReleasesAvailable bool
 }
 
-func (c *client) fetchPublishingEnvs(ctx context.Context, base string, public bool) (map[string]envInfo, bool, error) {
+func (c *client) fetchPublishingEnvs(ctx context.Context, base string, public bool) (map[string]envInfo, *envInfo, bool, error) {
 	envs := make(map[string]envInfo)
+	var prodEnv *envInfo
 	items, err := apiGetTyped[[]ghEnvironment](ctx, c, base+"/environments?per_page=100", true, "environments", base+"/environments")
 	if err != nil {
 		if errors.Is(err, errForbidden) && !public {
-			return envs, false, nil
+			return envs, nil, false, nil
 		}
-		return envs, false, err
+		return envs, nil, false, err
 	}
 	for i := range items {
 		item := &items[i]
 		lower := strings.ToLower(item.Name)
+		if lower == productionEnvName {
+			if prodEnv != nil {
+				return nil, nil, false, fmt.Errorf("%s/environments: duplicate environment matching %q", base, lower)
+			}
+			prod := envInfo{key: lower, name: item.Name, raw: item}
+			prodEnv = &prod
+			continue
+		}
 		if slices.Contains(publishingEnvironments, lower) {
 			if _, dup := envs[lower]; dup {
-				return nil, false, fmt.Errorf("%s/environments: duplicate environment matching %q", base, lower)
+				return nil, nil, false, fmt.Errorf("%s/environments: duplicate environment matching %q", base, lower)
 			}
 			envs[lower] = envInfo{key: lower, name: item.Name, raw: item}
 		}
 	}
-	return envs, true, nil
+	return envs, prodEnv, true, nil
 }
 
 func (c *client) inspectEnvPolicies(ctx context.Context, base string, env envInfo) (relTags bool, others []ghBranchPolicy, err error) {
 	if env.raw == nil || env.raw.DeploymentBranchPolicy == nil || env.raw.DeploymentBranchPolicy.CustomBranchPolicies == nil || !*env.raw.DeploymentBranchPolicy.CustomBranchPolicies {
 		return false, nil, nil
 	}
-	return c.deploymentPolicies(ctx, base, env.name)
+	return c.deploymentPoliciesFor(ctx, base, env.name, "tag", releaseTags)
 }
 
 func (c *client) inspectEnvSecrets(ctx context.Context, base, envName string) (map[string]bool, error) {
@@ -259,16 +270,84 @@ func (c *client) inspectEnvSecrets(ctx context.Context, base, envName string) (m
 	return present, nil
 }
 
-func (c *client) inspectPublishing(ctx context.Context, base string, public bool, secrets []string, state *BaselineState) (publishingInfo, error) {
+func partitionSecretTargets(targets []secretTarget) (releaseTargets, prodTargets []secretTarget) {
+	for _, t := range targets {
+		switch t.Env {
+		case releaseEnvName:
+			releaseTargets = append(releaseTargets, t)
+		case productionEnvName:
+			prodTargets = append(prodTargets, t)
+		}
+	}
+	return releaseTargets, prodTargets
+}
+
+func (c *client) inspectReleaseSecrets(ctx context.Context, base string, releaseTargets []secretTarget, info *publishingInfo, state *BaselineState) error {
+	if len(releaseTargets) == 0 || !info.environmentsAvailable {
+		return nil
+	}
+	present := make(map[string]bool)
+	if relEnv, hasRel := info.environments[releaseEnvName]; hasRel {
+		var err error
+		present, err = c.inspectEnvSecrets(ctx, base, relEnv.name)
+		if err != nil {
+			return err
+		}
+	} else {
+		info.missingTagPolicies[releaseEnvName] = struct{}{}
+		state.EnvironmentReleaseTagsOnly[releaseEnvName] = false
+	}
+	for _, t := range releaseTargets {
+		state.EnvironmentSecrets[t] = present[t.Name]
+	}
+	return nil
+}
+
+func (c *client) inspectProductionSecrets(ctx context.Context, base, defaultBranch string, prodTargets []secretTarget, info *publishingInfo, state *BaselineState) error {
+	if len(prodTargets) == 0 || !info.environmentsAvailable {
+		return nil
+	}
+	if info.productionEnv == nil {
+		info.productionProblems = append(info.productionProblems, "environment production: missing; create it locked to default branch before syncing secrets")
+		return nil
+	}
+	hasCustom := info.productionEnv.raw != nil &&
+		info.productionEnv.raw.DeploymentBranchPolicy != nil &&
+		eqBool(info.productionEnv.raw.DeploymentBranchPolicy.CustomBranchPolicies, true) &&
+		!eqBool(info.productionEnv.raw.DeploymentBranchPolicy.ProtectedBranches, true)
+	matched := false
+	var others []ghBranchPolicy
+	if hasCustom && defaultBranch != "" {
+		var err error
+		matched, others, err = c.deploymentPoliciesFor(ctx, base, info.productionEnv.name, "branch", defaultBranch)
+		if err != nil {
+			return err
+		}
+	}
+	if !hasCustom || !matched || len(others) > 0 {
+		info.productionProblems = append(info.productionProblems, fmt.Sprintf("environment %s: must enforce custom deployment policy restricted strictly to default branch %q before syncing secrets", info.productionEnv.name, defaultBranch))
+	}
+	present, err := c.inspectEnvSecrets(ctx, base, info.productionEnv.name)
+	if err != nil {
+		return err
+	}
+	for _, t := range prodTargets {
+		state.EnvironmentSecrets[t] = present[t.Name]
+	}
+	return nil
+}
+
+func (c *client) inspectPublishing(ctx context.Context, base, defaultBranch string, public bool, targets []secretTarget, state *BaselineState) (publishingInfo, error) {
 	info := publishingInfo{
 		otherPolicies:              make(map[string][]ghBranchPolicy),
 		missingTagPolicies:         make(map[string]struct{}),
 		immutableReleasesAvailable: true,
 	}
 	state.EnvironmentReleaseTagsOnly = make(map[string]bool)
-	state.EnvironmentSecrets = make(map[string]bool)
+	state.EnvironmentSecrets = make(map[secretTarget]bool)
+	releaseTargets, prodTargets := partitionSecretTargets(targets)
 	var err error
-	info.environments, info.environmentsAvailable, err = c.fetchPublishingEnvs(ctx, base, public)
+	info.environments, info.productionEnv, info.environmentsAvailable, err = c.fetchPublishingEnvs(ctx, base, public)
 	if err != nil {
 		return info, err
 	}
@@ -278,7 +357,7 @@ func (c *client) inspectPublishing(ctx context.Context, base string, public bool
 	}
 	hasReleases := len(rels) > 0
 	state.Releases = hasReleases
-	info.publishes = hasReleases || len(info.environments) > 0 || len(secrets) > 0
+	info.publishes = hasReleases || len(info.environments) > 0 || len(releaseTargets) > 0
 	if public || info.publishes {
 		imm, ierr := c.enabled(ctx, base+"/immutable-releases", false)
 		switch {
@@ -301,20 +380,11 @@ func (c *client) inspectPublishing(ctx context.Context, base string, public bool
 		}
 		state.EnvironmentReleaseTagsOnly[key] = relTags && len(others) == 0
 	}
-	if len(secrets) > 0 && info.environmentsAvailable {
-		present := make(map[string]bool)
-		if relEnv, hasRel := info.environments[releaseEnvName]; hasRel {
-			present, err = c.inspectEnvSecrets(ctx, base, relEnv.name)
-			if err != nil {
-				return info, err
-			}
-		} else {
-			info.missingTagPolicies[releaseEnvName] = struct{}{}
-			state.EnvironmentReleaseTagsOnly[releaseEnvName] = false
-		}
-		for _, name := range secrets {
-			state.EnvironmentSecrets[name] = present[name]
-		}
+	if err := c.inspectReleaseSecrets(ctx, base, releaseTargets, &info, state); err != nil {
+		return info, err
+	}
+	if err := c.inspectProductionSecrets(ctx, base, defaultBranch, prodTargets, &info, state); err != nil {
+		return info, err
 	}
 	return info, nil
 }
@@ -375,7 +445,22 @@ func (c *client) inspectProtection(ctx context.Context, base, branch string, pub
 	return info, nil
 }
 
-func (c *client) inspect(ctx context.Context, repository string, secrets []string) (repoState, error) {
+func (c *client) preInspectWorkflows(ctx context.Context, base string, public bool, discoverSecrets []string, actionsSt *BaselineState) (ghActionsPermissions, []secretTarget, []string, error) {
+	actions, err := c.inspectActions(ctx, base, public, actionsSt)
+	if err != nil {
+		return ghActionsPermissions{}, nil, nil, err
+	}
+	if actions.Enabled == nil || !*actions.Enabled {
+		return actions, nil, nil, nil
+	}
+	targets, problems, err := c.discoverWorkflowSecrets(ctx, base, discoverSecrets)
+	if err != nil {
+		return ghActionsPermissions{}, nil, nil, err
+	}
+	return actions, targets, problems, nil
+}
+
+func (c *client) inspect(ctx context.Context, repository string, targets []secretTarget, discoverSecrets []string) (repoState, error) {
 	base := "repos/" + repository
 	repo, err := apiGetTyped[ghRepoResponse](ctx, c, base, false, "", base)
 	if err != nil {
@@ -383,16 +468,23 @@ func (c *client) inspect(ctx context.Context, repository string, secrets []strin
 	}
 	public := repo.Visibility == "public"
 	var (
-		vulnAlerts bool
-		autoSec    bool
-		actions    ghActionsPermissions
-		pub        publishingInfo
-		prot       protectionInfo
-		pvrEnabled *bool
-		actionsSt  BaselineState
-		pubSt      BaselineState
-		protSt     BaselineState
+		vulnAlerts       bool
+		autoSec          bool
+		actions          ghActionsPermissions
+		pub              publishingInfo
+		prot             protectionInfo
+		pvrEnabled       *bool
+		actionsSt        BaselineState
+		pubSt            BaselineState
+		protSt           BaselineState
+		workflowProblems []string
 	)
+	if len(discoverSecrets) > 0 {
+		actions, targets, workflowProblems, err = c.preInspectWorkflows(ctx, base, public, discoverSecrets, &actionsSt)
+		if err != nil {
+			return repoState{}, err
+		}
+	}
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		var gerr error
@@ -404,14 +496,16 @@ func (c *client) inspect(ctx context.Context, repository string, secrets []strin
 		autoSec, gerr = c.enabled(gctx, base+"/automated-security-fixes", false)
 		return gerr
 	})
+	if len(discoverSecrets) == 0 {
+		g.Go(func() error {
+			var gerr error
+			actions, gerr = c.inspectActions(gctx, base, public, &actionsSt)
+			return gerr
+		})
+	}
 	g.Go(func() error {
 		var gerr error
-		actions, gerr = c.inspectActions(gctx, base, public, &actionsSt)
-		return gerr
-	})
-	g.Go(func() error {
-		var gerr error
-		pub, gerr = c.inspectPublishing(gctx, base, public, secrets, &pubSt)
+		pub, gerr = c.inspectPublishing(gctx, base, repo.DefaultBranch, public, targets, &pubSt)
 		return gerr
 	})
 	if public {
@@ -479,10 +573,15 @@ func (c *client) inspect(ctx context.Context, repository string, secrets []strin
 	}
 	return repoState{
 		repository:                 repository,
+		defaultBranch:              repo.DefaultBranch,
 		public:                     public,
 		secretScanning:             hasSS,
 		actions:                    actions,
 		environments:               pub.environments,
+		productionEnv:              pub.productionEnv,
+		secretTargets:              targets,
+		workflowProblems:           workflowProblems,
+		productionProblems:         pub.productionProblems,
 		publishes:                  pub.publishes,
 		otherPolicies:              pub.otherPolicies,
 		ownedRulesets:              prot.owned,

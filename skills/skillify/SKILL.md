@@ -30,10 +30,10 @@ rg -m1 '^description:' ~/.agents/skills/*/SKILL.md .agents/skills/*/SKILL.md
 
 ### 4. Validate and probe
 
-- Run repo skill checks and verify behavior per [evaluation](references/evaluation.md), then report path, description, and scope.
+- Run repo skill checks and verify behavior per [evaluation and probes](references/package-rules.md#evaluation-and-probes), then report path, description, and scope.
 
 ```bash
-mise run check:skills
+mise run check:agents
 # outside fmind/dot:
 gh skill publish --dry-run .agents/skills
 ```
@@ -49,7 +49,5 @@ gh skill publish --dry-run .agents/skills
 
 ## Documentation
 
-- [Agent Skills specification](https://agentskills.io/specification)
-- [gh skill](https://cli.github.com/manual/gh_skill)
-- [Evaluation](references/evaluation.md)
+- [package-rules](references/package-rules.md)
 - [humanize](../humanize/SKILL.md)

@@ -92,11 +92,13 @@ func LocalGitEnvVars() []string {
 
 // InteractiveOptions configures an interactive subprocess execution.
 type InteractiveOptions struct {
-	Dir    string
-	Stdin  io.Reader
-	Stdout io.Writer
-	Stderr io.Writer
-	Env    map[string]string
+	Dir      string
+	Stdin    io.Reader
+	Stdout   io.Writer
+	Stderr   io.Writer
+	Env      map[string]string
+	UnsetEnv []string
+	ExactEnv bool
 }
 
 // Runner executes external commands with bounded lifetimes and clean teardown.
@@ -376,7 +378,7 @@ func (r OSRunner) Interactive(ctx context.Context, args []string, opts Interacti
 	//nolint:gosec // G204: central argv-only interactive wrapper with no shell interpolation.
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = opts.Dir
-	cmd.Env = buildEnv(opts.Env, nil, false)
+	cmd.Env = buildEnv(opts.Env, opts.UnsetEnv, opts.ExactEnv)
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr

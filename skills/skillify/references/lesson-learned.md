@@ -5,7 +5,7 @@ description: "Turn session corrections and decisions into minimal edits to check
 
 # Lesson Learned
 
-Route durable session lessons to one canonical owner without rule bloat.
+Route durable session lessons to one canonical owner without rule bloat ([manifesto](https://gist.github.com/dexhorthy/4cc96f01be5b1208519e75dad250a948)).
 
 ## Workflow
 
@@ -23,7 +23,7 @@ rg -i '<keyword>' AGENTS.md ~/.agents/AGENTS.md ~/.agents/skills/*/ .agents/skil
 ### 2. Select one owner, strongest first
 
 - **Hard mechanical gate**: Encode binary invariants in `ast-grep`, linters, tests, or code defaults.
-- **Advisory sensor vs hard check**: Use exit-`0` warnings for continuous proxies (LOC, token targets), reserving hard CI failures for binary gates like `dot context --check` and Vale rules.
+- **Advisory vs hard check**: Use exit-`0` warnings for proxies (LOC, token targets), keeping hard CI failures for binary gates like `dot context --check` and Vale.
 - **Owning skill or reviewer**: Route judgment to the owning skill via [skillify](../SKILL.md) or the relevant `fmind-review-*` rubric.
 - **Instructions or log**: Put repo invariants in project `AGENTS.md`, persona defaults in `dot_agents/AGENTS.md`, and dated decisions in [bf](../../bf/SKILL.md).
 
@@ -35,18 +35,12 @@ rg -i '<keyword>' AGENTS.md ~/.agents/AGENTS.md ~/.agents/skills/*/ .agents/skil
 
 ```bash
 dot context --source . --project .
-mise run check:skills
+mise run check:agents
 ```
 
 ## Gotchas
 
 - **Say "no lesson" plainly**: Report nothing to promote when nothing durable changed.
-- **Avoid host-only stores**: Keep durable rules out of single-host memory (like Claude `memory/`) and global `agy` `/learn` (`~/.gemini/GEMINI.md` is overwritten by `chezmoi apply --force`).
+- **Avoid host-only stores**: Skip single-host memory (like Claude `memory/`) and global `agy` `/learn` because `chezmoi apply --force` overwrites `~/.gemini/GEMINI.md`.
 - **Scope proposals**: Approve `learning_proposal.md` only at project scope and land global rules in `fmind/dot`.
-
-## Documentation
-
-- [skillify](../SKILL.md)
-- [trim](trim.md)
-- [AGENTS.md guidance](../../docs/references/repository/agents.md)
-- [No AI Slop: A Manifesto](https://gist.github.com/dexhorthy/4cc96f01be5b1208519e75dad250a948)
+- **Related**: [trim](trim.md) and [AGENTS.md guidance](../../docs/references/repository/GUIDE.md#agentsmd-guidance).

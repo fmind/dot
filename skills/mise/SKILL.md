@@ -31,7 +31,7 @@ mise run <task>
 <!-- guides:start -->
 
 - [dprint](references/dprint.md): Configure and format JSON, Markdown, TOML, and YAML with dprint.
-- [upgrade-tools](references/upgrade-tools/GUIDE.md): Upgrade one repo's mise tools, uv deps, Actions, images.
+- [upgrade-tools](references/upgrade-tools.md): Upgrade one repo's mise tools, uv deps, Actions, images.
 
 <!-- guides:end -->
 
@@ -44,7 +44,5 @@ mise run <task>
 
 ## Documentation
 
-- [mise](https://mise.jdx.dev)
-- [Tasks](https://mise.jdx.dev/tasks/)
 - [lefthook](../git-delivery/references/lefthook.md)
 - [github/ci-cd](../github/references/ci-cd/GUIDE.md)

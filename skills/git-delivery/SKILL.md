@@ -49,18 +49,14 @@ Deliver only authorized changes while preserving the index, branch state, and en
 
 <!-- guides:start -->
 
-- [commit-and-push](references/commit-and-push.md): Stage, commit, push, and recover hook failures within the authorized scope.
+- [commit-and-push](references/commit-and-push.md): Stage, commit, push, heal hooks, and resolve conflicts within authorized scope.
 - [lefthook](references/lefthook.md): Configure local Lefthook Git hooks via mise tasks.
 - [release](references/release/GUIDE.md): Prepare, publish when requested, or verify versioned releases.
-- [resolve-conflicts](references/resolve-conflicts.md): Resolve Git merge or rebase conflicts by both sides' intent and verify the result.
 - [worktree](references/worktree.md): Create Git branches, worktrees, or isolated snapshots of uncommitted work.
 
 <!-- guides:end -->
 
 ## Documentation
 
-- [Git reference](https://git-scm.com/docs)
-- [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
-- [Git LFS](https://git-lfs.com/)
 - [github](../github/SKILL.md)
 - [subagent](../subagent/SKILL.md)

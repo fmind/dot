@@ -19,7 +19,7 @@ Build ML workflows and statistical analyses from exploration to evaluated delive
 
 <!-- guides:start -->
 
-- [analytics](references/analytics.md): Design and audit KPI analyses and A/B experiments: power, SRM, bias, causality, uncertainty.
+- [analytics](references/analytics.md): Audit KPI analyses and A/B studies: evidence scope, UTC snapshot bounds, row attrition, and reproducible stack.
 - [gpu-and-serving](references/gpu-and-serving.md): PyTorch CUDA/CPU uv indexes, safetensors, and bounded vLLM GPU serving.
 - [marimo](references/marimo.md): Reactive marimo Python notebooks and apps, export, and agent pairing.
 - [mlflow](references/mlflow.md): Track MLflow experiments, lineage, and GenAI evals, and evaluate, alias-promote, or roll back models.
@@ -32,5 +32,5 @@ Build ML workflows and statistical analyses from exploration to evaluated delive
 
 - [python](../python/SKILL.md)
 - [sql](../sql/SKILL.md)
-- [databricks](../cloud-ops/references/databricks.md)
-- [hf](../cloud-ops/references/hf.md)
+- [databricks](../cloud-ops/references/cloud-data.md#databricks)
+- [hf](../cloud-ops/references/saas-ops.md#hugging-face)

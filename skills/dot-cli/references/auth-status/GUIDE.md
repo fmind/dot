@@ -22,7 +22,7 @@ dot doctor --deep --json | jq -c '.checks[] | select(.group == "auth") | {name, 
 ### 2. Check granted scopes against policy
 
 - Compare live grants against [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) (`GitHubScopes`, `WorkspaceScopes`, `GCPADCScopes`) and `~/.config/dot.yaml` (`auth.workspace.extra_scopes`).
-- Report missing or excess grants with exact remediation commands (`dot login github`, `gh auth refresh -h github.com --remove-scopes <scopes>`, or `dot login workspace --force`).
+- Report missing or excess grants with exact remediation commands (`dot login github`, `gh auth refresh --remove-scopes`, or `dot login workspace --force`).
 
 ```bash
 gh auth status --active --hostname github.com
@@ -53,21 +53,15 @@ jq -r 'select(has("accessToken")) | .expiresAt' ~/.aws/sso/cache/*.json
 
 ### Secret redaction
 
-- **Never print CLI tokens**: Forbid `print-access-token`, `gh auth token`, `gws auth export`, `az account get-access-token`, `databricks auth token`, and `databricks auth describe --sensitive`.
-- **Never print API keys**: Forbid `hf auth token`, `kaggle auth print-access-token`, `kaggle config view`, `aws configure export-credentials`, `pup auth token`, `pup api-keys`, `pup app-keys`, and `--show-token`.
+- **Never print CLI tokens**: Forbid `print-access-token`, `gh auth token`, `gws auth export`, `az account get-access-token`, and `databricks auth token`.
+- **Never print API keys**: Forbid `hf auth token`, `kaggle config view`, `aws configure export-credentials`, `pup auth token`, `pup api-keys`, and `--show-token`.
+- **Never dump sensitive flags**: Also forbid `databricks auth describe --sensitive`, `kaggle auth print-access-token`, and `pup app-keys`.
 - **Never dump secret managers**: Forbid `vault print token`, unfiltered `vault token lookup` (exposes `.data.id`), `bw get`, and `bw unlock --raw`.
 - **Never read token files**: Skip `~/.sonar/sonarqube-cli/tokens.json`, `~/.config/configstore/firebase-tools.json`, `~/.config/pup/`, and Cloudflare config tokens.
 
 ### Probe behavior
 
-- **`gh` exit `0` quirk**: `gh auth status --json` can exit `0` on auth failure, so inspect both JSON output and stderr.
+- **`gh` exit `0` quirk**: Omit `--json` for exit-code gating. If passing `--json`, inspect both JSON stdout and stderr because it can exit `0` on auth failure.
 - **`vault` exit `2` quirk**: `vault status -format=json` exits `2` when sealed, which differs from unauthenticated or error exit `1`.
 - **`bw` TTY prompt quirk**: Pass `bw --nointeraction` so Bitwarden never hangs on a TTY prompt.
 - **Strictly read-only**: Logging in, switching accounts, changing scopes, or editing `dot` config requires user action.
-
-## Documentation
-
-- [Provider probes and env overrides](providers.md)
-- [gh auth status](https://cli.github.com/manual/gh_auth_status)
-- [gcloud auth](https://docs.cloud.google.com/sdk/gcloud/reference/auth)
-- [AWS SSO](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html)

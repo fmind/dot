@@ -17,27 +17,20 @@ CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-de
 
 ### 2. Add CD, linting, and Dependabot
 
-- Copy package templates via [cd-packages](cd-packages.md) or image/Pages templates via [cd-deploy](cd-deploy.md).
+- Copy package, image, or Pages CD templates via [cd](cd.md).
 - Copy [arbitre.yaml](../../templates/arbitre.yaml) and [dependabot.yml](../../templates/dependabot.yml), calling local actions via `$/` per [arbitre](../arbitre.md) and [dependabot](../dependabot.md).
 - Run `mise run all` per the [dirty-tree rule](../../../mise/SKILL.md#gotchas) and risk-gated review per [subagent](../../../subagent/SKILL.md) on workflow or OIDC changes.
 
 ## Principles
 
-- **Simple locked steps**: One short `mise run <task>` per `run:`, `permissions: {}` at top level, `MISE_LOCKED: "1"`, `MISE_LOCKED_VERIFY_PROVENANCE: "1"` (`cache: false`), `UV_LOCKED: "1"`, and `UV_NO_EDITABLE: "1"`.
+- **Simple locked steps**: Use one `mise run <task>` per `run:`, top-level `permissions: {}`, `UV_LOCKED: "1"`, and `UV_NO_EDITABLE: "1"`.
+- **Locked provenance**: Follow [tool-versions](../../../mise/references/tool-versions.md) for `MISE_LOCKED` and uncached provenance verification.
 - **Libraries (opt-in)**: Add `compat` (`requires-python` floor) and `lowest` (`--resolution lowest-direct`) jobs on published Python libraries.
-- **Immutable pins**: Pin actions to `<owner>/<repo>@<sha> # vX.Y.Z`, splitting monthly Dependabot bumps from planned [upgrade-tools](../../../mise/references/upgrade-tools/GUIDE.md).
+- **Immutable pins**: Pin actions to `<owner>/<repo>@<sha> # vX.Y.Z`, splitting monthly Dependabot bumps from planned [upgrade-tools](../../../mise/references/upgrade-tools.md).
 
 ## Gotchas
 
 - **Injection and history scans**: Bind `${{ ... }}` via `env:` per [arbitre](../arbitre.md), and keep `fetch-depth: 0` secret scans in `security.yml` with `timeout-minutes`.
-- **Untrusted PRs**: Default to read-only jobs without secrets or `id-token: write`, proving findings locally per [code-security](../../../code-security/references/code-review/GUIDE.md).
+- **Untrusted PRs**: Default to read-only jobs without secrets or `id-token: write`, proving findings locally per [code-security](../../../code-security/references/code-review.md).
 - **Composite actions**: Under `sha_pinning_required`, nested `@v*` actions fail, so call CLIs directly.
 - **`gh-aw` supply chain**: Pin `gh extension install github/gh-aw --pin <tag>`, review `*.lock.yml`, and bound runs with `staged: true`, `max-turns`, and credit caps.
-
-## Documentation
-
-- [GitHub Actions](https://docs.github.com/en/actions)
-- [Trusted Publishers](https://docs.pypi.org/trusted-publishers/)
-- [gh-aw](https://github.com/github/gh-aw)
-- [python/foundation](../../../python/references/foundation/GUIDE.md)
-- [containerize](../../../infra/references/containerize/GUIDE.md)

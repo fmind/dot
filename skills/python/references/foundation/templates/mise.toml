@@ -26,15 +26,15 @@ uv = "uv run --locked"
 
 [tools]
 # Scaffold selectors: replace with exact baseline pins before locking and installation.
-arbitre = "latest"
-betterleaks = "latest"
-dprint = "latest"
-lefthook = "latest"
-lychee = "latest"
+arbitre = { version = "latest", os = ["linux", "macos"] }
+betterleaks = { version = "latest", os = ["linux", "macos"] }
+dprint = { version = "latest", os = ["linux", "macos"] }
+lefthook = { version = "latest", os = ["linux", "macos"] }
+lychee = { version = "latest", os = ["linux", "macos"] }
 # Default 3.15 for greenfield apps, CLIs, and services. Use 3.14 only for public PyPI libraries needing n-1 consumers.
 python = "3.15"
 # Used implicitly by arbitre (check) to lint workflow run: scripts.
-shellcheck = "latest"
+shellcheck = { version = "latest", os = ["linux", "macos"] }
 uv = "latest"
 
 [tasks.all]
@@ -101,11 +101,10 @@ env.TZ = "UTC"
 run = "{{vars.uv}} pytest"
 
 [tasks.upgrade]
-description = "Upgrade Python dependencies, mise pins, GitHub Actions SHAs, and dprint plugins"
+description = "Upgrade Python dependencies, GitHub Actions SHAs, and dprint plugins"
 env = { UV_MALWARE_CHECK = "1" }
 run = [
   "uv sync --all-groups --upgrade",
-  "dot tool mise upgrade",
   "arbitre update --apply",
   "dprint config update --minimum-dependency-age P2D --yes",
 ]

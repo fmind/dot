@@ -7,27 +7,34 @@ description: "Draft and build Google Docs, Sheets, Slides (including editable UI
 
 Turn an approved [draft](references/draft.md) or direct brief into a finished deliverable across Docs, Sheets, Slides, Gmail drafts (never send), or offline HTML.
 
-Follow [humanize](../humanize/SKILL.md) for alignment, voice, and pre-send gates, [calibrate](../humanize/references/calibrate/GUIDE.md) when framing is open, and [diagrams-as-code](../diagrams-as-code/SKILL.md) for visuals.
+Follow [humanize](../humanize/SKILL.md) for alignment, voice, and pre-send gates, [calibrate](../humanize/references/calibrate.md) when framing is open, and [diagrams-as-code](../diagrams-as-code/SKILL.md) for visuals.
 
 Keep this skill focused on channel plumbing ([gws](../gws/SKILL.md), `077` scratch dirs, verified uploads).
 
 ## Moving from draft to write
 
-Run [draft](references/draft.md) first and wait for approval on big decks or multi-section docs with an unlocked narrative, then finalize without expanding approved copy unless asked.
+Run [draft](references/draft.md) first and wait for approval on big decks or multi-section docs with an unlocked narrative.
 
-### 1. Verify claims and live Drive state
+Finalize without expanding approved copy unless asked.
 
-- Confirm every figure, version, date, and URL live, and keep public traceability links in slide speaker notes or bottom source notes.
-- Check `modifiedTime` via `gws drive files get` before editing any existing Workspace file so cached snapshots never overwrite collaborator edits.
+### 1. Isolate scratch and verify live Drive state
+
+- Create a private `077` scratch directory with an `EXIT` trap for every `gws` call and draft artifact.
+- Confirm every figure, version, date, and URL live, keeping traceability links in speaker notes or bottom source notes.
+- Check live `modifiedTime` via `gws drive files get` (`supportsAllDrives: true`) before editing any Workspace file so snapshots never overwrite collaborator edits.
+
+```bash
+umask 077 && SCRATCH="$(mktemp -d)" && trap 'rm -rf "$SCRATCH"' EXIT
+gws drive files get --params "$(jq -n --arg id "$FILE_ID" '{fileId:$id,supportsAllDrives:true,fields:"id,name,mimeType,modifiedTime"}')" --format json
+```
 
 ### 2. Capture real visuals
 
-- Replace capture placeholders with real screenshots or VHS terminal demos.
-- Ask the user for a screenshot only as a last resort.
+- Replace capture placeholders with real screenshots or VHS terminal demos, asking the user for a screenshot only as a last resort.
 
 ### 3. Remove draft markers
 
-- Strip `DRAFT` badges and `[DRAFT]` chart stamps once verified, then inspect rendered exports directly.
+- Strip `[DRAFT] ` title prefixes and visible `DRAFT` pills or chart stamps once verified, then inspect rendered exports directly.
 
 ## Task guides
 
@@ -45,13 +52,8 @@ Run [draft](references/draft.md) first and wait for approval on big decks or mul
 
 ## Documentation
 
-### Planning and voice
-
 - [humanize](../humanize/SKILL.md): Simplicity rules and golden examples.
 - [estimate](../estimate/SKILL.md): Commercial proposals and pricing memos.
 - [subagent](../subagent/SKILL.md): Read-only adversarial review gates.
-
-### Channels and inputs
-
 - [gws](../gws/SKILL.md): Google Workspace CLI and Drive uploads.
 - [diagrams-as-code](../diagrams-as-code/SKILL.md): Diagrams, charts, and terminal demos.

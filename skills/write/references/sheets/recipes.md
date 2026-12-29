@@ -2,7 +2,7 @@
 
 Schema-verified `gws sheets` payloads for safe value writes, native Tables, gradient scales, filter-safe column widths, and error-token readback.
 
-Run all `gws` calls from a private `.env`-free `$SCRATCH` directory.
+Run all `gws` calls from the `$SCRATCH` directory in [write](../../SKILL.md#1-isolate-scratch-and-verify-live-drive-state).
 
 ## 1. Split `RAW` Data and `USER_ENTERED` Formulas
 
@@ -25,7 +25,7 @@ gws sheets spreadsheets values batchUpdate \
 
 ## 2. Native Table, Gradient Scale, and Column Widths
 
-Apply `addTable`, single-hue `gradientRule` (`#FFFFFF` to `#D2E3FC`), and explicit filter-safe `pixelSize` widths (`+36` to `+44px` beyond header text) via `spreadsheets.batchUpdate`:
+Apply `addTable`, single-hue `gradientRule` (`#FFFFFF` to `#D2E3FC`), and filter-safe `pixelSize` widths (`+36` to `+44px` beyond header text):
 
 ```json
 {
@@ -90,8 +90,3 @@ resp="$(
 printf '%s\n' "$resp" \
   | jq -e '[.. | strings | select(test("^#(REF!|NAME\\?|VALUE!|DIV/0!|N/A|NUM!|NULL!|ERROR!)$"))] | length == 0'
 ```
-
-## Documentation
-
-- [Sheets `spreadsheets.batchUpdate`](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/batchUpdate)
-- [Sheets Tables](https://developers.google.com/workspace/sheets/api/guides/tables)

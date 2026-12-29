@@ -16,5 +16,5 @@ if [ -d "${installed_dir}" ] && [ ! -L "${installed_dir}" ]; then
     [ -f "${src_dir}/${base}" ] || rm -f -- "${f}"
   done
 fi
-"${supagents}" build --strict --global --source-dir "${src_dir}"
-"${supagents}" clean --global --no-input --source-dir "${src_dir}"
+"${supagents}" build --strict --scope global --source-dir "${src_dir}"
+"${supagents}" clean --scope global --no-input --source-dir "${src_dir}"

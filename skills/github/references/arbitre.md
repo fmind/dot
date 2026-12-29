@@ -5,7 +5,7 @@ description: "Lint and audit GitHub Actions workflows and Dependabot with arbitr
 
 # arbitre
 
-Static linter and security auditor for `.github/workflows/*.{yml,yaml}`, composite actions, `.github/dependabot.{yml,yaml}`, and `actions.lock` using `.github/arbitre.yaml`.
+Static linter and security auditor for `.github/workflows/*.{yml,yaml}`, composite actions, Dependabot configs, and `actions.lock` using `.github/arbitre.yaml`.
 
 Wired into `check` and weekly `security.yml` by [ci-cd](ci-cd/GUIDE.md).
 
@@ -43,10 +43,3 @@ arbitre --fix                               # mechanical fixes (review diff)
 
 - **`pull_request_target` default block**: Scope exceptions per file via [event policy](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution).
 - **Keep `--online` off local and PR gates**: Reserve it for scheduled audits with `GH_TOKEN` to avoid the 60 req/hr unauthenticated cap.
-
-## Documentation
-
-- [arbitre](https://arbitre.jdx.dev)
-- [Rules](https://arbitre.jdx.dev/rules)
-- [Config](https://arbitre.jdx.dev/config)
-- [dependabot](dependabot.md)

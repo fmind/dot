@@ -25,8 +25,9 @@ var (
 	gitUserRe        = regexp.MustCompile(`(?m)^\s*user\s*=\s*(.+?)\s*$`)
 	wildcardSplitRe  = regexp.MustCompile(`[*?\[]`)
 	allowedEmailDoms = map[string]struct{}{
-		"example.com": {}, "example.edu": {}, "example.iam.gserviceaccount.com": {},
+		"example.com": {}, "example.edu": {}, "example.iam": {}, "example.iam.gserviceaccount.com": {},
 		"example.net": {}, "example.org": {}, "fmind.ai": {}, "fmind.dev": {},
+		"fmind.iam": {}, "fmind.iam.gserviceaccount.com": {},
 		"github.com": {}, "system.gserviceaccount.com": {}, "users.noreply.github.com": {},
 	}
 	allowedEmailSuffixes = []string{
@@ -59,6 +60,9 @@ func isAllowedEmailDomain(domain string) bool {
 		return false
 	}
 	if _, ok := allowedEmailDoms[low]; ok {
+		return true
+	}
+	if strings.HasPrefix(low, "fmind-") && (strings.HasSuffix(low, ".iam.gserviceaccount.com") || strings.HasSuffix(low, ".iam")) {
 		return true
 	}
 	dotted := "." + low

@@ -27,14 +27,12 @@ go mod init <module>
 
 Pin exact versions in `mise.toml`, swap `uv` to `gomod` in `dependabot.yml`, and uncomment `[tool_config] locked = true` after locking. Add `goreleaser` for binaries.
 
-Create isolated Go tool modfiles for `vuln` and `caps` (required by `mise run secure` and `dot check repo`):
+Create an isolated Go tool modfile for `vuln` (required by `mise run secure` and `dot check repo`):
 
 ```bash
 mkdir -p tools
 go -C tools mod init <module>/tools/govulncheck && mv tools/go.mod tools/govulncheck.mod
-go -C tools mod init <module>/tools/capslock && mv tools/go.mod tools/capslock.mod
 go get -modfile=tools/govulncheck.mod -tool golang.org/x/vuln/cmd/govulncheck
-go get -modfile=tools/capslock.mod -tool github.com/google/capslock/cmd/capslock
 ```
 
 ### 3. Copy profile sources

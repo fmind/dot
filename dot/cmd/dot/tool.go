@@ -27,7 +27,7 @@ func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:                      "baseline",
 				Usage:                     "Check or apply the solo-maintainer GitHub settings baseline",
 				ArgsUsage:                 "[OWNER/REPO]",
-				Description:               "Defaults to a GET-only check; writes idempotently only with --apply. Always emits JSON on stdout and JSON error envelopes on stderr.\n\nExamples: dot tool github baseline owner/repo · dot tool github baseline --owner fmind --apply · dot tool github baseline owner/repo --secret HOMEBREW_TAP_TOKEN",
+				Description:               "Defaults to a GET-only check; writes idempotently only with --apply. Always emits JSON on stdout and JSON error envelopes on stderr.\n\nExamples: dot tool github baseline owner/repo · dot tool github baseline --owner fmind --apply · dot tool github baseline --owner fmind --secret WORKFLOW_DISPATCH_TOKEN --apply",
 				DisableSliceFlagSeparator: true,
 				Metadata:                  alwaysJSONMeta(false),
 				Flags: []cli.Flag{
@@ -36,7 +36,7 @@ func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 					&cli.BoolFlag{Name: "apply", Usage: "Apply baseline settings before reading back"},
 					&cli.BoolFlag{Name: "check", Usage: "Only read back and compare (default; GET requests only)"},
 					&cli.StringSliceFlag{Name: "disable", Usage: "Turn a sidebar feature off (repeatable: issues, wiki, projects, discussions)"},
-					&cli.StringSliceFlag{Name: "secret", Usage: "Ensure GitHub 'release' environment secret NAME exists (sync from dot secret on --apply; repeatable)"},
+					&cli.StringSliceFlag{Name: "secret", Usage: "Ensure GitHub environment secret exists (NAME or ENV:NAME on one repo; NAME auto-discovers workflow environments in --owner mode; syncs from dot secret on --apply; repeatable)"},
 					&cli.BoolFlag{Name: "skip-sha-pinning", Usage: "Leave the SHA-pin requirement unchanged"},
 					alwaysJSONFlag(),
 					quietFlag(),

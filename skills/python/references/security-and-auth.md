@@ -5,66 +5,26 @@ description: "Implement OIDC/OAuth2, JWT, Argon2id, webhook HMAC, CSRF, and HTTP
 
 # Web Security, Auth, & Boundaries
 
-Python library picks and wiring for fail-closed HTTP services and browser apps.
+Python library picks and wiring for fail-closed HTTP services. Shared contracts live in [engineering/web-security](../../engineering/references/web-security.md), and [code-review](../../code-security/references/code-review.md) owns audits.
 
-Shared contracts live in [engineering/web-security](../../engineering/references/web-security.md), while [code-review](../../code-security/references/code-review/GUIDE.md) owns audits.
+## Auth, JWT & Passwords
 
-## OIDC, OAuth2 Login, & Password Hashing
+- **`PyJWT[crypto]`**: Pin `algorithms=["RS256", "ES256"]` and verify signature, `exp` with bounded `leeway`, `iss`, and `aud`.
+- Cache JWKS with `PyJWKClient(..., cache_keys=True, lifespan=300)` over TLS, failing `401` on errors.
+- **One JWT library**: Never install both `PyJWT` and `joserfc`. Use `joserfc` alone when `authlib` is already present.
+- **OAuth2 / OIDC and JWE**: Use `authlib` (patched via `uv audit`) for auth-code plus PKCE, discovery, and JWE, keeping verifiers and nonces in server sessions.
+- **Authlib typing**: Declare `joserfc` if imported and use `authlib.integrations.httpx_client` for `httpx2`.
+- Add `types-Authlib[httpx2]` or narrow wrappers since `authlib` lacks `py.typed`.
+- **Google OIDC**: Prefer IAM `roles/run.invoker`, or validate via `google.oauth2.id_token.verify_oauth2_token`.
+- Check `https://accounts.google.com`, `email_verified`, service account email, and audience URL.
+- **Password hashing**: Use `argon2-cffi` (`argon2.PasswordHasher()`, `verify`, `check_needs_rehash`).
+- Never use `passlib` or raw SHA digests, and add `pwdlib[argon2]` only for legacy bcrypt migrations.
 
-### JWT and JWKS verification
+## Webhooks, Headers, SSRF & Policy Proofs
 
-- **`PyJWT[crypto]`**: Pin explicit `algorithms=["RS256", "ES256"]` and verify signature, `exp` with bounded `leeway`, `iss`, and `aud` per [engineering/web-security](../../engineering/references/web-security.md#auth-oidc-and-passwords).
-- **One JWT library**: Never install both `PyJWT` and `joserfc`, using `joserfc` alone when `authlib` is already present.
-- **JWKS cache**: Use `PyJWKClient(..., cache_keys=True, lifespan=300)` over TLS, failing `401` on errors.
-
-### OAuth2, OIDC, and Cloud Run
-
-- **OAuth2 / OIDC and JWE**: Use `authlib` (patched against known advisories via `uv audit`) for auth-code plus PKCE, discovery, and JWE, keeping verifiers and nonces in server sessions.
-- **Authlib typing**: Declare `joserfc` if imported, use `authlib.integrations.httpx_client` for `httpx2`, and add `types-Authlib[httpx2]` or narrow wrappers since `authlib` lacks `py.typed`.
-- **Google OIDC**: Prefer IAM `roles/run.invoker`, or validate via `google.oauth2.id_token.verify_oauth2_token` checking `https://accounts.google.com`, `email_verified`, service account email, and audience URL.
-
-### Password hashing
-
-- **`argon2-cffi`**: Hash with `ph = argon2.PasswordHasher()`, calling `ph.verify` and `ph.check_needs_rehash`.
-- **Legacy migration**: Never use `passlib` or raw SHA digests, adding `pwdlib[argon2]` only for legacy bcrypt migrations.
-
-## Webhook Signature & Replay Defense
-
-### 1. Read raw bytes before parsing JSON
-
-- Compute HMAC-SHA256 over exact `await request.body()`, never re-serialized dicts.
-
-### 2. Compare in constant time with a replay window
-
-- Verify via `hmac.compare_digest(expected, provided)`, reject `abs(now - ts) > 300`, and persist delivery IDs for idempotency.
-
-## Sessions, CSRF, & Security Headers
-
-### Cookies and CSRF wiring
-
-- **Cookies**: Follow [engineering/web-security](../../engineering/references/web-security.md#cookies-csrf-and-security-headers) for opaque cookies (`Secure`, `HttpOnly`, `SameSite=Lax`).
-
-### Response headers
-
-- **ASGI middleware**: Attach headers, CSP, and HSTS from [engineering/web-security](../../engineering/references/web-security.md#cookies-csrf-and-security-headers) via pure ASGI middleware.
-
-## SSRF & Upload Boundaries
-
-- **Outbound URLs**: Enforce [ssrf-egress](../../code-security/references/code-review/ssrf-egress.md) with `trust_env=False`, DNS checks covering `ip.ipv4_mapped`, CGNAT, and NAT64, and IP pinning or egress proxy.
-- **Body caps and uploads**: Set `FastAPI(max_body_size=...)`, strip paths via `Path(filename).name`, and follow [engineering/web-security](../../engineering/references/web-security.md#ssrf-limits-and-uploads).
-
-## Opt-In Policy Verification
-
-Reserve formal proofs for finite, high-blast-radius authorization rules such as multi-tenant RBAC/ABAC, IAM, or agent tool permissions.
-
-- **In-process SMT (`z3-solver`)**: Prove finite invariants inside pytest such as zero cross-tenant access or deny precedence.
-- **Externalized policy (Cedar)**: Run Cedar's SMT analyzer in CI on evolving ABAC rules before deploy.
-
-## Documentation
-
-- [engineering/web-security](../../engineering/references/web-security.md)
-- [OWASP Cheat Sheets](https://cheatsheetseries.owasp.org/)
-- [PyJWT docs](https://pyjwt.readthedocs.io/en/stable/)
-- [argon2-cffi](https://argon2-cffi.readthedocs.io/)
-- [Authlib](https://docs.authlib.org/en/latest/)
-- [joserfc](https://jose.authlib.org/en/)
+- **Webhooks**: Compute HMAC-SHA256 over exact `await request.body()` (never re-serialized dicts) and compare via `hmac.compare_digest`.
+- Reject `abs(now - ts) > 300` and persist delivery IDs for idempotency.
+- **Cookies, CSRF, and headers**: Follow [engineering/web-security](../../engineering/references/web-security.md#cookies-csrf-and-security-headers) for opaque cookies, CSRF, CSP, and HSTS attached via pure ASGI middleware.
+- **SSRF and uploads**: Enforce [web-security](../../engineering/references/web-security.md#ssrf-egress) (`trust_env=False`, DNS checks for `ip.ipv4_mapped`, CGNAT, NAT64, IP pinning).
+- Set `FastAPI(max_body_size=...)` and strip upload paths via `Path(filename).name`.
+- **Opt-in policy proofs**: Prove finite high-blast-radius RBAC/ABAC or IAM invariants via `z3-solver` inside pytest or run Cedar's SMT analyzer in CI.

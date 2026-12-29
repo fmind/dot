@@ -2,7 +2,7 @@
 
 Schema-verified `gws slides` payloads and a private-image `python-pptx` starter.
 
-Run all `gws` commands from a private `.env`-free `$SCRATCH` directory.
+Run all `gws` commands from the `$SCRATCH` directory in [write](../../SKILL.md#1-isolate-scratch-and-verify-live-drive-state).
 
 ## 1. Template Copy and Safe `replaceAllText`
 
@@ -112,8 +112,3 @@ gws slides presentations get \
   --params "$(jq -n --arg id "$PRES_ID" '{presentationId:$id,fields:"slides(objectId,slideProperties/isSkipped)"}')" \
   --format json | jq '[.slides | to_entries[] | select(.value.slideProperties.isSkipped == true) | .key + 1]'
 ```
-
-## Documentation
-
-- [Slides `presentations.batchUpdate`](https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/batchUpdate)
-- [python-pptx docs](https://python-pptx.readthedocs.io/en/latest/)

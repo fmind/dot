@@ -14,9 +14,9 @@ Restart open harnesses after config changes.
 ### Zellij configuration
 
 - **Canonical source**: [dot_config/zellij/config.kdl](https://github.com/fmind/dot/blob/main/dot_config/zellij/config.kdl) sets `attention` with `idle_rule "watched"` and `track_commands true`.
-- It relies on Zellij defaults for `desktop_notifications`, `startup_card`, and `host_notification_protocol` (`"auto"`) so pane OSC alerts forward to Ghostty.
-- **PTY colors and bindings**: It forces `TERM "xterm-256color"` and binds `Alt i` (`GoToNextAttention`) and `Alt Shift i` (`ToggleSessionCard`) in `shared_among "normal" "locked"`.
-- It unbinds `Alt i` outside Normal and Locked modes and unbinds `Alt o` outside Locked mode.
+- Relies on Zellij defaults for `desktop_notifications`, `startup_card`, and `host_notification_protocol` (`"auto"`) so pane OSC alerts forward to Ghostty.
+- **PTY colors and bindings**: Forces `TERM "xterm-256color"` and binds `Alt i` (`GoToNextAttention`) and `Alt Shift i` (`ToggleSessionCard`).
+- Unbinds `Alt i` outside Normal and Locked modes and unbinds `Alt o` outside Locked mode.
 
 ### Inside Zellij (`OSC 7501` and `OSC 9;4`)
 
@@ -30,7 +30,7 @@ Restart open harnesses after config changes.
 
 ### Outside Zellij and Remote Control
 
-- **Direct terminal alerts**: Outside Zellij, `agy` (`notifications: true`), `copilot` (`terminalNotifications: true`), and optional Pi `notify.ts` (`fmind/pi-extensions`) emit `OSC 777/99` directly.
+- **Direct terminal alerts**: Outside Zellij, `agy` (`notifications: true`), `copilot` (`terminalNotifications: true`), and Pi `notify.ts` emit `OSC 777/99`.
 - **Remote Control push**: Antigravity Remote Control keeps `enableNotificationsForSpecialEvents: true`.
 
 ## Brain Session Context Hooks
@@ -38,5 +38,5 @@ Restart open harnesses after config changes.
 - **Hook lifecycle**: A brain setup can install an `agy` `SessionStart` hook in `~/.gemini/config/hooks.json` injecting a persistent `systemMessage`.
 - `PreInvocation` fires on every model call per the [Brain Framework operations guide](https://fmind.github.io/brain-framework/operations/).
 - **Permissions**: Keep `~/.gemini/config/hooks.json` at `0600` without touching host or brain hooks.
-- **Multi-tenant isolation**: Gate brain hook output on canonicalized `realpath` containment under a trusted tenant root directory (with repo owner only as an extra AND-condition).
+- **Multi-tenant isolation**: Gate brain hook output on canonicalized `realpath` under a trusted tenant root (repo owner as an extra AND-condition).
 - Keep client skills project-local per [project-setup](project-setup.md).

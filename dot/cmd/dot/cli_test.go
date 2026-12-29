@@ -94,6 +94,9 @@ func TestRunCLIInProcess(t *testing.T) {
 		{"status", "--needs-attention"},
 		{"sync", "--diff", "--quiet"},
 		{"sync", "-c", "/tmp/x.yaml"},
+		{"sync", "completions", "extra"},
+		{"sync", "completions", "--dry-run"},
+		{"sync", "completions", "-c", "/tmp/x.yaml"},
 		{"context", "-c", "/tmp/x.yaml"},
 		{"secret", "-c", "/tmp/x.yaml", "list"},
 		{"check", "mise", "-c", "/tmp/x.yaml"},
@@ -602,6 +605,7 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 		{[]string{"tool", "mise", "upgrade", "--help"}, "Examples:"},
 		{[]string{"check", "mise", "--help"}, "Examples:"},
 		{[]string{"config", "show", "--help"}, "Examples:"},
+		{[]string{"sync", "completions", "--help"}, "Examples:"},
 		{[]string{"trust", "prune", "--help"}, "Examples:"},
 	} {
 		hOut, _, rc := execCLI(tc.args...)
@@ -615,6 +619,7 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 	for _, args := range [][]string{
 		{"-c", absentCfg, "--version"},
 		{"-c", absentCfg, "sync", "--check"},
+		{"-c", absentCfg, "sync", "completions", "--check"},
 		{"-c", absentCfg, "context"},
 		{"-c", absentCfg, "secret", "list"},
 		{"-c", absentCfg, "check", "diff"},

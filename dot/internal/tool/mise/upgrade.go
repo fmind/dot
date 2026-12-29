@@ -286,8 +286,29 @@ func RunUpgrade(ctx context.Context, st *app.State, opts UpgradeOptions) error {
 	if dir == "" {
 		dir = "."
 	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("resolve %s: %w", dir, err)
+	}
+	realDir := fsx.EvalReal(absDir)
+	dirRoot, err := os.OpenRoot(realDir)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", dir, err)
+	}
+	defer func() { _ = dirRoot.Close() }()
+	tomlSnap, serr := captureSnapshot(dirRoot, "mise.toml")
+	if serr != nil {
+		return fmt.Errorf("snapshot mise.toml before upgrade: %w", serr)
+	}
+	if !tomlSnap.exists {
+		return fmt.Errorf("mise.toml not found in %s", dir)
+	}
+	ceiling := filepath.Dir(realDir)
+	baseEnv := map[string]string{"MISE_CEILING_PATHS": ceiling}
+	lockEnv := map[string]string{"MISE_CEILING_PATHS": ceiling, "MISE_LOCKED": "1"}
 	outdatedRes, err := st.Runner.Run(ctx, []string{"mise", "outdated", "--bump", "--no-global", "--json"}, runner.RunOptions{
-		Dir:     dir,
+		Dir:     realDir,
+		Env:     baseEnv,
 		Timeout: outdatedTimeout,
 	})
 	if err != nil {
@@ -316,28 +337,19 @@ func RunUpgrade(ctx context.Context, st *app.State, opts UpgradeOptions) error {
 			DryRun:   true,
 		}, "would upgrade mise tools: "+strings.Join(specs, ", "))
 	}
-	dirRoot, err := os.OpenRoot(dir)
-	if err != nil {
-		return fmt.Errorf("open %s: %w", dir, err)
+	lockSnap, serr := captureSnapshot(dirRoot, "mise.lock")
+	if serr != nil {
+		return fmt.Errorf("snapshot mise.lock before upgrade: %w", serr)
 	}
-	defer func() { _ = dirRoot.Close() }()
-	snaps := make([]fileSnapshot, 0, 2)
-	for _, name := range []string{"mise.toml", "mise.lock"} {
-		snap, serr := captureSnapshot(dirRoot, name)
-		if serr != nil {
-			return fmt.Errorf("snapshot %s before upgrade: %w", name, serr)
-		}
-		if snap.exists || name == "mise.lock" {
-			snaps = append(snaps, snap)
-		}
-	}
+	snaps := []fileSnapshot{tomlSnap, lockSnap}
 	lockDirSnap, serr := captureDirSnapshot(dirRoot)
 	if serr != nil {
 		return fmt.Errorf("snapshot .mise/locks before upgrade: %w", serr)
 	}
 	lockArgs := append([]string{"mise", "lock", "--yes"}, specs...)
 	lockRes, err := st.Runner.Run(ctx, lockArgs, runner.RunOptions{
-		Dir:     dir,
+		Dir:     realDir,
+		Env:     baseEnv,
 		Timeout: lockInstallTimeout,
 	})
 	if err != nil {
@@ -347,8 +359,8 @@ func RunUpgrade(ctx context.Context, st *app.State, opts UpgradeOptions) error {
 		return withRollback(dirRoot, formatStepError("lock", lockRes), snaps, lockDirSnap)
 	}
 	installRes, err := st.Runner.Run(ctx, []string{"mise", "install", "--locked"}, runner.RunOptions{
-		Dir:     dir,
-		Env:     map[string]string{"MISE_LOCKED": "1"},
+		Dir:     realDir,
+		Env:     lockEnv,
 		Timeout: lockInstallTimeout,
 	})
 	if err != nil {

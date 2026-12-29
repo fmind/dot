@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -111,15 +112,46 @@ func inspectChangedReposFiles(ctx context.Context, r runner.Runner, root, resolv
 	if err != nil {
 		return nil, err
 	}
-	cfgFindings, err := inspectChangedGolangciFiles(ctx, r, root, resolved, timeout, rootFS, s.changedConfigs, staged)
+	cfgFindings, err := inspectChangedConfigFiles(ctx, r, root, resolved, timeout, rootFS, s.changedConfigs, staged, CompareGolangciYAML)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Finding, 0, len(goFindings)+len(pyFindings)+len(cfgFindings))
+	blFindings, err := inspectChangedConfigFiles(ctx, r, root, resolved, timeout, rootFS, s.changedBetterleaks, staged, CompareBetterleaksTOML)
+	if err != nil {
+		return nil, err
+	}
+	miseFindings, err := inspectChangedConfigFiles(ctx, r, root, resolved, timeout, rootFS, s.changedMise, staged, CompareMiseTOML)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Finding, 0, len(goFindings)+len(pyFindings)+len(cfgFindings)+len(blFindings)+len(miseFindings))
 	out = append(out, goFindings...)
 	out = append(out, pyFindings...)
 	out = append(out, cfgFindings...)
+	out = append(out, blFindings...)
+	out = append(out, miseFindings...)
 	return out, nil
+}
+
+func isNonDanglingSymlink(root, rel string) bool {
+	_, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
+	return err == nil
+}
+
+func handleSourceReadErr(ctx context.Context, root, rel string, staged bool, err error) (finding *Finding, skip bool, fatal error) {
+	if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+		return nil, false, cerr
+	}
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, fsx.ErrNotRegular) {
+		return nil, true, nil
+	}
+	if errors.Is(err, syscall.ELOOP) || errors.Is(err, fsx.ErrSymlink) {
+		if !staged && isNonDanglingSymlink(root, rel) {
+			return &Finding{Path: rel, Kind: "gate_weakening", Detail: "symlinked source file"}, true, nil
+		}
+		return nil, true, nil
+	}
+	return nil, false, err
 }
 
 func inspectChangedSourceFiles(ctx context.Context, r runner.Runner, root string, timeout time.Duration, rootFS *os.Root, changed map[string]bool, addedLines map[string]map[int]bool, staged bool, inspect func(string, string, map[int]bool) []Finding) ([]Finding, error) {
@@ -130,13 +162,16 @@ func inspectChangedSourceFiles(ctx context.Context, r runner.Runner, root string
 		}
 		data, err := readChangedFile(ctx, r, root, timeout, rootFS, rel, staged)
 		if err != nil {
-			if cerr := runner.CanceledErr(ctx, err); cerr != nil {
-				return nil, cerr
+			f, skip, ferr := handleSourceReadErr(ctx, root, rel, staged, err)
+			if ferr != nil {
+				return nil, ferr
 			}
-			if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) || errors.Is(err, fsx.ErrSymlink) || errors.Is(err, fsx.ErrNotRegular) {
+			if f != nil {
+				out = append(out, *f)
+			}
+			if skip {
 				continue
 			}
-			return nil, err
 		}
 		lines := addedLines[rel]
 		if len(lines) == 0 {
@@ -147,7 +182,7 @@ func inspectChangedSourceFiles(ctx context.Context, r runner.Runner, root string
 	return out, nil
 }
 
-func inspectChangedGolangciFiles(ctx context.Context, r runner.Runner, root, resolved string, timeout time.Duration, rootFS *os.Root, changed map[string]string, staged bool) ([]Finding, error) {
+func inspectChangedConfigFiles(ctx context.Context, r runner.Runner, root, resolved string, timeout time.Duration, rootFS *os.Root, changed map[string]string, staged bool, compare func(string, []byte, []byte) []Finding) ([]Finding, error) {
 	var out []Finding
 	for _, rel := range slices.Sorted(maps.Keys(changed)) {
 		if err := ctx.Err(); err != nil {
@@ -158,7 +193,11 @@ func inspectChangedGolangciFiles(ctx context.Context, r runner.Runner, root, res
 			if cerr := runner.CanceledErr(ctx, err); cerr != nil {
 				return nil, cerr
 			}
-			if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) || errors.Is(err, fsx.ErrSymlink) || errors.Is(err, fsx.ErrNotRegular) {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if errors.Is(err, syscall.ELOOP) || errors.Is(err, fsx.ErrSymlink) || errors.Is(err, fsx.ErrNotRegular) {
+				out = append(out, Finding{Path: rel, Kind: "gate_weakening", Detail: "symlinked or non-regular gate config"})
 				continue
 			}
 			return nil, err
@@ -171,7 +210,7 @@ func inspectChangedGolangciFiles(ctx context.Context, r runner.Runner, root, res
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, CompareGolangciYAML(rel, baseBytes, curBytes)...)
+		out = append(out, compare(rel, baseBytes, curBytes)...)
 	}
 	return out, nil
 }
@@ -196,6 +235,23 @@ func readBaseGitFile(ctx context.Context, r runner.Runner, root, resolved string
 	return nil, fmt.Errorf("git show %s:%s failed (exit %d): %s", resolved, rel, baseRes.ReturnCode, runner.DiagnosticLine(baseRes.Stderr, 160))
 }
 
+func handleUntrackedReadErr(root, rel string, rerr error) (finding *Finding, skip bool, fatal error) {
+	if errors.Is(rerr, os.ErrNotExist) {
+		return nil, true, nil
+	}
+	isSym := errors.Is(rerr, syscall.ELOOP) || errors.Is(rerr, fsx.ErrSymlink)
+	if !isSym && !errors.Is(rerr, fsx.ErrNotRegular) {
+		return nil, false, fmt.Errorf("read untracked file %s: %w", rel, rerr)
+	}
+	if isGateConfig(rel) != "" {
+		return &Finding{Path: rel, Kind: "gate_weakening", Detail: "untracked symlinked or non-regular gate config"}, true, nil
+	}
+	if isSym && isNonDanglingSymlink(root, rel) {
+		return &Finding{Path: rel, Kind: "gate_weakening", Detail: "untracked symlinked source file"}, true, nil
+	}
+	return nil, true, nil
+}
+
 func scanUntracked(ctx context.Context, r runner.Runner, timeout time.Duration, rootFS *os.Root, root string) ([]Finding, error) {
 	res, err := runGit(ctx, r, root, timeout, "ls-files", "-z", "-o", "--exclude-standard")
 	if err != nil {
@@ -217,10 +273,16 @@ func scanUntracked(ctx context.Context, r runner.Runner, timeout time.Duration, 
 		}
 		data, rerr := fsx.ReadRootFileBounded(rootFS, rel, maxDiffFileBytes)
 		if rerr != nil {
-			if errors.Is(rerr, os.ErrNotExist) || errors.Is(rerr, syscall.ELOOP) || errors.Is(rerr, fsx.ErrSymlink) || errors.Is(rerr, fsx.ErrNotRegular) {
+			f, skip, ferr := handleUntrackedReadErr(root, rel, rerr)
+			if ferr != nil {
+				return nil, ferr
+			}
+			if f != nil {
+				findings = append(findings, *f)
+			}
+			if skip {
 				continue
 			}
-			return nil, fmt.Errorf("read untracked file %s: %w", rel, rerr)
 		}
 		findings = append(findings, ScanUntrackedTest(rel, string(data))...)
 	}

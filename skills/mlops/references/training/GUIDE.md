@@ -5,43 +5,33 @@ description: "Package typed ML jobs, validate Pandera schemas, prevent leakage, 
 
 # Data and Model Training
 
-Package typed ML jobs from the [Python foundation](../../../python/references/foundation/bootstrap.md) using [settings.py](templates/settings.py), [pipeline.py](templates/pipeline.py), and [test_pipeline.py.template](templates/test_pipeline.py.template).
+Package typed ML jobs from [python/foundation](../../../python/references/foundation/GUIDE.md) using [settings.py](templates/settings.py), [pipeline.py](templates/pipeline.py), and [test_pipeline.py.template](templates/test_pipeline.py.template).
 
-Tabular defaults use [polars](../polars.md) frames, Pandera schemas (or pure-Polars assertions on strict-ty repos), and a scikit-learn `Pipeline` baseline.
+Default tabular jobs to [polars](../polars.md) and a scikit-learn `Pipeline` baseline.
 
 ## Workflow
 
-### 1. Install dependencies and validate config before side effects
+### 1. Validate config before side effects
 
-- Load and deep-merge YAML layers via `YamlConfigSettingsSource` in [Pydantic Settings](../../../python/references/pydantic.md), applying explicit CLI `key=value` overrides last.
-- Validate strictly (`extra="forbid"`, `allow_inf_nan=False`, zero code evaluation) before starting tracking, allocating compute, or writing outputs.
+- Deep-merge YAML layers via `YamlConfigSettingsSource` in [Pydantic Settings](../../../python/references/pydantic.md), applying CLI `key=value` overrides last.
+- Enforce `extra="forbid"` and `allow_inf_nan=False` before allocating compute, starting tracking, or writing outputs.
 
 ```bash
 uv add polars 'pandera[polars]' scikit-learn 'pydantic-settings[yaml]' skops
 ```
 
-### 2. Separate tasks and keep data contracts strict
+### 2. Separate tasks and validate data contracts
 
-- Keep training, tuning, evaluation, inference, and promotion distinct, preserve warnings and non-zero exits, and never log `locals()`.
-- Use `import pandera.pandas as pa` on pandas (`pandera[pandas]`) and see [polars](../polars.md) for Polars finiteness and LightGBM categorical traps.
+- Keep training, tuning, eval, inference, and promotion distinct, preserve warnings and non-zero exits, and never log `locals()`.
+- Use `import pandera.pandas as pa` on pandas (`pandera[pandas]`), and see [polars](../polars.md) for finiteness and LightGBM traps.
 - Verify primary-key uniqueness, pre/post-join row counts, and `null` vs `NaN` semantics before fitting.
 
-### 3. Split safely and beat a trivial baseline
+### 3. Prevent leakage and beat a trivial baseline
 
-- Keep entity groups disjoint across train and eval, using explicit timestamp cutoffs plus a time-duration embargo on panel series instead of `TimeSeriesSplit(gap=...)`.
-- Keep dataset-wide fitted transforms inside a scikit-learn `Pipeline` and evaluate exclusively on holdout splits.
-- Beat a deterministic heuristic or `DummyRegressor` and `DummyClassifier` first (`pipeline.py` emits `baseline_rmse`).
+- Use explicit timestamp cutoffs plus a time-duration embargo on panel series because `TimeSeriesSplit(gap=...)` counts rows, not time.
+- Keep entity groups disjoint across splits and fitted transforms inside a scikit-learn `Pipeline`, evaluating on holdout slices against `baseline_rmse`.
 
-### 4. Tune, calibrate, serialize, and plot
+### 4. Tune, serialize, and plot
 
-- Layer `lightgbm` or `xgboost` with early stopping after the baseline, and tune with Optuna over grouped or time-series CV with zero fold leakage.
-- Report sliced metrics and worst-group regressions, fit Platt or isotonic calibrators on a dedicated validation fold, and verify Brier score and ECE.
-- Prefer weight-only serialization formats (`skops`, `safetensors`, ONNX) over `pickle` or `cloudpickle`.
-- Render cohort sweeps with `altair` plus `vl-convert-python` and dense ROC, PR, calibration, or residual plots with `matplotlib` per [charts](../../../diagrams-as-code/references/charts.md).
-
-## Documentation
-
-- [scikit-learn pitfalls](https://scikit-learn.org/stable/common_pitfalls.html)
-- [LightGBM docs](https://lightgbm.readthedocs.io/)
-- [Pandera models](https://pandera.readthedocs.io/en/stable/dataframe_models.html)
-- [mlflow](../mlflow.md)
+- Report sliced metrics and worst-group regressions, calibrating on a dedicated validation fold (verify Brier score and ECE) and tuning without fold leakage.
+- Prefer weight-only formats (`skops`, `safetensors`, ONNX) over `pickle` or `cloudpickle`, and plot via [charts](../../../diagrams-as-code/references/charts.md).

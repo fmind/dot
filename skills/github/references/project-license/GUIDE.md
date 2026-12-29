@@ -7,7 +7,7 @@ description: "Choose, write, and declare a repository LICENSE (MIT, CC-BY-4.0, o
 
 Select, write, and declare a repository's `LICENSE` from its namespace, visibility, and content.
 
-[repository](../repository/GUIDE.md) owns GitHub settings, and [bootstrap](../bootstrap.md) calls this guide during scaffolding.
+[repository](../repository.md) owns GitHub settings, and [bootstrap](../bootstrap.md) calls this guide during scaffolding.
 
 ## Workflow
 
@@ -42,11 +42,3 @@ curl -fsSL --max-time 10 https://creativecommons.org/licenses/by/4.0/legalcode.t
 - **Namespace does not determine content type**: `fmind` publishes both MIT code and CC-BY-4.0 courses, so check content first.
 - **Never create `LICENSE` beside `LICENSE.txt`**: Two files create conflicting terms.
 - **Valid SPDX only**: `"Proprietary"` fails PEP 639 build backends, so always use `LicenseRef-Proprietary`.
-
-## Documentation
-
-- [Choose a License](https://choosealicense.com/)
-- [SPDX list](https://spdx.org/licenses/)
-- [PEP 639](https://peps.python.org/pep-0639/)
-- [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
-- [CC BY 4.0 legalcode.txt](https://creativecommons.org/licenses/by/4.0/legalcode.txt)

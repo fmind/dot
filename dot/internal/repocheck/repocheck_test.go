@@ -49,8 +49,6 @@ func makeDotSource(t *testing.T, dir string) {
 	t.Helper()
 	writeFile(t, filepath.Join(dir, "mise.toml"), `
 min_version = "2026.12.12"
-[vars]
-govulncheck_version = "v1.11.0"
 `)
 	writeFile(t, filepath.Join(dir, "mise.lock"), `
 [[tools.dprint]]
@@ -61,13 +59,11 @@ version = "2.3.3"
 	writeFile(t, filepath.Join(dir, "dot_agents/AGENTS.md"), "# Global\n")
 	writeFile(t, filepath.Join(dir, "skills/demo/SKILL.md"), "---\nname: demo\ndescription: Demo.\n---\n")
 	writeFile(t, filepath.Join(dir, "dot/tools/govulncheck.mod"), "module example.com/dot/tools/govulncheck\n\ngo 1.27\n\nrequire golang.org/x/vuln v1.11.0 // indirect\n")
-	writeFile(t, filepath.Join(dir, "dot/tools/capslock.mod"), "module example.com/dot/tools/capslock\n\ngo 1.27\n\nrequire github.com/google/capslock v0.3.4 // indirect\n")
 }
 
 func writeCleanGoTools(t *testing.T, repo string) {
 	t.Helper()
 	writeFile(t, filepath.Join(repo, "tools/govulncheck.mod"), "module example.com/tools/govulncheck\n\ngo 1.27\n\nrequire golang.org/x/vuln v1.11.0 // indirect\n")
-	writeFile(t, filepath.Join(repo, "tools/capslock.mod"), "module example.com/tools/capslock\n\ngo 1.27\n\nrequire github.com/google/capslock v0.3.4 // indirect\n")
 }
 
 func TestRunRepoCheckDetectsDriftAndMinimalRepos(t *testing.T) {
@@ -89,8 +85,6 @@ locked = true
 dir = "{{config_root}}"
 [env]
 GOTOOLCHAIN = "local"
-[vars]
-govulncheck_version = "v1.11.0"
 [tools]
 dprint = "0.67.1"
 [tasks.upgrade]
@@ -106,8 +100,6 @@ run = ["dot tool mise upgrade"]
 	writeFile(t, filepath.Join(driftedRepo, "go.mod"), "module example.com/drifted\n")
 	writeFile(t, filepath.Join(driftedRepo, "mise.toml"), `
 min_version = "2025.1.1"
-[vars]
-govulncheck_version = "v1.9.0"
 [tools]
 dprint = "0.65.0"
 [tasks.upgrade]
@@ -984,7 +976,7 @@ GOTOOLCHAIN = "local"
 	for _, want := range []string{
 		"1 unannotated map[K]any/interface{}",
 		"move tool golang.org/x/vuln/cmd/govulncheck to tools/govulncheck.mod",
-		"missing tools/capslock.mod",
+		"missing tools/govulncheck.mod",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing drift %q in output:\n%s", want, got)
@@ -1063,7 +1055,6 @@ func TestRepoCheckSemverPseudoVersionLogAndMinReleaseAge(t *testing.T) {
 	writeFile(t, filepath.Join(src, "mise.toml"), "min_version = \"2026.12.12\"\n")
 	writeFile(t, filepath.Join(src, "mise.lock"), "[[tools.go]]\nversion = \"1.26.0\"\n[[tools.dprint]]\nversion = \"0.67.1\"\n")
 	writeFile(t, filepath.Join(src, "dot/tools/govulncheck.mod"), "module govulncheck\nrequire golang.org/x/vuln v1.1.0-0.20260101000000-abcdef123456\n")
-	writeFile(t, filepath.Join(src, "dot/tools/capslock.mod"), "module capslock\nrequire github.com/google/capslock v0.0.0-20260101000000-abcdef123456\n")
 	writeFile(t, filepath.Join(src, "dot_agents/AGENTS.md"), "# Global\n")
 	writeFile(t, filepath.Join(src, "skills/demo/SKILL.md"), "---\nname: demo\ndescription: Demo.\n---\n")
 
@@ -1071,15 +1062,14 @@ func TestRepoCheckSemverPseudoVersionLogAndMinReleaseAge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(pins.GovulncheckVersion, "abcdef123456") || !strings.Contains(pins.CapslockVersion, "abcdef123456") {
-		t.Fatalf("pseudo-versions not captured: %+v", pins)
+	if !strings.Contains(pins.GovulncheckVersion, "abcdef123456") {
+		t.Fatalf("pseudo-version not captured: %+v", pins)
 	}
 
 	makeRepo := func(name, miseBody, lockBody, golangci string) string {
 		dir := filepath.Join(home, name)
 		writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/"+name+"\n\ngo 1.26\n")
 		writeFile(t, filepath.Join(dir, "tools/govulncheck.mod"), "module g\nrequire golang.org/x/vuln v1.1.0-0.20260101000000-abcdef123456\n")
-		writeFile(t, filepath.Join(dir, "tools/capslock.mod"), "module c\nrequire github.com/google/capslock v0.0.0-20260101000000-abcdef123456\n")
 		writeFile(t, filepath.Join(dir, "mise.toml"), miseBody)
 		writeFile(t, filepath.Join(dir, "mise.lock"), lockBody)
 		writeFile(t, filepath.Join(dir, ".betterleaks.toml"), "")

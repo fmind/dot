@@ -408,7 +408,7 @@ func TestStagedBetterleaksHookCatchesSecretAndPassesCleanDiff(t *testing.T) {
 		name, _ := j["name"].(string)
 		run, _ := j["run"].(string)
 		if name == "skill contracts" || strings.Contains(run, "skill-contracts") {
-			t.Fatalf("pre-commit must not run skill-contracts (runs in pre-push check:skills): %v", j)
+			t.Fatalf("pre-commit must not run skill-contracts (runs in pre-push check:agents): %v", j)
 		}
 	}
 	for _, raw := range jobs {

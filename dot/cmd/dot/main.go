@@ -16,7 +16,7 @@
 //	review   Run structured headless agy review(s) with preflight checks and fail-closed validation
 //	secret   Inject stored secret(s) into a child process, or check, delete, list, and set secrets
 //	status   Show repository status using cached upstream refs (--fetch refreshes them)
-//	sync     Sync declarative JSON/JSONC configs, managed shell blocks, and skill symlinks
+//	sync     Sync declarative JSON/JSONC configs, managed shell blocks, skill symlinks, and Fish completions
 //	tool     Run compiled first-party skill helpers (github, go, gws, mise)
 //	trust    Pre-accept, check, list, or prune folder trust in agy, copilot, and pi
 //
@@ -345,18 +345,19 @@ func loginCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *c
 func syncCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *cli.Command {
 	return &cli.Command{
 		Name:        "sync",
-		Usage:       "Sync declarative JSON/JSONC configs, managed shell blocks, and skill symlinks",
-		Description: "Read-only with --dry-run, --diff, or --check; otherwise atomically updates drifted targets while preserving host state. --dry-run exits 0; --check exits 1 on drift. --json reports apply, dry_run, or check outcomes (cannot combine with --diff).\n\nExamples: dot sync · dot sync --dry-run --json · dot sync --diff · dot sync --check --json",
+		Usage:       "Sync declarative JSON/JSONC configs, managed shell blocks, skill symlinks, and Fish completions",
+		Description: "Read-only with --dry-run, --diff, or --check; otherwise atomically updates drifted targets while preserving host state. --dry-run exits 0; --check exits 1 on drift. --json reports apply, dry_run, or check outcomes (cannot combine with --diff). Use 'dot sync completions' to regenerate Fish completions for installed CLIs.\n\nExamples: dot sync · dot sync --dry-run --json · dot sync --diff · dot sync --check --json · dot sync completions --check",
 		Metadata:    fishMeta(false, "source"),
 		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name:    "source",
 				Sources: cli.EnvVars("CHEZMOI_SOURCE_DIR"),
+				Local:   true,
 				Usage:   "dot repo root checkout (not dot/) containing configs/ and skills/",
 			},
-			dryRunFlag("Preview pending updates without writing (exit 0; supports --json)"),
-			&cli.BoolFlag{Name: "diff", Usage: "Show unified diffs for pending changes without writing"},
-			&cli.BoolFlag{Name: "check", Usage: "Exit 1 if any managed configuration file would change"},
+			localDryRunFlag("Preview pending updates without writing (exit 0; supports --json)"),
+			&cli.BoolFlag{Name: "diff", Local: true, Usage: "Show unified diffs for pending changes without writing"},
+			&cli.BoolFlag{Name: "check", Local: true, Usage: "Exit 1 if any managed configuration file would change"},
 			jsonFlag(),
 			quietFlag(),
 		},
@@ -373,6 +374,29 @@ func syncCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *cl
 				AsJSON: c.Bool("json"),
 				Quiet:  c.Bool("quiet"),
 			})
+		},
+		Commands: []*cli.Command{
+			{
+				Name:        "completions",
+				Usage:       "Generate and syntax-check Fish completions for installed CLI tools",
+				Description: "Writes active CLI completions atomically to ~/.config/fish/completions and prunes stale regular .fish files. With --check, validates active generators into a temporary directory without changing installed files.\n\nExamples: dot sync completions · dot sync completions --check · dot sync completions --check --json -q",
+				Flags: []cli.Flag{
+					&cli.BoolFlag{Name: "check", Usage: "Validate generators in a temp directory without writing ~/.config/fish/completions"},
+					jsonFlag(),
+					quietFlag(),
+				},
+				OnUsageError: onUsage,
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if err := clix.NoArgs(c, ""); err != nil {
+						return err
+					}
+					return configsync.RunCompletions(ctx, stateFrom(c, stdin, flags), configsync.CompletionsOptions{
+						Check:  c.Bool("check"),
+						AsJSON: c.Bool("json"),
+						Quiet:  c.Bool("quiet"),
+					})
+				},
+			},
 		},
 	}
 }
@@ -474,7 +498,7 @@ func captureRunFlags(c *cli.Command, flags *runFlags) error {
 	if leaf || c.Bool("json") || isAlwaysJSONCommand(c) {
 		flags.asJSON = c.Bool("json") || isAlwaysJSONCommand(c)
 	}
-	if flags.explicitConfig && (leaf || c.Name == "tool" || c.Name == "secret") && !commandAcceptsConfig(c) {
+	if flags.explicitConfig && (leaf || c.Name == "tool" || c.Name == "secret" || c.Name == "sync") && !commandAcceptsConfig(c) {
 		return errs.NewUsage("flag --config is not supported by " + c.FullName())
 	}
 	return nil

@@ -1,6 +1,6 @@
 # Teammate Updates, Pushback, and GitHub PR Examples
 
-Targets: lead with the takeaway, challenge humbly, link by human name, skip emojis, em dashes, praise openers, and chronological logs.
+Lead with the takeaway, challenge humbly, link by human name, and skip emojis, em dashes, praise openers, and chronological logs.
 
 ## 1. Team Chat Pushback (plus thread reply)
 
@@ -36,18 +36,18 @@ Ask concrete questions instead of lecturing or `"Nit:"` tags:
 
 > ## Summary
 >
-> Wires up EU search in Belgium for next week's 3-day shadow test (zero user impact).
+> Caps webhook retry storms at 5 attempts with exponential backoff and dead-letter routing.
 >
 > ## Verification
 >
-> - [x] 10k staging queries: 140 ms median (was 420 ms), zero errors.
-> - [x] Timeout fallback, unit, and lint checks pass.
+> - [x] Replay of 500 failing webhooks drains in 12 s without blocking live queues.
+> - [x] Unit, lint, and dead-letter replay checks pass.
 >
 > ## Technical details
 >
-> | Area    | Change                                            |
-> | :------ | :------------------------------------------------ |
-> | Service | Qdrant adapter in search-gateway (`europe-west1`) |
+> | Area    | Change                                         |
+> | :------ | :--------------------------------------------- |
+> | Service | Webhook worker in billing-api (`europe-west1`) |
 
 ## 4. Investigation Takeaway and Peer Trade-Off Ask
 

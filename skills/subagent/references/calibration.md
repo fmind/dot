@@ -5,13 +5,13 @@ description: "Seeded-defect calibration matrix and headless probes for reviewer 
 
 # Seeded-Defect Reviewer Calibration
 
-Verify in a fresh session that a reviewer supagent catches target defects with `rule: <Rubric #N | doc:line>`, passes clean controls, and fails closed (`VERDICT: BLOCK`) on unreadable primary targets.
+Verify fresh-session reviewers catch defects with `rule: <Rubric #N | doc:line>`, pass clean controls, and emit `VERDICT: BLOCK` on unreadable targets.
 
-Run `1` paired probe for routine prompt edits, and reserve `>= 3` paired trials ([agent evaluation](../../agent-frameworks/references/evaluation/GUIDE.md)) for major rewrites.
+Run `1` paired probe for routine prompt edits, and reserve `>= 3` paired trials ([agent evaluation](../../agent-frameworks/references/evaluation.md)) for major rewrites.
 
 ## Calibration Matrix
 
-Create synthetic fixtures inside a clean `/var/tmp` sandbox directory (never customer data in public repos) so files stay inside the active workspace under `allowNonWorkspaceAccess: false`.
+Create synthetic fixtures in a clean `/var/tmp` sandbox (never customer data) so files stay inside the workspace under `allowNonWorkspaceAccess: false`.
 
 In `fmind/dot`, canonical fixtures for all 8 global roles live in `dot/tests/workstation/testdata/calibrate_supagents_cases.json`.
 
@@ -23,7 +23,7 @@ They cover fail-closed unreadable targets across all 8 roles, rendered PNG visio
 
 ## Headless Production-Contract Probe
 
-Because `excludeDefaultComponents: true` strips workspace CWD and `agy` CLI `read_file` requires absolute paths, always pass absolute fixture paths in `-p` (see [headless-review](../../agent-harnesses/references/headless-review.md)).
+Pass absolute fixture paths in `-p` because `excludeDefaultComponents: true` strips CWD and `agy` `read_file` requires absolute paths ([headless-review](../../agent-harnesses/references/headless-review.md)).
 
 ```bash
 set -euo pipefail
@@ -57,8 +57,8 @@ Verify on every fresh-session probe:
 
 ## Multi-Case Regression Suites
 
-- **On-demand Go harness**: Run headless probes behind a `-tags live` Go test suite (`dot/tests/workstation/supagents_live_test.go`) rather than running LLM calls per commit.
-- **Role coverage**: Configure via `SUPAGENT_CAL_MODEL`, `SUPAGENT_CAL_EFFORT`, and `SUPAGENT_CAL_TIMEOUT`, requiring `>= 1` expected `P0`/`P1` `Rubric #N` citation per seeded defect.
+- **On-demand Go harness**: Run probes behind `-tags live` (`dot/tests/workstation/supagents_live_test.go`) instead of every commit.
+- **Role coverage**: Set `SUPAGENT_CAL_MODEL`, `SUPAGENT_CAL_EFFORT`, and `SUPAGENT_CAL_TIMEOUT`, requiring `>= 1` `P0`/`P1` `Rubric #N` hit per seeded defect.
 
 ```bash
 # run all 8 global roles in fmind/dot:

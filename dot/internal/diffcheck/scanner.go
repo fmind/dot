@@ -14,30 +14,33 @@ type assertCount struct {
 }
 
 type diffScanner struct {
-	curOld           string
-	cur              string
-	inHunk           bool
-	newLine          int
-	findings         []Finding
-	counts           map[string]*assertCount
-	removedHardening map[string]map[string]string
-	addedLines       map[string]map[int]bool
-	changedGoFiles   map[string]bool
-	changedPyFiles   map[string]bool
-	changedConfigs   map[string]string
-	renameFrom       string
-	renameTo         string
+	curOld             string
+	cur                string
+	curIsSymlink       bool
+	inHunk             bool
+	newLine            int
+	findings           []Finding
+	counts             map[string]*assertCount
+	addedLines         map[string]map[int]bool
+	changedGoFiles     map[string]bool
+	changedPyFiles     map[string]bool
+	changedConfigs     map[string]string
+	changedBetterleaks map[string]string
+	changedMise        map[string]string
+	renameFrom         string
+	renameTo           string
 }
 
 func newDiffScanner() diffScanner {
 	return diffScanner{
-		findings:         []Finding{},
-		counts:           map[string]*assertCount{},
-		removedHardening: map[string]map[string]string{},
-		addedLines:       map[string]map[int]bool{},
-		changedGoFiles:   map[string]bool{},
-		changedPyFiles:   map[string]bool{},
-		changedConfigs:   map[string]string{},
+		findings:           []Finding{},
+		counts:             map[string]*assertCount{},
+		addedLines:         map[string]map[int]bool{},
+		changedGoFiles:     map[string]bool{},
+		changedPyFiles:     map[string]bool{},
+		changedConfigs:     map[string]string{},
+		changedBetterleaks: map[string]string{},
+		changedMise:        map[string]string{},
 	}
 }
 
@@ -89,12 +92,43 @@ func (s *diffScanner) feedHeaderPlus(raw string) {
 		return
 	}
 	s.cur = stripDiffPrefix(raw, "b/")
-	if isGateConfig(s.cur) == "golangci" {
+	if s.curIsSymlink {
+		if isGateConfig(s.cur) != "" {
+			s.findings = append(s.findings, Finding{
+				Path:   s.cur,
+				Kind:   "gate_weakening",
+				Detail: "symlinked or non-regular gate config",
+			})
+			return
+		}
+		if isGoFile(s.cur) || isPyFile(s.cur) || isShellFile(s.cur) || isTrivyScanFile(s.cur) {
+			s.findings = append(s.findings, Finding{
+				Path:   s.cur,
+				Kind:   "gate_weakening",
+				Detail: "symlinked source file",
+			})
+			return
+		}
+	}
+	switch isGateConfig(s.cur) {
+	case "golangci":
 		oldPath := s.curOld
 		if oldPath == "" {
 			oldPath = s.cur
 		}
 		s.changedConfigs[s.cur] = oldPath
+	case "betterleaks":
+		oldPath := s.curOld
+		if oldPath == "" {
+			oldPath = s.cur
+		}
+		s.changedBetterleaks[s.cur] = oldPath
+	case "mise":
+		oldPath := s.curOld
+		if oldPath == "" {
+			oldPath = s.cur
+		}
+		s.changedMise[s.cur] = oldPath
 	}
 	if isGoFile(s.cur) {
 		s.changedGoFiles[s.cur] = true
@@ -104,48 +138,44 @@ func (s *diffScanner) feedHeaderPlus(raw string) {
 	}
 }
 
-func (s *diffScanner) recordRemovedHardening(body string) {
-	key := hardeningKey(isGateConfig(s.cur), body)
-	if key == "" {
-		return
-	}
-	byKey := s.removedHardening[s.cur]
-	if byKey == nil {
-		byKey = map[string]string{}
-		s.removedHardening[s.cur] = byKey
-	}
-	byKey[key] = strings.TrimSpace(body)
+func isSymlinkModeLine(line string) bool {
+	return strings.HasPrefix(line, "new file mode 120000") ||
+		strings.HasPrefix(line, "new mode 120000") ||
+		(strings.HasPrefix(line, "index ") && strings.HasSuffix(strings.TrimSpace(line), " 120000"))
 }
 
-func (s *diffScanner) clearRestoredHardening(cfgKind, body string) {
-	key := hardeningKey(cfgKind, body)
-	if key == "" {
+func (s *diffScanner) feedRenameTo(raw string) {
+	s.renameTo = unquoteGitPath(raw)
+	s.cur = s.renameTo
+	if isGateConfig(s.renameFrom) != "" && isGateConfig(s.renameTo) == "" {
+		s.findings = append(s.findings, Finding{
+			Path:   s.renameTo,
+			Kind:   "gate_weakening",
+			Detail: "renamed gate config away: " + s.renameFrom + " -> " + s.renameTo,
+		})
 		return
 	}
-	if byKey := s.removedHardening[s.cur]; byKey != nil {
-		delete(byKey, key)
+	switch isGateConfig(s.renameTo) {
+	case "golangci":
+		s.changedConfigs[s.renameTo] = s.renameFrom
+	case "betterleaks":
+		s.changedBetterleaks[s.renameTo] = s.renameFrom
+	case "mise":
+		s.changedMise[s.renameTo] = s.renameFrom
 	}
 }
 
 func (s *diffScanner) feed(line string) {
 	switch {
 	case strings.HasPrefix(line, "diff --git "):
-		s.curOld, s.cur, s.inHunk, s.newLine, s.renameFrom, s.renameTo = "", "", false, 0, "", ""
+		s.curOld, s.cur, s.curIsSymlink, s.inHunk, s.newLine, s.renameFrom, s.renameTo = "", "", false, false, 0, "", ""
+	case !s.inHunk && isSymlinkModeLine(line):
+		s.curIsSymlink = true
 	case !s.inHunk && strings.HasPrefix(line, "rename from "):
 		s.renameFrom = unquoteGitPath(strings.TrimPrefix(line, "rename from "))
 		s.curOld = s.renameFrom
 	case !s.inHunk && strings.HasPrefix(line, "rename to "):
-		s.renameTo = unquoteGitPath(strings.TrimPrefix(line, "rename to "))
-		s.cur = s.renameTo
-		if isGateConfig(s.renameFrom) != "" && isGateConfig(s.renameTo) == "" {
-			s.findings = append(s.findings, Finding{
-				Path:   s.renameTo,
-				Kind:   "gate_weakening",
-				Detail: "renamed gate config away: " + s.renameFrom + " -> " + s.renameTo,
-			})
-		} else if isGateConfig(s.renameTo) == "golangci" {
-			s.changedConfigs[s.renameTo] = s.renameFrom
-		}
+		s.feedRenameTo(strings.TrimPrefix(line, "rename to "))
 	case !s.inHunk && strings.HasPrefix(line, "--- "):
 		p := stripDiffPrefix(line[4:], "a/")
 		if p == "/dev/null" {
@@ -165,7 +195,6 @@ func (s *diffScanner) feed(line string) {
 		if (isGoTestFile(s.cur) && goAssertRe.MatchString(stripGoCodeOnly(body))) || (isPyTestFile(s.cur) && pyAssertRe.MatchString(stripPyCodeOnly(body))) {
 			s.bump(s.cur, false)
 		}
-		s.recordRemovedHardening(body)
 	case s.inHunk && strings.HasPrefix(line, "+"):
 		if isGoFile(s.cur) || isPyFile(s.cur) {
 			s.recordAddedLine(s.cur, s.newLine)
@@ -203,7 +232,6 @@ func (s *diffScanner) inspectGateConfigLine(body, trimmed string) {
 		return
 	}
 	cfgKind := isGateConfig(s.cur)
-	s.clearRestoredHardening(cfgKind, body)
 	switch cfgKind {
 	case "ruff":
 		if pyLintCfgBadRe.MatchString(body) {
@@ -219,10 +247,6 @@ func (s *diffScanner) inspectGateConfigLine(body, trimmed string) {
 		}
 	case "lefthook":
 		if lefthookBadRe.MatchString(body) {
-			s.findings = append(s.findings, Finding{Path: s.cur, Kind: "gate_weakening", Detail: "+" + trimmed})
-		}
-	case "mise":
-		if miseBadRe.MatchString(body) {
 			s.findings = append(s.findings, Finding{Path: s.cur, Kind: "gate_weakening", Detail: "+" + trimmed})
 		}
 	case "ty":
@@ -258,35 +282,11 @@ func (s *diffScanner) finalizeAssertions() {
 	}
 }
 
-func (s *diffScanner) finalizeRemovedHardening() {
-	paths := make([]string, 0, len(s.removedHardening))
-	for p := range s.removedHardening {
-		paths = append(paths, p)
-	}
-	slices.Sort(paths)
-	for _, p := range paths {
-		byKey := s.removedHardening[p]
-		keys := make([]string, 0, len(byKey))
-		for k := range byKey {
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
-		for _, k := range keys {
-			s.findings = append(s.findings, Finding{
-				Path:   p,
-				Kind:   "gate_weakening",
-				Detail: "-" + byKey[k],
-			})
-		}
-	}
-}
-
 func scanDiff(diffText string) diffScanner {
 	s := newDiffScanner()
 	for line := range strings.SplitSeq(diffText, "\n") {
 		s.feed(strings.TrimSuffix(line, "\r"))
 	}
-	s.finalizeRemovedHardening()
 	s.finalizeAssertions()
 	return s
 }
@@ -327,12 +327,19 @@ func scanUntrackedGateLines(rel, content string) []Finding {
 	if cfgKind == "golangci" {
 		return CompareGolangciYAML(rel, nil, []byte(content))
 	}
+	if cfgKind == "mise" {
+		return CompareMiseTOML(rel, nil, []byte(content))
+	}
+	var out []Finding
+	if cfgKind == "betterleaks" {
+		out = append(out, CompareBetterleaksTOML(rel, nil, []byte(content))...)
+	}
 	tmp := diffScanner{cur: rel, findings: []Finding{}}
 	for line := range strings.SplitSeq(content, "\n") {
 		body := strings.TrimSuffix(line, "\r")
 		tmp.inspectGateConfigLine(body, strings.TrimSpace(body))
 	}
-	return tmp.findings
+	return append(out, tmp.findings...)
 }
 
 func scanUntrackedPattern(rel, content string, re *regexp.Regexp) []Finding {

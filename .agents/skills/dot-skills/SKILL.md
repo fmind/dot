@@ -28,7 +28,7 @@ dot context --source . --project .
 
 ```bash
 mise run format
-mise run check:skills
+mise run check:agents
 # when changing skill link sync behavior:
 go -C dot test ./internal/configsync
 ```
@@ -37,7 +37,7 @@ go -C dot test ./internal/configsync
 
 - Check live URLs when adding or editing `https://` links.
 - Run `dot context --check --details` without `--source` to verify installed third-party packages.
-- Exercise changed behavior per [evaluation](../../../skills/skillify/references/evaluation.md), and test host discovery when host integration changes.
+- Exercise changed behavior per [evaluation and probes](../../../skills/skillify/references/package-rules.md#evaluation-and-probes), and test host discovery when host integration changes.
 
 ```bash
 # when adding or changing external https:// URLs:
@@ -57,13 +57,13 @@ rg <old-name> skills .agents/skills dot
 ## Gotchas
 
 - **Keep `~/.agents/skills/` a real directory**: Never use `exact_` or a catalog symlink, since third-party packages coexist there and apply refuses collisions.
-- **Dangling foreign links**: `dot sync` only prunes broken links pointing into this checkout, while `dot context` fails closed on foreign dangling links until resolved manually.
+- **Dangling foreign links**: `dot sync` prunes only broken checkout links, while `dot context` fails closed on foreign dangling links.
 - **Fix links after checkout relocation**: After moving this repo, verify stale targets with `readlink`, `unlink` only old-checkout links, and re-run `mise run apply`.
 - **Standalone export**: Run `gh skill publish --dry-run <path>` when exporting a standalone skill outside this repo.
 
 ## Documentation
 
-- [skill_contracts.go](../../../dot/cmd/tasks/skill_contracts.go)
+- [skill_contracts_test.go](../../../dot/tests/skills/skill_contracts_test.go)
 - [skillify](../../../skills/skillify/SKILL.md)
 - [chezmoi](../chezmoi/SKILL.md)
 - [project-setup](../../../skills/agent-harnesses/references/project-setup.md)

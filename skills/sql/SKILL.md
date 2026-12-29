@@ -12,7 +12,7 @@ Use DuckDB for local analytics, SQLite for embedded state, and [postgres](refere
 ### 1. Run non-interactive, bounded CLI calls
 
 - Pass `-no-init -light-mode -batch -bail` on DuckDB (`-light-mode` skips PTY probes, and `-json` or `-csv` emits full output).
-- Pass `-no-agent` on DuckDB for non-interactive agent runs, noting `TYPE sqlite` auto-installs the `sqlite` extension on first use unless offline.
+- Pass `-no-agent` on DuckDB for non-interactive agent runs, noting `TYPE sqlite` auto-installs `sqlite` on first use unless offline.
 - Pass `-noinit -batch -bail -readonly -ifexists` on SQLite so typos never create empty DBs.
 
 ```bash
@@ -24,12 +24,12 @@ sqlite3 -noinit -batch -bail -readonly -ifexists app.sqlite '.schema'
 ### 2. Inspect, bound, and reconcile
 
 - Inspect schemas with `DESCRIBE` and `SUMMARIZE`, bound runtime via `SET max_execution_time = <ms>`, and commit `.sql` scripts over DB binaries.
-- Verify pre/post-join counts, use `NOT EXISTS` over `NOT IN (nullable)`, UTC half-open `[start, end)` bounds, `DECIMAL` for money, and `NULLIF(denom, 0)`.
+- Check pre/post-join counts, use `NOT EXISTS` over `NOT IN (nullable)`, UTC `[start, end)` bounds, `DECIMAL` for money, and `NULLIF(denom, 0)`.
 
 ## Gotchas
 
 - **SQLite WAL and CSV**: Query `.backup` snapshots (not `cp`), and normalize `.import --csv` empty strings with `NULLIF(col, '')`.
-- **DuckDB defaults**: Use `-storage-version` for older `1.x` files, quote globs, and cap shared hosts with `memory_limit='256MB'` and `threads=1`.
+- **DuckDB defaults**: Use `-storage-version` for older files, quote globs, and cap shared hosts with `memory_limit='256MB'` and `threads=1`.
 - **DuckDB `-safe`**: Blocks filesystem scans, so use it only on already-opened `.duckdb` files.
 
 ## Task guides
@@ -44,7 +44,5 @@ sqlite3 -noinit -batch -bail -readonly -ifexists app.sqlite '.schema'
 
 ## Documentation
 
-- [DuckDB CLI](https://duckdb.org/docs/stable/clients/cli/overview)
-- [SQLite CLI](https://sqlite.org/cli.html)
 - [gcloud/bigquery](../gcloud/references/bigquery.md)
 - [mlops/analytics](../mlops/references/analytics.md)

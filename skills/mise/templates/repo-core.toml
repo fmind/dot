@@ -60,9 +60,8 @@ run = [
 ]
 
 [tasks.upgrade]
-description = "Upgrade mise pins, GitHub Actions SHAs, and dprint plugins"
+description = "Upgrade GitHub Actions SHAs and dprint plugins"
 run = [
-  "dot tool mise upgrade",
   "arbitre update --apply",
   "dprint config update --minimum-dependency-age P2D --yes",
 ]

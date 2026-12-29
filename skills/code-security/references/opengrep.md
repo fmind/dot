@@ -11,8 +11,6 @@ Use `gosec`, Ruff `S*`, [trivy](trivy/GUIDE.md), and [arbitre](../../github/refe
 
 ## Commands
 
-### Scan modes
-
 - **Keep rules offline**: Store rules in `.opengrep/rules/`, pass `--strict` on every gate, and never fetch mutable `git+` refs.
 - **Cross-file taint scope**: `--enable-interfile` only affects rules declaring `interfile: true` in YAML, otherwise adding ~25 to 35% overhead.
 
@@ -31,13 +29,13 @@ opengrep scan --lang python --pattern '<pattern>' --quiet .
 opengrep test .opengrep/rules && opengrep validate .opengrep/rules
 ```
 
-## Rulepack freshness and licensing
+## Rulepack Freshness & Licensing
 
-- **`opengrep/opengrep-rules` is archived read-only**: Its stale snapshot lacks `httpx2`, `psycopg` v3, modern FastAPI, and `joserfc` rules, carries Commons Clause v1.0, and has only one `interfile: true` Python rule.
-- **Avoid wholesale `python/` or IaC scans**: `opengrep-rules/python/` carries ~29% non-security rules, while `terraform/` and `yaml/github-actions/` duplicate Trivy and `arbitre`.
+- **`opengrep/opengrep-rules` is archived**: It lacks `httpx2`, `psycopg` v3, modern FastAPI, and `joserfc`, with just one `interfile: true` Python rule.
+- **Avoid wholesale `python/` or IaC**: `python/` holds ~29% non-security rules, while `terraform/` and `yaml/github-actions/` overlap Trivy and `arbitre`.
 - **Scope vendored subsets**: Pin any vendored `*/security/` subset to a commit SHA and pair it with `.opengrep/rules/`.
 
-## Project CI / Mise task (opt-in)
+## Project CI / Mise Task (Opt-In)
 
 Pin `opengrep` in `mise.toml` with `mise use --pin` before wiring `check:sast`, and fail the gate when JSON output reports skipped or timed-out files.
 
@@ -54,21 +52,9 @@ macos-arm64 = { asset_pattern = "opengrep_osx_arm64" }
 
 ## Gotchas
 
-### Gates and suppressions
-
 - **Block `--config auto`**: It sends the project URL to the Semgrep Registry on private or client repos.
 - **Pass `--error` and `--strict`**: Scans exit `0` on findings by default, and `--strict` catches invalid YAML instead of failing open.
 - **Audit suppressions**: Keep `--disable-nosem` during reviews so `nosem`, `nosemgrep`, and `noopengrep` comments cannot hide hits.
-
-### Scope and licensing
-
-- **Git-ignored files and `.semgrepignore`**: Pass `--no-git-ignore` to scan ignored files or submodules, and `--x-ignore-semgrepignore-files` only when overriding `.semgrepignore`.
+- **Ignored files and `.semgrepignore`**: Pass `--no-git-ignore` for ignored files or submodules, and `--x-ignore-semgrepignore-files` only to override `.semgrepignore`.
 - **Clean tree for baselines**: `--baseline-commit` aborts on unstaged changes or missing refs.
 - **Verify rule licenses**: The engine is LGPL-2.1, while `opengrep-rules` adds Commons Clause v1.0 and `semgrep-rules` uses Semgrep Rules License v1.0.
-
-## Documentation
-
-- [Opengrep](https://www.opengrep.dev/)
-- [opengrep-rules](https://github.com/opengrep/opengrep-rules)
-- [betterleaks](betterleaks.md)
-- [sonarqube](sonarqube.md)

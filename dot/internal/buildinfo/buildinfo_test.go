@@ -48,6 +48,7 @@ func TestReadBinaryMetaReadsVCSAndHandlesNonGo(t *testing.T) {
 	runGit("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-m", "init")
 	revCmd := exec.CommandContext(t.Context(), "git", "rev-parse", "HEAD")
 	revCmd.Dir = modDir
+	revCmd.Env = testkit.CleanGitEnv(tmp, "")
 	revOut, err := revCmd.Output()
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +59,7 @@ func TestReadBinaryMetaReadsVCSAndHandlesNonGo(t *testing.T) {
 	cleanBin := filepath.Join(tmp, "probe-clean")
 	cmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-ldflags", "-s -w", "-o", cleanBin, ".")
 	cmd.Dir = modDir
+	cmd.Env = testkit.RealHomeEnv(t)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build clean failed: %v\n%s", err, out)
 	}
@@ -75,6 +77,7 @@ func TestReadBinaryMetaReadsVCSAndHandlesNonGo(t *testing.T) {
 	dirtyBin := filepath.Join(tmp, "probe-dirty")
 	dcmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-ldflags", "-s -w", "-o", dirtyBin, ".")
 	dcmd.Dir = modDir
+	dcmd.Env = testkit.RealHomeEnv(t)
 	if out, err := dcmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build dirty failed: %v\n%s", err, out)
 	}
@@ -128,6 +131,7 @@ func TestEffectiveVersionAndLDFlags(t *testing.T) {
 	testkit.AcquireHeavy(t)
 	builtBin := filepath.Join(tmp, "dot-versioned")
 	cmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-ldflags", gotFlags, "-o", builtBin, "./"+probeDir)
+	cmd.Env = testkit.RealHomeEnv(t)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build versioned failed: %v\n%s", err, out)
 	}

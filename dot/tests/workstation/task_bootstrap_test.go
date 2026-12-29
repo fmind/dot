@@ -36,10 +36,16 @@ if tool == "mise":
         record("prune")
         raise SystemExit(0)
     if args[:1] == ["reshim"]:
+        if os.environ.get("MISE_IGNORED_CONFIG_PATHS"):
+            sys.stderr.write("reshim inherited MISE_IGNORED_CONFIG_PATHS\n")
+            raise SystemExit(45)
         record("reshim")
         raise SystemExit(0)
     if "install" in args and "--locked" in args:
         if "-C" in args:
+            if os.environ.get("MISE_IGNORED_CONFIG_PATHS"):
+                sys.stderr.write("global-install inherited MISE_IGNORED_CONFIG_PATHS\n")
+                raise SystemExit(46)
             record("global-install")
             if os.environ.get("FAIL_STEP") == "global-install":
                 raise SystemExit(42)
@@ -50,10 +56,16 @@ if tool == "mise":
                 if not target.exists():
                     target.symlink_to(__file__)
         else:
+            if not os.environ.get("MISE_IGNORED_CONFIG_PATHS"):
+                sys.stderr.write("repository-install missing MISE_IGNORED_CONFIG_PATHS\n")
+                raise SystemExit(47)
             record("repository-install")
         raise SystemExit(0)
     os.execv(os.environ["REAL_MISE"], [os.environ["REAL_MISE"], *args])
 elif tool == "chezmoi":
+    if "scripts" not in args and os.environ.get("MISE_IGNORED_CONFIG_PATHS"):
+        sys.stderr.write("chezmoi apply inherited MISE_IGNORED_CONFIG_PATHS\n")
+        raise SystemExit(48)
     record("seed" if "scripts" in args else "apply")
     os.execv(os.environ["REAL_CHEZMOI"], [os.environ["REAL_CHEZMOI"],
         "--source", os.environ["TASK_SOURCE"], "--destination", str(home),
@@ -95,6 +107,9 @@ elif tool == "dot":
 elif tool == "lefthook":
     record("hooks")
 elif tool == "nvim":
+    if os.environ.get("MISE_IGNORED_CONFIG_PATHS"):
+        sys.stderr.write("nvim inherited MISE_IGNORED_CONFIG_PATHS\n")
+        raise SystemExit(49)
     record("vim")
 elif args == ["deploy"]:
     record("deploy")
@@ -136,8 +151,7 @@ func runTaskBootstrap(tb testing.TB, task string, oldDot bool, failStep string, 
 		"settings": map[string]any{
 			"task": map[string]any{"run_auto_install": false},
 		},
-		"env":  cfg["env"],
-		"vars": cfg["vars"],
+		"env": cfg["env"],
 	}
 	tasksOut := make(map[string]any)
 	srcTasks, _ := cfg["tasks"].(map[string]any)
@@ -153,6 +167,11 @@ func runTaskBootstrap(tb testing.TB, task string, oldDot bool, failStep string, 
 		tb.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(source, "mise.toml"), encoded, 0o600); err != nil {
+		tb.Fatal(err)
+	}
+	repoInstallDst := filepath.Join(source, ".mise/tasks/_repo-install.sh")
+	copyFile(tb, filepath.Join(root, ".mise/tasks/_repo-install.sh"), repoInstallDst)
+	if err := os.Chmod(repoInstallDst, 0o755); err != nil {
 		tb.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(source, ".chezmoiignore"), []byte("configs\nmise.toml\n"), 0o600); err != nil {
@@ -212,6 +231,7 @@ func runTaskBootstrap(tb testing.TB, task string, oldDot bool, failStep string, 
 		"HOME=" + home,
 		"PATH=" + binDir + string(os.PathListSeparator) + "/usr/bin" + string(os.PathListSeparator) + "/bin",
 		"MISE_TRUSTED_CONFIG_PATHS=" + home,
+		"MISE_IGNORED_CONFIG_PATHS=" + filepath.Join(home, ".config", "mise"),
 		"MISE_DATA_DIR=" + filepath.Join(tmp, "mise-data"),
 		"REAL_MISE=" + realMise,
 		"REAL_CHEZMOI=" + realChezmoi,
@@ -435,22 +455,18 @@ func TestRepositoryInstallCanRepairBrokenGlobalToolConfig(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(globalCfg, "config.toml"), []byte(fmt.Sprintf("[tools]\n\"pypi:fixture\" = \"path:%s\"\n", runtimeDir)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := readTOMLMap(t, filepath.Join(root, "mise.toml"))
-	vars, _ := cfg["vars"].(map[string]any)
-	tasksMap, _ := cfg["tasks"].(map[string]any)
-	fullTask, _ := tasksMap["full"].(map[string]any)
-	runs, _ := fullTask["run"].([]any)
-	firstStep, _ := runs[0].(string)
-	repoMise, _ := vars["repo_mise"].(string)
 	probeTOML, err := toml.Marshal(map[string]any{
-		"vars":     map[string]any{"repo_mise": repoMise},
 		"settings": map[string]any{"task": map[string]any{"run_auto_install": false}},
-		"tasks":    map[string]any{"probe": map[string]any{"run": firstStep}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(source, "mise.toml"), probeTOML, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repoInstallDst := filepath.Join(source, ".mise/tasks/_repo-install.sh")
+	copyFile(t, filepath.Join(root, ".mise/tasks/_repo-install.sh"), repoInstallDst)
+	if err := os.Chmod(repoInstallDst, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	res := testkit.Run(t, testkit.RunOpts{
@@ -462,7 +478,7 @@ func TestRepositoryInstallCanRepairBrokenGlobalToolConfig(t *testing.T) {
 			"MISE_OFFLINE=1",
 		},
 		Timeout: taskBootstrapTimeout,
-	}, mise, "-C", source, "run", "probe")
+	}, mise, "-C", source, "run", "_repo-install")
 	if res.ExitCode != 0 {
 		t.Fatalf("probe failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
 	}

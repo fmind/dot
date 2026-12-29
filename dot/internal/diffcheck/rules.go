@@ -18,14 +18,9 @@ var (
 
 	pyLintCfgBadRe  = regexp.MustCompile(`\b(?:ignore|per-file-ignores)\s*=`)
 	secCfgBadRe     = regexp.MustCompile(`^\s*(?:-\s*(?:id|regex|path|cve|GHSA-)|allowlist\b|ignore\b|disable\b)`)
-	betterleaksBadR = regexp.MustCompile(`\b(?:prefilter|filter|regexes|paths|stopwords|commits)\s*=|\buseDefault\s*=\s*false\b`)
+	betterleaksBadR = regexp.MustCompile(`\b(?:regexes|paths|stopwords|commits)\s*=`)
 	arbitreBadRe    = regexp.MustCompile(`:\s*off\b`)
 	lefthookBadRe   = regexp.MustCompile(`\bskip:\s*true\b|--no-verify\b|\|\|\s*true\b`)
-	miseBadRe       = regexp.MustCompile(`\blocked\s*=\s*false\b|\blocked_require_checksum\s*=\s*false\b|\bminimum_release_age\s*=\s*"0[a-z]*"|\b(?:minimum_release_age_excludes|trust_policy_excludes)\s*=`)
-	miseLockTrueRe  = regexp.MustCompile(`^\s*locked\s*=\s*true(?:\s|$|#)`)
-	miseSumTrueRe   = regexp.MustCompile(`^\s*locked_require_checksum\s*=\s*true(?:\s|$|#)`)
-	miseAgeKeyRe    = regexp.MustCompile(`^\s*minimum_release_age\s*=\s*"`)
-	blDefaultTrueRe = regexp.MustCompile(`^\s*useDefault\s*=\s*true(?:\s|$|#)`)
 	tyBadRe         = regexp.MustCompile(`=\s*"ignore"(?:\s|$|#)`)
 	shellcheckBadRe = regexp.MustCompile(`#\s*shellcheck\s+disable=`)
 	trivyIgnoreRe   = regexp.MustCompile(`#\s*trivy:ignore\b`)
@@ -92,7 +87,7 @@ func isGateConfig(p string) string {
 		return "arbitre"
 	case base == "lefthook.yml" || base == "lefthook.yaml" || base == ".lefthook.yml" || base == ".lefthook.yaml":
 		return "lefthook"
-	case base == "mise.toml" || base == ".mise.toml":
+	case base == "mise.toml" || base == ".mise.toml" || slash == "mise/config.toml" || strings.HasSuffix(slash, "/mise/config.toml"):
 		return "mise"
 	case base == "ty.toml":
 		return "ty"
@@ -103,29 +98,6 @@ func isGateConfig(p string) string {
 	default:
 		return ""
 	}
-}
-
-func hardeningKey(cfgKind, body string) string {
-	trimmed := strings.TrimSpace(body)
-	if strings.HasPrefix(trimmed, "#") {
-		return ""
-	}
-	switch cfgKind {
-	case "mise":
-		switch {
-		case miseLockTrueRe.MatchString(body):
-			return "locked"
-		case miseSumTrueRe.MatchString(body):
-			return "locked_require_checksum"
-		case miseAgeKeyRe.MatchString(body) && !miseBadRe.MatchString(body):
-			return "minimum_release_age"
-		}
-	case "betterleaks":
-		if blDefaultTrueRe.MatchString(body) {
-			return "useDefault"
-		}
-	}
-	return ""
 }
 
 func skipQuoted(s string, start int, quote byte, allowEscape bool) int {

@@ -141,7 +141,8 @@ testpaths = ["tests"]
 # Offline by default, short tracebacks for token efficiency, and -ra to expose hidden skips.
 # Keep the pytest header visible in full runs so pytest-randomly prints --randomly-seed for replay.
 addopts = ["-ra", "--tb=short", "--allow-hosts=127.0.0.1,::1", "--allow-unix-socket"]
-claims_forbid_fixtures = ["monkeypatch"]
+# Uncomment once pytest-claims is installed (strict = true rejects unknown options).
+# claims_forbid_fixtures = ["monkeypatch"]
 empty_parameter_set_mark = "fail_at_collect"
 filterwarnings = ["error"]
 # Umbrella for strict_config, strict_markers, strict_xfail, and strict_parametrization_ids.

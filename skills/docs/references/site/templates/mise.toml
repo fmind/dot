@@ -89,11 +89,10 @@ description = "Preview the documentation site (override port via PORT=8001)"
 run = "uv run --locked zensical serve -a 127.0.0.1:${PORT:-8000}"
 
 [tasks.upgrade]
-description = "Upgrade documentation dependencies, mise pins, GitHub Actions SHAs, and dprint plugins"
+description = "Upgrade documentation dependencies, GitHub Actions SHAs, and dprint plugins"
 env = { UV_MALWARE_CHECK = "1" }
 run = [
   "uv sync --upgrade",
-  "dot tool mise upgrade",
   "arbitre update --apply",
   "dprint config update --minimum-dependency-age P2D --yes",
 ]

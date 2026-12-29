@@ -58,7 +58,9 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 		"complete -c dot -n '__fish_seen_subcommand_from login' -s j -l json -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from pull' -s j -l json -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from sync' -s j -l json -d ",
-		"complete -c dot -n '__fish_seen_subcommand_from sync' -s n -l dry-run -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from sync; and not __fish_seen_subcommand_from completions' -s n -l dry-run -d ",
+		"complete -c dot -f -n '__fish_seen_subcommand_from sync; and not __fish_seen_subcommand_from completions' -a completions -d ",
+		"complete -c dot -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from completions' -l check -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from trust' -s j -l json -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from trust; and not __fish_seen_subcommand_from check list prune' -s n -l dry-run -d ",
 		"complete -c dot -n '__fish_seen_subcommand_from trust; and not __fish_seen_subcommand_from check list prune' -a check -d ",
@@ -136,6 +138,7 @@ func TestRenderFishCompletionDeclarative(t *testing.T) {
 		"config; and __fish_seen_subcommand_from init' -s q -l quiet",
 		"trust; and __fish_seen_subcommand_from list' -s n -l dry-run",
 		"trust; and __fish_seen_subcommand_from check' -s n -l dry-run",
+		"sync; and __fish_seen_subcommand_from completions' -s n -l dry-run",
 	} {
 		if strings.Contains(out, noCfg) {
 			t.Fatalf("config-free command leaked -c/--config completion %q:\n%s", noCfg, out)

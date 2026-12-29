@@ -20,7 +20,7 @@ git switch -c <branch> <base>
 
 ### 2. Choose the right isolation mode
 
-- Use a detached worktree to inspect a commit, a branch worktree to build on a branch, or a disposable clone when uncommitted edits or independent refs and hooks are needed.
+- Pick a detached worktree to inspect a commit, a branch worktree to edit a branch, or a disposable clone for uncommitted edits and isolated hooks.
 - `invoke_subagent` with `Workspace="share"` or `"branch"` snapshots staged, unstaged, and untracked edits automatically per [agy features](../../agent-harnesses/references/agy-cli/features.md).
 
 ```bash
@@ -33,7 +33,8 @@ git worktree add -b <branch> <dest> <base>
 ### 3. Snapshot a dirty tree
 
 - Clone without hardlinks or checkout and detach at the recorded `HEAD`.
-- Copy tracked and untracked bytes, modes, unfollowed symlinks, and deletions from `git ls-files --cached --others --exclude-standard -z` (excluding ignored caches, `.venv`, and secrets).
+- Copy tracked and untracked files, modes, unfollowed symlinks, and deletions via `git ls-files --cached --others --exclude-standard -z`.
+- Exclude ignored caches, `.venv`, and secrets from snapshots.
 - Diff against `<source>` before running checks.
 
 ```bash
@@ -52,8 +53,8 @@ git clone --no-hardlinks --no-checkout <source> <dest>
 
 ### Split mixed dirty trees
 
-1. Save unrelated staged hunks with `git diff --cached -- <unrelated>` and capture `snap=$(git stash create)`, guarding `[ -n "$snap" ]` when only untracked files changed.
-1. Open a detached worktree at `HEAD` with hooks active, apply tracked edits via `git checkout "$snap" -- <paths>` or context patches (never `git apply --unidiff-zero`), and copy intended untracked files.
+1. Save unrelated staged hunks with `git diff --cached -- <unrelated>` and capture `snap=$(git stash create)` (guard `[ -n "$snap" ]` for untracked-only edits).
+1. Open a detached worktree at `HEAD` with hooks active, copy untracked files, and apply tracked edits via `git checkout "$snap" -- <paths>` (never `--unidiff-zero`).
 1. Commit sequentially to `<tip>`, and diff `<tip>` against `"$snap"` to confirm only unrelated tracked edits remain.
 1. Run `git reset <tip>` in the source checkout, and restore unrelated staged hunks with `git apply --cached`.
 
@@ -68,10 +69,3 @@ git clone --no-hardlinks --no-checkout <source> <dest>
 
 - **Clean `HEAD` differs from dirty checkout**: Passing in a clean worktree never proves uncommitted edits.
 - **Never force reuse**: Never force, stash, reset, or clean a busy branch or dirty path.
-
-## Documentation
-
-- [Git worktree](https://git-scm.com/docs/git-worktree)
-- [Git clone](https://git-scm.com/docs/git-clone)
-- [mise](../../mise/SKILL.md)
-- [resolve-conflicts](resolve-conflicts.md)

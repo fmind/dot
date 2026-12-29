@@ -74,9 +74,9 @@ jobs:
       - name: Run canonical gate
         if: ${{ matrix.full }}
         run: mise run all
-      - name: Check chezmoi and Go code
+      - name: Check Go code
         if: ${{ !matrix.full }}
-        run: "mise run check:chezmoi ::: check:go"
+        run: mise run check:go
       - name: Run repository tests
         if: ${{ !matrix.full }}
         run: mise run test

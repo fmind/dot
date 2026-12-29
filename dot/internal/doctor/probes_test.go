@@ -53,6 +53,7 @@ func buildFixtureBinary(t *testing.T, modDir, outPath, ldflags string) string {
 	args = append(args, "-o", outPath, ".")
 	cmd := exec.CommandContext(t.Context(), "go", args...)
 	cmd.Dir = modDir
+	cmd.Env = testkit.RealHomeEnv(t)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build %s failed: %v\n%s", outPath, err, out)
 	}
@@ -267,13 +268,12 @@ func TestCheckInstalledBinariesReleaseFreshness(t *testing.T) {
 	write("dot/internal/testdata/fixture.json", `{"fixture":true}`)
 	assertDot("untracked testdata json", "pass", "healthy")
 
-	for _, rel := range []string{"dot/cmd/tasks/tasks.go", "dot/internal/testkit/helper.go"} {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(src, rel)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		write(rel, "package ignored\n")
+	rel := "dot/internal/testkit/helper.go"
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(src, rel)), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	assertDot("untracked tasks and testkit sources", "pass", "healthy")
+	write(rel, "package ignored\n")
+	assertDot("untracked testkit sources", "pass", "healthy")
 }
 
 func TestRunAuthSpecPropagatesContextCanceledEvenWhenParentCtxActive(t *testing.T) {

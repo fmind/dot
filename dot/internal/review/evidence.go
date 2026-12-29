@@ -229,7 +229,7 @@ func captureEvidence(ctx context.Context, r runner.Runner, repoRoot, workDir, ba
 func extractSettingsDeny(data []byte, settingsPath string) ([]string, error) {
 	var parsed struct {
 		Permissions struct {
-			Deny []any `json:"deny"`
+			Deny []jsontext.Value `json:"deny"`
 		} `json:"permissions"`
 	}
 	if err := json.Unmarshal(data, &parsed); err != nil {
@@ -240,9 +240,14 @@ func extractSettingsDeny(data []byte, settingsPath string) ([]string, error) {
 	}
 	deny := make([]string, 0, len(parsed.Permissions.Deny))
 	for _, item := range parsed.Permissions.Deny {
-		if s, ok := item.(string); ok {
-			deny = append(deny, s)
+		if item.Kind() != '"' {
+			continue
 		}
+		var s string
+		if err := json.Unmarshal(item, &s); err != nil {
+			return nil, fmt.Errorf("invalid JSON in %s: %w", settingsPath, err)
+		}
+		deny = append(deny, s)
 	}
 	return deny, nil
 }

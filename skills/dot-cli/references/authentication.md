@@ -24,7 +24,8 @@ gcloud services enable drive.googleapis.com docs.googleapis.com sheets.googleapi
 ## Workspace Scopes and One-Off Grants
 
 - **50-scope hard limit**: Google's consent screen hangs above 50 scopes, so `dot login workspace` bundles [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) scopes and rejects >50 total.
-- **Extra and temporary scopes**: Set `auth.workspace.extra_scopes` for persistent additions, or pass `--grant <scope>` once and revert via `dot login workspace --force` or `dot login github`.
+- **Extra scopes**: Set `auth.workspace.extra_scopes` for persistent additions.
+- **Temporary grants**: Pass `--grant <scope>` once, then revert via `dot login workspace --force` or `dot login github`.
 - **Forbidden scopes**: [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) blocks enterprise-admin GitHub scopes, `https://mail.google.com/`, `cloud-platform`, and `gmail.settings.sharing`.
 
 ## GCP ADC
@@ -36,14 +37,18 @@ gcloud services enable drive.googleapis.com docs.googleapis.com sheets.googleapi
 
 Use `dot secret` for scoped runtime secrets:
 
-- **Isolated injection**: `dot secret exec NAME [NAME...] -- COMMAND` (or single `NAME COMMAND`) reads each secret from env first or a non-symlink `0600`/`0400` file under `0700` `~/.config/dot/secrets/` (`<= 64 KiB`).
+- **Isolated injection**: `dot secret exec NAME [NAME...] -- COMMAND` (or `NAME COMMAND`) reads env first, then non-symlink files under `~/.config/dot/secrets/`.
+- **File rules**: Secret files require `0600` or `0400` mode inside `0700` `~/.config/dot/secrets/` (`<= 64 KiB`).
 - **Child-only scope**: Secret values are passed only to the child process.
-- **Subcommands and codes**: See [contracts](contracts.md) for `check`, `delete`, `exec`, `list`, `set`, `-j`/`--json`, and exit codes (`dot secret` rejects `UV_PUBLISH_TOKEN`).
-- **Vault, Bitwarden, and `bf`**: Pass `vault login -` and `bw` secrets via stdin or `dot secret`, never `argv`. [bf](../../bf/SKILL.md) credentials live in `0600` files under `0700` `~/.config/bf/credentials/`.
+- **Subcommands and codes**: See [daily-workflows](daily-workflows.md) for `secret` (`check`, `delete`, `exec`, `list`, `set`) and exit codes (`dot secret` rejects `UV_PUBLISH_TOKEN`).
+- **Vault and Bitwarden**: Pass `vault login -` and `bw` secrets via stdin or `dot secret`, never `argv`.
+- **Brain credentials**: Store [bf](../../bf/SKILL.md) credentials in `0600` files under `0700` `~/.config/bf/credentials/`.
 
 ## Commit Signing
 
-Each host signs commits and annotated tags with a passphraseless Ed25519 key (`~/.ssh/id_ed25519_signing`). Dual-account hosts add `~/.ssh/id_ed25519_signing_personal` via `git_personal_signing_key` in `chezmoi.toml`.
+Each host signs commits and annotated tags with a passphraseless Ed25519 key (`~/.ssh/id_ed25519_signing`).
+
+Dual-account hosts add `~/.ssh/id_ed25519_signing_personal` via `git_personal_signing_key` in `chezmoi.toml`.
 
 ```bash
 ssh-keygen -t ed25519 -N '' -C "git-signing@example.com" -f ~/.ssh/id_ed25519_signing
@@ -55,10 +60,3 @@ chezmoi apply ~/.gitconfig ~/.config/git/allowed_signers ~/.config/git/personal.
 ```
 
 Commit [`allowed_signers`](https://github.com/fmind/dot/blob/main/dot_config/git/allowed_signers), enable [vigilant mode](https://docs.github.com/en/authentication/managing-commit-signature-verification/displaying-verification-statuses-for-all-of-your-commits), and retire hosts with `valid-before="YYYYMMDD"`.
-
-## Documentation
-
-- [fmind/dot credentials](https://github.com/fmind/dot#credentials)
-- [dot policy.go](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go)
-- [auth-status](auth-status/GUIDE.md)
-- [contracts](contracts.md)

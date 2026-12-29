@@ -13,7 +13,7 @@ Edit ignore rules only, never deleting or untracking files.
 
 ### 1. Inventory ignore files and manifests
 
-- Check `git status --short --ignored` and existing ignore and exclude configs (`.gitignore`, `.ignore`, `.dockerignore`, `dprint.jsonc`, `ruff.toml`, pytest and coverage).
+- Inspect `git status --short --ignored` and ignore configs (`.gitignore`, `.ignore`, `.dockerignore`, `dprint.jsonc`, `ruff.toml`, pytest, and coverage).
 - Also check manifests (`pyproject.toml`, `mise.toml`, `Dockerfile`, `*.tf`).
 
 ### 2. Audit gitignore-syntax files
@@ -42,7 +42,8 @@ comm -23 "$all_files" "$vis_files"
 
 ### 4. Keep `.ignore` scoped to search noise
 
-- List only low-signal tracked files (locks, generated files like `*_templ.go`, snapshots, vendored assets), never duplicating `.gitignore` or excluding Python tests or fixtures (which Ruff and ty also skip).
+- List only low-signal tracked files (locks, generated `*_templ.go`, snapshots, vendored assets), never duplicating `.gitignore`.
+- Never exclude Python tests or fixtures in `.ignore`, because Ruff and ty also skip `.ignore` matches.
 - Lead comment-capable files with their doc URL ([gitignore](https://git-scm.com/docs/gitignore), [ripgrep filtering](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md#automatic-filtering)).
 
 ### 5. Verify globs and tracked files
@@ -58,12 +59,5 @@ git ls-files -ci --exclude-standard
 
 ## Gotchas
 
-- **`RIPGREP_CONFIG_PATH` and `fd` filtering**: Run `rg --no-config -uuu` or `fd -HI` (`fd -u`) when auditing lockfiles or ignored paths because `fd -H` still skips `.gitignore` and `.ignore`.
+- **`RIPGREP_CONFIG_PATH` and `fd` filtering**: Audit lockfiles or ignored paths with `rg --no-config -uuu` or `fd -HI`, since `fd -H` skips `.gitignore` and `.ignore`.
 - **Ask before untracking**: Ignore rules never untrack committed files.
-
-## Documentation
-
-- [gitignore](https://git-scm.com/docs/gitignore)
-- [git check-ignore](https://git-scm.com/docs/git-check-ignore)
-- [Docker build context](https://docs.docker.com/build/concepts/context/#dockerignore-files)
-- [bootstrap](bootstrap.md)

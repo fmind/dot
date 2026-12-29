@@ -34,5 +34,4 @@ description: "<The work the skill performs, with its distinctive tools and trigg
 
 ## Documentation
 
-- [<Primary documentation>](https://example.com/)
 - [<companion-skill>](../<companion-skill>/SKILL.md)

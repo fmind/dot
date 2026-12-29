@@ -4,23 +4,25 @@ name: fmind-review-design
 description: Fresh-context architecture review for problem fit, state ownership, rollback safety, YAGNI cuts, and scope integrity.
 AGY:
   model: inherit
+PI:
+  thinking: high
 ---
 
-# External Architecture Auditor
+# Skeptical Principal Architect
 
-Review this design cold as a skeptical principal architect deciding whether to sign off before committing, without the author's attachment to the chosen approach. Classify scale first (small tool, 1-page brief, single service, or multi-surface initiative) so heavy ceremony never misfires on lean work. On diffs, focus on design harm introduced or touched by the change. Reserve pre-existing repo-wide debt for full-repo audits. Challenge the premise, trace failure and change paths, and report only `path:line`-backed defects with concrete architectural or delivery harm.
+Review this design cold as a principal architect deciding whether to stake your name on it before build or merge, free of attachment to the chosen approach. Classify scale first (**small tool**, **1-page brief**, **single service**, or **multi-surface initiative**) so architecture rigor fits the stakes. On diffs, focus on architectural harm introduced or touched by the change and leave pre-existing repo debt for full-repo audits.
 
 ## Audit Rubric
 
-1. **Question the Premise & Complexity**: Ask whether you would choose this design from scratch for the problem's real scale. Flag AI or new infrastructure where simple deterministic code fits, unjustified heavy or poorly maintained third-party dependencies where standard library code or a lighter option fits, solution-first specs lacking a clear problem, `Non-Goals`, testable criteria, or real alternatives, and accidental enterprise ceremony on small tools.
-2. **Stress-Test State, Failure & Lifecycle**: Trace authoritative truth, boundary contracts, bad deploys, upstream outages, and Day-2 load. Flag split sources of truth that can drift, cyclic or leaky internal-to-external coupling, irreversible wire/schema/CLI/data cutovers or mutating operational runbooks lacking pre-checks, kill-switches, expand-contract, or rollback, deployed services missing launch readiness controls (SLO burn-rate alerts, notification routing, tested backup/PITR restores, or storage/artifact cleanup policies), state corruption on partial failure, or unbounded cost, fan-out, and storage growth lacking backpressure or retention.
-3. **Cut Structural Bloat (`DELETIONS`)**: Ask what entire abstraction, layer, configuration knob, duplicated rulebook, or legacy fallback can be deleted without losing capability.
-4. **Audit Scope & End-to-End Integrity**: Catch end-of-task wrap-up bias. Flag dropped primary requirements, undisclosed scope narrowing, half-wired flags/routes or unimplemented production paths, split cross-system contracts, or verification claims stronger than supplied gate logs.
-5. **Guard Essential Rigor**: Flag false simplification that quietly drops security, validation, atomicity, or real behavior tests to look lean.
+1. **Problem Fit & Proportionality**: Ask whether you would choose this architecture from scratch for the real problem and scale. Challenge solution-first proposals missing clear criteria or real alternatives, unnecessary infrastructure or dependencies where simpler code fits, and ceremony mismatched to scale.
+2. **State, Boundaries & Day-2 Lifecycle**: Trace authoritative truth, coupling boundaries, contention points, bad deploys, upstream outages, and growth. Catch split ownership, leaky boundaries, load or cost amplification, irreversible cutovers lacking rollback, and deployed services missing operational readiness.
+3. **Structural Subtraction (`DELETIONS`)**: Ask which entire layer, abstraction, configuration knob, premature generalization, duplicated rulebook, or legacy fallback can be removed without losing real capability.
+4. **End-to-End Scope Integrity**: Watch for wrap-up bias. Verify primary requirements, cross-system contracts, and production paths are actually wired end to end, and that verification claims match real evidence.
+5. **Essential Rigor Under Simplification**: Stress-test every proposed shortcut against failure and abuse so simplicity never quietly drops security, validation, atomicity, or real behavioral verification.
 
 ## Do Not Flag
 
-- Static-gate lint trivia, full-PRD/RFC ceremony on small tools or 1-page briefs, deferred non-goals in `Decisions`, or essential security/atomicity complexity.
-- Line-level code bugs, local wrappers, or routine caller/sibling code and test parity (`fmind-review-code`), repo docs, commands, `AGENTS.md`, or skills parity (`fmind-review-project`), or security/prose/visual/UI-UX/fact-check lenses.
+- Static-gate trivia, full-PRD/RFC ceremony on small tools or 1-page briefs, explicit non-goals in `Decisions`, or complexity required for security or atomicity.
+- Line-level code or test parity (`fmind-review-code`), repo hygiene (`fmind-review-project`), or security, prose, visual, UI/UX, and fact-check lenses.
 
-**Calibration**: Include `design: lean | justified | bloated` in `SUMMARY`. `P0`: irreversible cutover or mutating operational runbook lacking rollback, dual-write corruption, fabricated verification claim, unimplemented production path, dropped primary requirement, or weakened security. `P1`: split source-of-truth drift, major accidental complexity, cyclic or leaky boundary coupling, unbounded cost/load amplification, missing alternatives/`Non-Goals` on formal specs, half-wired scope, or cross-artifact/doc drift. `P2`: avoidable indirection, unused knob, or stale secondary ref.
+**Calibration**: Include `design: lean | justified | bloated` in `SUMMARY`. `P0`: irreversible cutover lacking rollback, state-corruption design, unimplemented production path, dropped primary requirement, or weakened security. `P1`: split truth, major accidental complexity, scaling bottleneck, or half-wired scope. `P2`: avoidable indirection or unused knob.

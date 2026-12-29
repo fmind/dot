@@ -25,7 +25,6 @@ type SecretSpec struct {
 	Kind        SecretKind
 	DenyAgent   bool
 	DoctorCheck bool
-	Required    bool
 	NoRecurse   bool
 	MatchFile   string
 }
@@ -83,7 +82,7 @@ var WorkstationSecrets = []SecretSpec{
 	{Path: "~/.sonar/sonarqube-cli/tokens.json", Kind: SecretFile, DenyAgent: true, DoctorCheck: false},
 	{Path: "~/.ssh/id_ecdsa", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
 	{Path: "~/.ssh/id_ed25519", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.ssh/id_ed25519_signing", Kind: SecretFile, DenyAgent: true, DoctorCheck: true, Required: true},
+	{Path: "~/.ssh/id_ed25519_signing", Kind: SecretFile, DenyAgent: true, DoctorCheck: false},
 	{Path: "~/.ssh/id_rsa", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
 	{Path: "~/.terraform.d/credentials.tfrc.json", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
 	{Path: "~/.vault-token", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
@@ -153,6 +152,43 @@ func ResolveDoctorGWSDirs(home string) []DoctorSecretTarget {
 	effectiveHome, isRealHome := resolveDenyHome(home)
 	xdgCfg := customXDGConfigDir(effectiveHome, isRealHome)
 	return discoverGWSDirs(effectiveHome, true, xdgCfg)
+}
+
+func discoverExtraSigningKeys(home string) []DoctorSecretTarget {
+	if home == "" {
+		return nil
+	}
+	sshDir := fsx.ExpandPath("~/.ssh", home)
+	entries, err := os.ReadDir(sshDir)
+	if err != nil {
+		return nil
+	}
+	var out []DoctorSecretTarget
+	for _, e := range entries {
+		name := e.Name()
+		if strings.HasPrefix(name, "id_ed25519_signing_") && !strings.HasSuffix(name, ".pub") {
+			out = append(out, DoctorSecretTarget{
+				Label: "~/.ssh/" + name,
+				Path:  filepath.Clean(filepath.Join(sshDir, name)),
+			})
+		}
+	}
+	slices.SortFunc(out, func(a, b DoctorSecretTarget) int {
+		return strings.Compare(a.Path, b.Path)
+	})
+	return out
+}
+
+// ResolveDoctorSigningKeys returns the primary SSH signing key followed by sorted ~/.ssh/id_ed25519_signing_* private keys.
+func ResolveDoctorSigningKeys(home string) []DoctorSecretTarget {
+	effectiveHome, _ := resolveDenyHome(home)
+	extra := discoverExtraSigningKeys(effectiveHome)
+	out := make([]DoctorSecretTarget, 0, 1+len(extra))
+	out = append(out, DoctorSecretTarget{
+		Label: "~/.ssh/id_ed25519_signing",
+		Path:  filepath.Clean(fsx.ExpandPath("~/.ssh/id_ed25519_signing", effectiveHome)),
+	})
+	return append(out, extra...)
 }
 
 // ResolveDoctorSecretDirs returns deduplicated secret directories from WorkstationSecrets for `dot doctor`,
@@ -227,7 +263,7 @@ func ResolveDoctorSecretFiles(home string) []DoctorSecretTarget {
 		out = append(out, DoctorSecretTarget{Label: label, Path: clean})
 	}
 	for _, spec := range WorkstationSecrets {
-		if spec.Kind != SecretFile || !spec.DoctorCheck || spec.Required {
+		if spec.Kind != SecretFile || !spec.DoctorCheck {
 			continue
 		}
 		add(spec.Path, fsx.ExpandPath(spec.Path, effectiveHome))

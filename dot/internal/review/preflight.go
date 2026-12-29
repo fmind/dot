@@ -36,6 +36,11 @@ var (
 		"agents.json",
 		"hooks.json",
 		"mcp_config.json",
+		"rules",
+		"rules.json",
+		"skills.json",
+		"workflows",
+		"workflows.json",
 	}
 	otherSuspectRelativePaths = []string{
 		".gemini/config.json",

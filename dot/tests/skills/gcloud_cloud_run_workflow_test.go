@@ -95,17 +95,17 @@ func TestCloudRunInstallsExactImageToolsBeforePush(t *testing.T) {
 
 func TestSecretSeedValidatesBeforeStartingWriter(t *testing.T) {
 	t.Parallel()
-	depBytes, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/gcloud/references/cloud-run/deployment.md"))
+	depBytes, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/gcloud/references/cloud-run/GUIDE.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, section, ok := strings.Cut(string(depBytes), "Seed a runtime secret when authorized")
 	if !ok {
-		t.Fatal("missing secret seed section in deployment.md")
+		t.Fatal("missing secret seed section in GUIDE.md")
 	}
 	m := regexp.MustCompile("(?s)```bash\n(.*?)\n\\s*```").FindStringSubmatch(section)
 	if m == nil {
-		t.Fatal("missing bash snippet in deployment.md")
+		t.Fatal("missing bash snippet in GUIDE.md")
 	}
 	snippet := m[1]
 	py := testkit.RequireNativeBinary(t, "python3")

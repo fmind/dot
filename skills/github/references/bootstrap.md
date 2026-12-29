@@ -9,7 +9,7 @@ Canonical owner of repository tiers and shared scaffolding. Stack skills add sta
 
 ## Repository Tiers (Canonical Model)
 
-Public repos inherit community health files from `<owner>/.github` per [baseline](repository/settings-baseline.md#gotchas).
+Public repos inherit community health files from `<owner>/.github` per [baseline](repository.md#plan-and-org-limits).
 
 | Tier               | Typical repos                      | Local files and checks                                                                                                                             | Opt-in layers                                                           |
 | :----------------- | :--------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------- |
@@ -21,7 +21,7 @@ Public repos inherit community health files from `<owner>/.github` per [baseline
 
 - **Agent files**: Add `AGENTS.md` when earned, and `.agents/skills/` on the 2nd workflow (group `> 8`).
 - **Docs**: Start with `README.md`, add plain `docs/*.md` and [adr-rfc](../../docs/references/adr-rfc.md) when earned, and reserve [site](../../docs/references/site/GUIDE.md) for hosted multi-page sites.
-- **Scanners and tests**: Add `trivy` only for containers, IaC, or non-`uv` locks, and default tests to [pytest-claims](../../python/references/testing/acceptance.md), [go-claims](../../go/references/testing/acceptance.md), `tofu test`, Playwright, or dbt.
+- **Scanners and tests**: Add `trivy` only for containers, IaC, or non-`uv` locks, and default tests to [pytest-claims](../../python/references/testing/acceptance.md), [go-claims](../../go/references/testing.md#black-box-acceptance-and-go-claims), `tofu test`, Playwright, or dbt.
 - **Team protections**: Protect `.github/`, `lefthook.yml`, `mise.toml`, and `pyproject.toml` with `CODEOWNERS` and branch protection.
 
 ## Workflow
@@ -35,7 +35,7 @@ Public repos inherit community health files from `<owner>/.github` per [baseline
 ### 2. Validate locally and publish when authorized
 
 - Run `mise run install && mise run all` and verify `README.md` and `AGENTS.md` have zero placeholders.
-- Commit per [commit messages](../../git-delivery/SKILL.md#commit-messages), push, apply [repository](repository/GUIDE.md) baseline, and release `v0.1.0` per [release](../../git-delivery/references/release/GUIDE.md).
+- Commit per [commit messages](../../git-delivery/SKILL.md#commit-messages), push, apply [repository](repository.md) baseline, and release `v0.1.0` per [release](../../git-delivery/references/release/GUIDE.md).
 
 ```bash
 gh repo create <owner>/<slug> --private --source . --push
@@ -46,9 +46,3 @@ gh repo create <owner>/<slug> --private --source . --push
 - **Keep composed `AGENTS.md`**: Merge app rules into the stack template instead of overwriting with [project-setup](../../agent-harnesses/references/project-setup.md).
 - **Private repos**: `<owner>/.github` skips private repos, so omit dead `Security` URLs without a local `SECURITY.md`.
 - **No real secrets**: `.env.example` lists variable names only.
-
-## Documentation
-
-- [gh repo create manual](https://cli.github.com/manual/gh_repo_create)
-- [fmind-repositories](../../fmind-repositories/SKILL.md)
-- [Agent Skills](https://agentskills.io)

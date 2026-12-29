@@ -1,13 +1,13 @@
 # Docs: https://www.chezmoi.io/reference/special-files/chezmoiexternal-format/
-# Pin fmind/theme to one release commit with SHA-256 checksums (`mise run upgrade` advances to the latest vX.Y.Z tag via tasks theme-pin,
+# Pin fmind/theme to one release commit with SHA-256 checksums (`mise run upgrade` advances to the latest vX.Y.Z tag via .mise/tasks/_pin-theme.py,
 # and verifies inline copies in configs that cannot include external files).
-{{ $rev := "5c882f04a9092d2d61aa5884458d129e2e931a06" }}
+{{ $rev := "f82f404e62f1962774f6062536b0fa459624774b" }}
 
 # Single fmind/theme tarball supplies DESIGN.md, renderer files, and symlinked tool themes.
 [".agents"]
     type = "archive"
     url = "https://github.com/fmind/theme/archive/{{ $rev }}.tar.gz"
-    checksum.sha256 = "cd9778c79feb45599976a83b501219503fe22d5dfd9996e90ee29c670a11cf15"
+    checksum.sha256 = "d0b9201e3d2aa1c95663494eb8d894daa1256809e3628edc8e38ec5d7403b65d"
     stripComponents = 1
     include = [
         "*/DESIGN.md",
@@ -24,7 +24,7 @@
         "*/themes/daisyui/fmind.css",
         "*/themes/delta/fmind.gitconfig",
         "*/themes/duckdb/fmind.duckdbrc",
-        "*/themes/eza/theme.yml",
+        "*/themes/eza/fmind.yml",
         "*/themes/fish/fmind.theme",
         "*/themes/fzf/fmind.conf",
         "*/themes/ghostty/fmind",

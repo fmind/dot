@@ -236,3 +236,40 @@ func TestResolveDoctorSecretFilesAndGWSDirs(t *testing.T) {
 		t.Fatalf("unexpected sonar dir target: found=%v target=%+v", foundSonar, sonarTarget)
 	}
 }
+
+func TestSigningKeyDiscoveryParity(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	sshDir := filepath.Join(home, ".ssh")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"id_ed25519_signing_work", "id_ed25519_signing_personal", "id_ed25519_signing_personal.pub"} {
+		if err := os.WriteFile(filepath.Join(sshDir, name), []byte("k\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys := policy.ResolveDoctorSigningKeys(home)
+	wantLabels := []string{"~/.ssh/id_ed25519_signing", "~/.ssh/id_ed25519_signing_personal", "~/.ssh/id_ed25519_signing_work"}
+	gotLabels := make([]string, len(keys))
+	for i, k := range keys {
+		gotLabels[i] = k.Label
+	}
+	if !slices.Equal(gotLabels, wantLabels) {
+		t.Fatalf("ResolveDoctorSigningKeys labels = %v, want %v", gotLabels, wantLabels)
+	}
+	rules := policy.ExpandAntigravityDenyRules(home)
+	for _, want := range []string{
+		"read_file(" + filepath.Join(sshDir, "id_ed25519_signing") + ")",
+		"read_file(" + filepath.Join(sshDir, "id_ed25519_signing_personal") + ")",
+		"read_file(" + filepath.Join(sshDir, "id_ed25519_signing_work") + ")",
+	} {
+		if !slices.Contains(rules, want) {
+			t.Fatalf("ExpandAntigravityDenyRules missing %q", want)
+		}
+	}
+	pubRule := "read_file(" + filepath.Join(sshDir, "id_ed25519_signing_personal.pub") + ")"
+	if slices.Contains(rules, pubRule) {
+		t.Fatalf("ExpandAntigravityDenyRules must not include public key %q", pubRule)
+	}
+}

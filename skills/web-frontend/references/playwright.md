@@ -5,18 +5,17 @@ description: "Automate browsers/E2E tests via Playwright: screenshots, traces."
 
 # Playwright
 
-Browser automation and E2E testing for Go and Python web apps.
+Browser automation and E2E testing ([docs](https://playwright.dev/python/docs/intro)) for Go and Python web apps.
 
-[go/testing](../../go/references/testing/GUIDE.md) and [python/testing](../../python/references/testing/GUIDE.md) own backend test structure and fixtures.
+[go/testing](../../go/references/testing.md) and [python/testing](../../python/references/testing/GUIDE.md) own backend test structure and fixtures.
 
 ## Workflow
 
 ### 1. Match tool to surface and pin packages
 
-- Use [xh](../../engineering/references/http-probing.md) for pure HTTP/JSON diagnostics.
-- Use Playwright when visual layout, responsive viewports, interactive states, or accessibility matter, targeting semantic roles and labels.
-- In Go web repos, pin `"npm:playwright"` in `mise.toml` and pass `NODE_PATH="$(mise where npm:playwright)/node_modules"` (import `{ test, expect } from 'playwright/test'`, not `@playwright/test`).
-- In Python web repos, pin Playwright in `uv.lock` and install Chromium, reporting missing OS libraries instead of running privileged `install-deps`.
+- Use [xh](../../engineering/references/http-probing.md) for pure HTTP/JSON diagnostics and Playwright for layout, viewports, interactive states, or a11y with semantic locators.
+- In Go repos, pin `"npm:playwright"` in `mise.toml` with `NODE_PATH="$(mise where npm:playwright)/node_modules"`, importing `'playwright/test'` (not `@playwright/test`).
+- In Python web repos, pin Playwright in `uv.lock` and install Chromium, reporting missing OS libs instead of running privileged `install-deps`.
 
 ```bash
 # Go web repos (mise-pinned npm:playwright, no package.json):
@@ -30,46 +29,30 @@ UV_MALWARE_CHECK=1 uvx --preview-features malware-check --exclude-newer '2 days'
 
 ### 2. Record, capture, and inspect visually
 
-- Capture desktop (`1440,900`) and mobile (`390,844`) PNGs, and inspect them visually across all [web-frontend](../SKILL.md) states.
+- Capture desktop (`1440,900`) and mobile (`390,844`) PNGs and inspect visually across all [web-frontend](../SKILL.md) states.
 - Tab-focus skip links before asserting `>= 44x44px` expansion, and scope `>= 24x24px` target assertions to visible controls.
 
 ```bash
 uv run playwright screenshot --viewport-size=1440,900 --full-page <url> <desktop.png>
 uv run playwright screenshot --viewport-size=390,844 --full-page <url> <mobile.png>
-# record tests or export PDF:
 uv run playwright codegen --target python-pytest <url>
 uv run playwright pdf <url> <file>
 ```
 
 ### 3. Wire opt-in `test:e2e` and inspect traces
 
-- Keep default `test` offline and wire browser suites in `[tasks."test:e2e"]` (or `[tasks."test:browser"]` in Go repos, filtering `-m "not integration and not e2e"` in Python).
-- Serve the app on an ephemeral `127.0.0.1:0` loopback socket (compiled Go binary or Granian fixture) and clear `NO_COLOR` when Playwright emits color-mismatch warnings.
-- Remove `.playwright-cli/` after any live CLI debug session.
+- Keep default `test` offline and wire browser suites in `[tasks."test:e2e"]` (or `[tasks."test:browser"]` in Go, filtering `-m "not integration and not e2e"` in Python).
+- Serve the app on `127.0.0.1:0` (compiled Go binary or Granian fixture) and clear `NO_COLOR` when Playwright emits color-mismatch warnings.
+- Remove `.playwright-cli/` after optional `playwright-cli` debug sessions.
 
 ```bash
 uv run --locked pytest -q -m e2e --browser chromium --tracing retain-on-failure --screenshot only-on-failure --timeout=120
-# optional inspect failed trace (or show-trace for GUI):
 uv run playwright trace open <trace.zip>
-# optional live CLI debug (then detach/close):
-uv run playwright cli attach <session>
 ```
 
 ## Gotchas
 
-- **Respect authorization boundaries**: Never reuse personal browser profiles or cookies, create accounts, accept terms, hit staging or prod unapproved, or bypass login, MFA, or CAPTCHA.
-- **Share `~/.cache/ms-playwright`**: Never run `playwright uninstall` in teardown, clean up only temp profiles and passing artifacts, and rerun Chromium install after upgrades.
-- **CLI Lighthouse budgets**: Pin `npm:lighthouse` beside Playwright to gate `CLS <= 0.1`, a11y and best-practices `>= 95`, and public-route SEO `>= 95` per [floors](floors.md) in `test:lighthouse:local` and `test:deployed`.
-- **Fallback for `aube` blocks**: Inspect any mise `aube` trust-downgrade block on transitive `chromium-bidi` before adding a narrow `trust_policy_excludes` entry, or use [chrome-devtools](chrome-devtools.md) `lighthouse_audit`.
-
-## Official Skills
-
-- Upstream: `microsoft/playwright-cli` (`playwright-cli` only), avoiding overlapping-trigger `openai/skills` `playwright` installs per [vendor-skill policy](../../agent-harnesses/references/vendor-skills.md).
-- Audit `allowed-tools` on bundled CLI skills before approving broad `npx` or `npm` prefixes.
-
-## Documentation
-
-- [Playwright for Python](https://playwright.dev/python/docs/intro)
-- [Trace Viewer](https://playwright.dev/python/docs/trace-viewer)
-- [go/web-ui](../../go/references/web-ui/GUIDE.md)
-- [chrome-devtools](chrome-devtools.md)
+- **Authorization boundaries**: Never reuse personal profiles or cookies, create accounts, accept terms, hit staging or prod unapproved, or bypass login, MFA, or CAPTCHA.
+- **Share `~/.cache/ms-playwright`**: Never run `playwright uninstall` in teardown. Clean temp profiles and passing artifacts only, and reinstall Chromium after upgrades.
+- **Lighthouse budgets**: Pin `npm:lighthouse` to gate `CLS <= 0.1`, a11y/best-practices `>= 95`, and public SEO `>= 95` in `test:lighthouse:local` and `test:deployed`.
+- **Fallback for `aube` blocks**: Inspect `aube` trust blocks on `chromium-bidi` before narrowing `trust_policy_excludes`, or use [chrome-devtools](chrome-devtools.md) `lighthouse_audit`.

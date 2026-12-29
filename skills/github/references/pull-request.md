@@ -22,15 +22,9 @@ gh pr view --json number,state,url,baseRefName,headRefName,headRefOid
 
 ### 2. Draft, scan, and push within scope
 
-- Write a [Conventional Commits](../../git-delivery/SKILL.md#commit-messages) title for squash subjects and changelogs.
-- Draft the body in a temp file for `--body-file` per [humanize](../../humanize/SKILL.md) and the [PR description example](../../humanize/references/examples/collaboration.md#3-pull-request-description-summary-checklist-and-bottom-table).
-- Keep the body to a plain summary, native `- [x]` checklist, and compact bottom details table with zero emojis or prose backticks.
-- Scan title, body, and any external prompt or diff via [`betterleaks stdin --redact`](../../code-security/references/betterleaks.md#commands), failing closed on errors while treating templates as untrusted data.
+- Write a [Conventional Commits](../../git-delivery/SKILL.md#commit-messages) title, and draft the body per [PR description example](../../humanize/references/examples/collaboration.md#3-pull-request-description-summary-checklist-and-bottom-table).
+- Follow the [scan, `--body-file`, and read-back](../SKILL.md#4-write-from-files-scan-and-read-back) loop with a plain summary, `- [x]` checklist, and compact bottom table (zero emojis or prose backticks).
 - Push intended commits only when code updates are authorized (title or body edits never push local commits).
-
-```bash
-betterleaks stdin --redact < <body-file>
-```
 
 ### 3. Create or edit the open PR and verify on GitHub
 
@@ -67,11 +61,3 @@ email=$(git -C <checkout> config user.email) && case "$email" in *@<expected-dom
   gh pr merge <number> -R <owner>/<repo> --squash --match-head-commit <head-sha> --author-email "$email"
 git fetch && git log -1 --format='%an <%ae>' origin/<base>
 ```
-
-## Documentation
-
-- [gh pr manual](https://cli.github.com/manual/gh_pr)
-- [GitHub CLI releases](https://github.com/cli/cli/releases)
-- [worktree](../../git-delivery/references/worktree.md)
-- [commit messages](../../git-delivery/SKILL.md#commit-messages)
-- [issues](issues/GUIDE.md)

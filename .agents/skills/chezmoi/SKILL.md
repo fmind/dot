@@ -29,12 +29,12 @@ chezmoi add <target>
 mise run diff
 # narrow to one target:
 mise run diff -- <target>
-mise run check:chezmoi
+go -C dot test ./tests/workstation
 ```
 
 ### 3. Apply and fold manual edits
 
-- Apply sources via `mise run apply`, which runs `run_after_dot-sync.sh` (`dot sync` plus `dot trust all`) and `run_onchange_after_*` hooks for `bat`, `supagents`, and `systemd`.
+- Apply sources via `mise run apply`, running `run_after_dot-sync.sh` and `run_onchange_after_*` hooks for `bat`, `supagents`, and `systemd`.
 - Fold manual target updates like `~/.config/nvim/lazy-lock.json` back with `chezmoi re-add`.
 - Never `re-add` `mise.lock`, which `mise run lock` owns.
 
@@ -66,13 +66,11 @@ chezmoi unmanaged
 
 - **Hooks (`run_*`)**: Plain scripts run every apply, while `once_` and `onchange_` rerun only on content hash changes.
 - **Systemd daemon safety**: Never restart `antigravity-cli-daemon.service` on apply because active Remote Control sessions may run inside it.
-- **External SHA pins**: Checksum mismatches fail apply, so advance `fmind/theme` via `mise run upgrade` (`tasks theme-pin`) and update font archives manually.
-- **Headless-safe defaults**: `dot_local/bin/executable_nvim-tty` exits `1` without a TTY, and `dot_config/zellij/config.kdl` forces `TERM "xterm-256color"` ([notifications](../../../skills/agent-harnesses/references/notifications.md)).
+- **External SHA pins**: Checksum mismatches fail apply, so advance `fmind/theme` via `mise run upgrade` (`.mise/tasks/_pin-theme.py`) and update font archives manually.
+- **Headless-safe defaults**: `dot_local/bin/executable_nvim-tty` exits `1` without a TTY, and `zellij/config.kdl` forces `TERM "xterm-256color"`.
 
 ## Documentation
 
-- [source-state attributes](https://www.chezmoi.io/reference/source-state-attributes/)
-- [templating](https://www.chezmoi.io/user-guide/templating/)
 - [dot-skills](../dot-skills/SKILL.md)
 - [dot-cli](../../../skills/dot-cli/SKILL.md)
 - [mise](../../../skills/mise/SKILL.md)

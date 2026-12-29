@@ -1,2 +1,4 @@
 .config/nvim/lua/config/tools.lua
 .config/nvim/lua/plugins/python.lua
+.config/vale/styles/Fmind/StatusEmoji.yml
+.agents/themes/eza/theme.yml

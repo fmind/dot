@@ -30,7 +30,6 @@ var (
 	sensitiveDotDirRE = regexp.MustCompile(`(?:^|[\s"'/~(=:,{\[\-\\<@+?` + "`" + `])(\.(?:ssh|aws|azure))`)
 	dotenvRE          = regexp.MustCompile(`(?:^|[\s"'/~(=:,{\[\-\\<@+?` + "`" + `])(\.env(?:\.[A-Za-z0-9_.-]+)?)`)
 	remoteImgRE       = regexp.MustCompile(`(?i)(?:!\[[^\]]*\]\(\s*<?https?://|<img\b[^>]*\bsrc\s*=\s*['"]?\s*https?://)`)
-	mdRefImgUseRE     = regexp.MustCompile(`!\[[^\]]*\]\[([^\]]+)\]`)
 	mdRefImgDefRE     = regexp.MustCompile(`(?i)^\s*\[([^\]]+)\]:\s*<?https?://`)
 	imgTagStartRE     = regexp.MustCompile(`(?i)<img\b`)
 	imgTagSrcRE       = regexp.MustCompile(`(?i)\bsrc\s*=\s*['"]?\s*https?://`)

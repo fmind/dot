@@ -7,34 +7,21 @@ description: "Create or update Google Sheets (and optional .xlsx export) via gws
 
 Create and update Google Sheets via [gws](../../../gws/SKILL.md) (`gws sheets`) and `dot tool gws drive-upload`.
 
-Follow [humanize](../../../humanize/SKILL.md), [sheets examples](../../../humanize/references/examples/sheets.md), and customer brand or `~/.agents/DESIGN.md` for workbook hierarchy.
-
-See [recipes.md](recipes.md) for schema-verified `batchUpdate` payloads and readback checks.
+Follow [humanize](../../../humanize/SKILL.md) and customer brand or `~/.agents/DESIGN.md`, and use [recipes.md](recipes.md) for verified payloads and readback checks.
 
 ## Authoring Paths
 
-- **Native Sheets API**: Create with `gws sheets spreadsheets create`, move to `<FOLDER_ID>`, and write `RAW` data plus `USER_ENTERED` formulas.
-- Apply native Tables (`addTable`), `gradientRule` scales, and explicit column widths ([recipes.md](recipes.md)).
-- **CSV or `.xlsx` import via Drive**: Upload an existing workbook via `dot tool gws drive-upload` (`--dry-run --json` first).
-- **Client template copy**: Copy via `gws drive files copy` with explicit `parents: ["<FOLDER_ID>"]` (overrides source ACLs), then update input ranges via `values.batchUpdate`.
-
-```bash
-# import local .xlsx or .csv to Google Sheets:
-dot tool gws drive-upload "$SCRATCH/model.xlsx" \
-  --drive-folder "<FOLDER_ID>" --name "<Title>" \
-  --target-mime application/vnd.google-apps.spreadsheet --dry-run --json
-```
+- **Native Sheets API**: Create via `spreadsheets create`, move to `<FOLDER_ID>`, and write `RAW` data plus `USER_ENTERED` formulas.
+- Apply native Tables and widths per [recipes.md](recipes.md).
+- **CSV or `.xlsx` import**: Upload via `dot tool gws drive-upload` with `--target-mime application/vnd.google-apps.spreadsheet` (`--dry-run --json` first).
+- **Template copy**: Copy via `gws drive files copy` with `parents: ["<FOLDER_ID>"]` (overrides source ACLs), then update ranges via `values.batchUpdate`.
 
 ## Workflow
 
 ### 1. Isolate scratch and verify auth
 
-- Follow [gws](../../../gws/SKILL.md#workflow) and [write](../../SKILL.md#moving-from-draft-to-write) using a `077` scratch directory.
-- Verify `gws auth status`, folder or `spreadsheetId`, and live `modifiedTime` before editing.
-
-```bash
-umask 077 && SCRATCH="$(mktemp -d)" && trap 'rm -rf "$SCRATCH"' EXIT
-```
+- Use `$SCRATCH` and the `modifiedTime` check from [write](../../SKILL.md#1-isolate-scratch-and-verify-live-drive-state).
+- Verify `gws auth status` and target folder or `spreadsheetId`.
 
 ### 2. Write values safely
 
@@ -43,41 +30,38 @@ umask 077 && SCRATCH="$(mktemp -d)" && trap 'rm -rf "$SCRATCH"' EXIT
 
 ### 3. Structure and format
 
-- Apply formatting via `spreadsheets.batchUpdate` per [sheets examples](../../../humanize/references/examples/sheets.md) and [recipes.md](recipes.md), keeping `DRAFT` marks until verified.
-- For simple operational trackers, keep one lean tab with only owner-agreed columns.
+- Apply `spreadsheets.batchUpdate` per [recipes.md](recipes.md), keeping a `[DRAFT] ` title prefix and visible `DRAFT` badge until verified.
+- For simple operational trackers, keep 2 to 3 tabs (`Summary`, optional `Stats`, `Sources`) or one lean tab with owner-agreed columns.
 
 ### 4. Read back and verify
 
-- Check formatted ranges with `spreadsheets.values.batchGet`, failing closed on formula error tokens (`#REF!`, `#NAME?`, `#VALUE!`, `#DIV/0!`, `#N/A`, `#NUM!`, `#NULL!`, `#ERROR!`).
-- Inspect exported PDF pages (`drive.files.export` as `application/pdf`) for clipped headers or page splits, optionally export `.xlsx`, and reconcile models per [subagent](../../../subagent/SKILL.md).
+- Check formatted ranges with `spreadsheets.values.batchGet`, failing closed on formula error tokens ([recipes.md](recipes.md#3-fail-closed-error-token-check)).
+- Inspect exported PDF pages for clipped headers or page splits, optionally export `.xlsx`, and reconcile models per [subagent](../../../subagent/SKILL.md).
 
 ### 5. Hand off
 
 - Return `[<Title>](https://docs.google.com/spreadsheets/d/<ID>/edit)` and never widen Drive sharing without explicit approval.
 
-## Gotchas
+## Executive-to-Raw Layout
 
-### Formula safety and locale
+| Tab            | Role                      | Key elements                                                                                                    |
+| :------------- | :------------------------ | :-------------------------------------------------------------------------------------------------------------- |
+| 1. `Overview`  | 1-page executive snapshot | Title + `DRAFT` badge while unverified, **3 KPI cards**, **1 to 2 tables**, **1 native chart**                  |
+| 2. `Breakdown` | Category deep dive        | Single-hue color scale + semantic MoM pills (`~/.agents/DESIGN.md`), reconciliation check, **1 native chart**   |
+| 3. `Raw line`  | Actionable source rows    | Native Table (filters/sorting, alternating bands), row-level net formulas, padded headers, no `Data Source` col |
+| 4. `Sources`   | Human & agent lineage     | **Data Lineage & Proofs** table (scope, source, command/URL, period, status, reconciled totals) + **Glossary**  |
+
+## Presentation Guardrails
+
+- **Single-hue color scales**: Gradient numeric spend columns (`~/.agents/DESIGN.md` canvas to selection tint) without rainbow clutter.
+- **Currency and dates**: Format cells and axes (`$#,##0.00`, `€#,##0.00`) over ISO headers (`Gross Cost`), and format dates as `YYYY-MM-DD`.
+- **Real charts, clean tabs**: Use one native Column or Bar Chart per tab instead of `SPARKLINE` cells.
+- Drop diagnostic noise (`Score Breakdown`, `Exclusion Reason`) and merged prose takeaway blocks.
+- **Filter-safe headers**: Pad column widths beyond header text so dropdown arrows never clip labels.
+
+## Gotchas
 
 - **Formula injection**: Never pass external or untrusted text with `valueInputOption: USER_ENTERED`.
 - **Locale-dependent formulas**: `USER_ENTERED` parses separators per `locale` (`en_US` uses `,` and `.`), so set `properties.locale` on create.
-
-### Tables and idempotent writes
-
 - **Native Table vs basic filter**: `addTable` includes built-in filtering and sorting, so skip `setBasicFilter` on the same range and keep `fontSize` as an integer.
 - **No blind `append` retries**: `values.append` is non-idempotent, so write explicit A1 ranges via `values.batchUpdate`.
-
-## Documentation
-
-### Official docs
-
-- [Google Sheets API](https://developers.google.com/workspace/sheets/api/guides/concepts)
-- [Sheets values](https://developers.google.com/workspace/sheets/api/guides/values)
-- [Sheets `batchUpdate`](https://developers.google.com/workspace/sheets/api/guides/batchupdate)
-
-### Companion skills
-
-- [gws](../../../gws/SKILL.md)
-- [humanize](../../../humanize/SKILL.md)
-- [write/doc](../doc/GUIDE.md)
-- [write/slides](../slides/GUIDE.md)

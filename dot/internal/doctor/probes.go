@@ -297,7 +297,6 @@ var dotSourcePathspecs = []string{
 	"dot/go.sum",
 	":(glob)dot/**/*.go",
 	":(exclude,glob)dot/**/*_test.go",
-	":(exclude,glob)dot/cmd/tasks/**",
 	":(exclude,glob)dot/internal/testkit/**",
 	":(glob)dot/cmd/**/*.json",
 	":(glob)dot/internal/**/*.json",

@@ -11,10 +11,10 @@ Owners: [docker](../docker.md), [trivy](../../../code-security/references/trivy/
 
 ## Workflow
 
-### 1. Copy templates and build locally
+### 1. Build and scan locally
 
 - Check headroom, copy [Dockerfile](templates/Dockerfile), [.dockerignore](templates/.dockerignore), and [trivy.yaml](../../../code-security/references/trivy/templates/trivy.yaml), and add [compose.yaml](templates/compose.yaml) for local Postgres.
-- Build a local archive and scan without pushing to any registry.
+- Pin `hadolint` in `mise.toml` and run `hadolint Dockerfile` in `[tasks.check]` before building and scanning images.
 
 ```bash
 dot doctor --headroom && docker context ls && docker system df
@@ -33,8 +33,8 @@ docker run --rm --cap-drop=ALL --security-opt=no-new-privileges \
 
 ### 3. Push and sign when authorized
 
-- Pass explicit `--platform`, validate `containerimage.digest` matches `^sha256:[0-9a-f]{64}$`, and run [cosign release sequence](../cosign.md#release-sequence) per [cd-container.yml](../../../github/references/ci-cd/templates/cd-container.yml).
-- Clean task-owned artifacts per [cleanup](../docker.md#3-clean-up-task-artifacts).
+- Pass explicit `--platform`, validate `containerimage.digest` matches `^sha256:[0-9a-f]{64}$`, and follow [cosign](../cosign.md#release-sequence) per [cd-container.yml](../../../github/references/ci-cd/templates/cd-container.yml).
+- Clean task-owned artifacts per [docker cleanup](../docker.md#3-clean-up-task-artifacts).
 
 ```bash
 docker buildx build --platform linux/amd64 --push --tag "$IMAGE_REPOSITORY:$TAG" --metadata-file tmp/image-metadata.json .
@@ -46,11 +46,4 @@ docker buildx build --platform linux/amd64 --push --tag "$IMAGE_REPOSITORY:$TAG"
 - **Unbundled trees**: Copy root-owned sources explicitly for `[tool.uv] package = false` or `templates/` and `static/`.
 - **Go static images**: Use `ko` or [Dockerfile.go](templates/Dockerfile.go) (`CGO_ENABLED=0`, `distroless/static`), setting `GOMEMLIMIT` to ~80-85% of the memory limit.
 - **Go timezones**: Add `import _ "time/tzdata"` (or `-tags timetzdata`) only when calling `time.LoadLocation` on `distroless/static`.
-- **Scan flags**: Keep `--scanners vuln,secret --skip-dirs ''` to inspect `/app/.venv` per [trivy](../../../code-security/references/trivy/GUIDE.md).
-
-## Documentation
-
-- [Multi-stage builds](https://docs.docker.com/build/building/multi-stage/)
-- [uv Docker](https://docs.astral.sh/uv/guides/integration/docker/)
-- [cosign](../cosign.md)
-- [cloud-run](../../../gcloud/references/cloud-run/GUIDE.md)
+- **Scan flags**: Keep `--scanners vuln,secret --skip-dirs ''` so repo excludes cannot hide `/app/.venv`.

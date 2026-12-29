@@ -5,7 +5,7 @@ description: "Run dot (check, config, context, doctor, login, privacy, pull, rev
 
 # Dot CLI
 
-Use `dot` for bounded repository checks, workstation diagnostics, provider login, folder trust, headless reviews, context budgets, compiled skill helpers (`dot tool`), and scheduled local jobs.
+Use `dot` for repo checks, workstation doctor, provider login, folder trust, headless reviews, context budgets, `dot tool` helpers, and local schedulers.
 
 Installed `--help` owns exact flags, and native CLIs own stored credentials.
 
@@ -23,11 +23,10 @@ Installed `--help` owns exact flags, and native CLIs own stored credentials.
 - [auth-status](references/auth-status/GUIDE.md): Check CLI/ADC logins: expiry, scopes, re-login commands.
 - [authentication](references/authentication.md): Reconcile configured provider logins, OAuth scopes, one-off grants, and scoped secrets.
 - [context](references/context.md): Measure instruction, skill, and subagent discovery budgets in source or installed catalogs.
-- [contracts](references/contracts.md): Resolve configuration, JSON output, and exit codes.
-- [daily-workflows](references/daily-workflows.md): Run workstation doctor, skill checks, repo privacy/status/pull/review, config sync, folder trust, and completions.
+- [daily-workflows](references/daily-workflows.md): Run dot daily workflows, resolve config, JSON errors, exit codes, and non-obvious CLI traps.
 - [disk-space](references/disk-space.md): Audit disk headroom, cache growth, and shared tool versions before large builds or downloads.
 - [isolation](references/isolation.md): Isolate customer accounts, Git identity, local Fish overrides, and agent workspace access.
-- [scheduled-jobs](references/scheduled-jobs/GUIDE.md): Schedule/debug local jobs via systemd timers, launchd.
+- [scheduled-jobs](references/scheduled-jobs.md): Schedule/debug local jobs via systemd timers, launchd.
 
 <!-- guides:end -->
 
@@ -39,8 +38,6 @@ Installed `--help` owns exact flags, and native CLIs own stored credentials.
 
 ## Documentation
 
-- [fmind/dot](https://github.com/fmind/dot)
-- [Releases](https://github.com/fmind/dot/releases)
 - [mise](../mise/SKILL.md)
 - [gws](../gws/SKILL.md)
 - [gcloud](../gcloud/SKILL.md)

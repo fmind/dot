@@ -657,3 +657,27 @@ func TestDocsAndTofuWorkflowContracts(t *testing.T) {
 		t.Fatalf("tofu.yml apply must require manual workflow_dispatch apply=true: %s", applyIf)
 	}
 }
+
+func TestSkillWorkflowTemplatesPassArbitre(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	arbitreBin := testkit.RequireNativeBinary(t, "arbitre")
+	var templates []string
+	for _, abs := range testkit.WorkflowPaths(t) {
+		rel, err := filepath.Rel(root, abs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slash := filepath.ToSlash(rel)
+		if strings.HasPrefix(slash, "skills/") {
+			templates = append(templates, slash)
+		}
+	}
+	if len(templates) == 0 {
+		t.Fatal("expected at least one skill workflow template")
+	}
+	res := testkit.Run(t, testkit.RunOpts{Dir: root}, arbitreBin, templates...)
+	if res.ExitCode != 0 {
+		t.Fatalf("arbitre on skill workflow templates failed (%d):\n%s\n%s", res.ExitCode, res.Stdout, res.Stderr)
+	}
+}

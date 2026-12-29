@@ -5,14 +5,17 @@ description: "Probe HTTP with xh, run hurl smoke checks, query DNS with doggo."
 
 # HTTP & DNS Probing
 
-Run bounded read-only HTTP probes with `xh` and repeatable smoke checks with `hurl`. State-changing calls require explicit target and effect approval.
+Run ad-hoc read-only HTTP probes with `xh` and repeatable `.hurl` checks with `hurl` (use [smoke](smoke.md) for task and CLI matrices).
+
+State-changing calls require explicit approval.
 
 ## Workflow
 
 ### 1. Probe headers and bounded bodies
 
 - Pass `--ignore-stdin` (non-TTY `xh` otherwise hangs ~300 s waiting on stdin) and `--print=h` or `--print=hb` (piped `xh` omits headers by default).
-- Check `Location` before `--follow` (can leak credentials cross-origin) and inspect `${PIPESTATUS[0]}` or `$pipestatus[1]` because `head` masks HTTP errors (`141` is expected when `head -c` truncates).
+- Check `Location` before `--follow` (can leak credentials cross-origin).
+- Inspect `${PIPESTATUS[0]}` or `$pipestatus[1]` because `head` masks HTTP errors (`141` is expected when `head -c` truncates).
 
 ```bash
 xh --ignore-stdin --ignore-netrc --timeout 10 --print=h HEAD https://example.com/health
@@ -21,8 +24,7 @@ xh --ignore-stdin --ignore-netrc --timeout 10 --print=hb GET https://example.com
 
 ### 2. Assert repeatable checks with Hurl
 
-- Pin `hurl` per project (`mise use --pin hurl`) for committed `.hurl` suites.
-- Validate files with `hurlfmt --check <suite.hurl>` (`--in-place` when editing).
+- Pin `hurl` per project (`mise use --pin hurl`) for committed `.hurl` suites, validating via `hurlfmt --check <suite.hurl>` (`--in-place` when editing).
 
 ```bash
 printf 'GET https://example.com/health\nHTTP 200\n[Asserts]\njsonpath "$.status" == "ok"\n' | hurl --test --max-time 10
@@ -57,10 +59,3 @@ printf '%s' "$JWT" | step crypto jwt verify --jwks https://issuer.example.com/.w
 ## Gotchas
 
 - **Multi-hop deadlines**: `xh`'s `--timeout` covers one request, while `hurl` uses `--max-time` (never `--location-trusted`).
-
-## Documentation
-
-- [xh](https://github.com/ducaale/xh)
-- [Hurl manual](https://hurl.dev/docs/manual.html)
-- [Doggo options](https://doggo.mrkaran.dev/docs/guide/reference/)
-- [Smallstep CLI](https://smallstep.com/docs/step-cli/)

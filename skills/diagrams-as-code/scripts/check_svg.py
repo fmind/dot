@@ -504,7 +504,9 @@ def _resolve_chrome() -> str:
             return found
     if _is_exec(MAC_CHROME):
         return str(MAC_CHROME)
-    raise ValueError("no Chrome or Chromium found; set CHROME or use web-frontend/playwright to screenshot")
+    raise ValueError(
+        "no Chrome or Chromium found; set CHROME, use web-frontend/chrome-devtools, or run ephemeral uvx playwright"
+    )
 
 
 def _screenshot(binary: str, source: Path, out: Path, size: tuple[int, int], profile: Path) -> None:

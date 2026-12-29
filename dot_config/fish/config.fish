@@ -2,7 +2,7 @@
 
 set -g fish_greeting ''
 
-if test -f ~/.public.fish; and test ! -L ~/.public.fish; and test -O ~/.public.fish; and test -r ~/.public.fish
+if path is -fr -p user ~/.public.fish; and not path is -l ~/.public.fish
     source ~/.public.fish
 end
 
@@ -10,7 +10,7 @@ if status is-interactive
     # Vi modes that keep the emacs-style bindings in every mode.
     set -g fish_key_bindings fish_hybrid_key_bindings
 
-    if test -f "$__fish_config_dir/themes/fmind.theme"; and test -r "$__fish_config_dir/themes/fmind.theme"
+    if path is -fr "$__fish_config_dir/themes/fmind.theme"
         fish_config theme choose fmind
     end
 
@@ -20,7 +20,7 @@ if status is-interactive
     command -q starship; and starship init fish --print-full-init | source
     command -q zoxide; and zoxide init fish | source
 
-    if test -f ~/.private.fish; and test ! -L ~/.private.fish; and test -O ~/.private.fish; and test -r ~/.private.fish
+    if path is -fr -p user ~/.private.fish; and not path is -l ~/.private.fish
         source ~/.private.fish
     end
 end

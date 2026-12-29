@@ -78,39 +78,73 @@ type OwnerReport struct {
 	Repositories []RepoReport `json:"repositories"`
 }
 
-func validateOptions(opts BaselineOptions) error {
+func parseSecretSpecs(raw []string, ownerMode bool) ([]secretTarget, []string, error) {
+	if len(raw) == 0 {
+		return nil, nil, nil
+	}
+	if ownerMode {
+		var names []string
+		for _, item := range raw {
+			if strings.Contains(item, ":") {
+				return nil, nil, errs.NewUsage("--owner mode discovers target environments from workflows; pass NAME without ENV:")
+			}
+			if err := secret.ValidateName(item); err != nil {
+				return nil, nil, errs.NewUsage(err.Error())
+			}
+			if !slices.Contains(names, item) {
+				names = append(names, item)
+			}
+		}
+		return nil, names, nil
+	}
+	var targets []secretTarget
+	for _, item := range raw {
+		envKey := releaseEnvName
+		name := item
+		if rawEnv, rawName, hasColon := strings.Cut(item, ":"); hasColon {
+			lowerEnv := strings.ToLower(rawEnv)
+			if lowerEnv != releaseEnvName && lowerEnv != productionEnvName {
+				return nil, nil, errs.NewUsage(fmt.Sprintf("invalid secret environment %q in %q (expected release or production)", rawEnv, item))
+			}
+			envKey = lowerEnv
+			name = rawName
+		}
+		if err := secret.ValidateName(name); err != nil {
+			return nil, nil, errs.NewUsage(err.Error())
+		}
+		t := secretTarget{Env: envKey, Name: name}
+		if !slices.Contains(targets, t) {
+			targets = append(targets, t)
+		}
+	}
+	return targets, nil, nil
+}
+
+func validateOptions(opts BaselineOptions) ([]secretTarget, []string, error) {
 	if opts.Apply && opts.Check {
-		return errs.NewUsage("cannot combine --apply and --check")
+		return nil, nil, errs.NewUsage("cannot combine --apply and --check")
 	}
 	if (opts.Repository != "") == (opts.Owner != "") {
-		return errs.NewUsage("specify either OWNER/REPO or --owner OWNER")
+		return nil, nil, errs.NewUsage("specify either OWNER/REPO or --owner OWNER")
 	}
 	if opts.Workers < 1 || opts.Workers > maxWorkersLimit {
-		return errs.NewUsage(fmt.Sprintf("expected integer between 1 and %d, got %d", maxWorkersLimit, opts.Workers))
+		return nil, nil, errs.NewUsage(fmt.Sprintf("expected integer between 1 and %d, got %d", maxWorkersLimit, opts.Workers))
 	}
 	if opts.Owner != "" && !ownerRE.MatchString(opts.Owner) {
-		return errs.NewUsage(fmt.Sprintf("expected OWNER, got %q", opts.Owner))
+		return nil, nil, errs.NewUsage(fmt.Sprintf("expected OWNER, got %q", opts.Owner))
 	}
 	if opts.Repository != "" {
 		_, slug, _ := strings.Cut(opts.Repository, "/")
 		if !repoRE.MatchString(opts.Repository) || slug == "." || slug == ".." {
-			return errs.NewUsage(fmt.Sprintf("expected OWNER/REPO, got %q", opts.Repository))
+			return nil, nil, errs.NewUsage(fmt.Sprintf("expected OWNER/REPO, got %q", opts.Repository))
 		}
 	}
 	for _, f := range opts.Disable {
 		if !slices.Contains(features, f) {
-			return errs.NewUsage(fmt.Sprintf("invalid --disable feature %q (expected one of %s)", f, strings.Join(features, ", ")))
+			return nil, nil, errs.NewUsage(fmt.Sprintf("invalid --disable feature %q (expected one of %s)", f, strings.Join(features, ", ")))
 		}
 	}
-	if len(opts.Secrets) > 0 && opts.Owner != "" {
-		return errs.NewUsage("cannot combine --secret with --owner")
-	}
-	for _, name := range opts.Secrets {
-		if err := secret.ValidateName(name); err != nil {
-			return errs.NewUsage(err.Error())
-		}
-	}
-	return nil
+	return parseSecretSpecs(opts.Secrets, opts.Owner != "")
 }
 
 func uniqueStrings(in []string) []string {
@@ -123,7 +157,13 @@ func uniqueStrings(in []string) []string {
 	return out
 }
 
-func releaseEnvActualName(st repoState) string {
+func envActualName(st repoState, envKey string) string {
+	if envKey == productionEnvName {
+		if st.productionEnv != nil && st.productionEnv.name != "" {
+			return st.productionEnv.name
+		}
+		return productionEnvName
+	}
 	if env, ok := st.environments[releaseEnvName]; ok && env.name != "" {
 		return env.name
 	}
@@ -149,9 +189,17 @@ func driftFor(st repoState, opts BaselineOptions) (drift []string, bp baselinePl
 	if prob := duplicates(st); prob != "" {
 		drift = append(drift, prob)
 	}
-	if len(opts.Secrets) > 0 && !st.environmentsAvailable {
-		drift = append(drift, "environment "+releaseEnvName+": unavailable on this repository plan (HTTP 403); cannot verify release secrets")
+	drift = append(drift, st.workflowProblems...)
+	if !st.environmentsAvailable {
+		var seenEnvs []string
+		for _, t := range st.secretTargets {
+			if !slices.Contains(seenEnvs, t.Env) {
+				seenEnvs = append(seenEnvs, t.Env)
+				drift = append(drift, "environment "+t.Env+": unavailable on this repository plan (HTTP 403); cannot verify "+t.Env+" secrets")
+			}
+		}
 	}
+	drift = append(drift, st.productionProblems...)
 	drift = append(drift, leftoverPolicies(st)...)
 	return drift, bp, nil
 }
@@ -206,9 +254,8 @@ func applyState(ctx context.Context, c *client, st repoState, opts BaselineOptio
 			return err
 		}
 	}
-	envName := releaseEnvActualName(st)
-	for _, name := range bp.secretWrites {
-		if err := c.setEnvSecret(ctx, st.repository, envName, name, resolvedSecrets[name]); err != nil {
+	for _, t := range bp.secretWrites {
+		if err := c.setEnvSecret(ctx, st.repository, envActualName(st, t.Env), t.Name, resolvedSecrets[t.Name]); err != nil {
 			return err
 		}
 	}
@@ -223,32 +270,72 @@ type repoCheckResult struct {
 	synced  []string
 }
 
-func applyOrCheckRepo(ctx context.Context, state *app.State, c *client, before repoState, repository string, opts BaselineOptions) (repoCheckResult, error) {
+func resolveSecretWrites(state *app.State, before repoState, writes []secretTarget, preResolved map[string]string) (map[string]string, error) {
+	if len(before.secretTargets) == 0 {
+		return map[string]string{}, nil
+	}
+	if !before.environmentsAvailable {
+		return nil, errors.New("target environment is unavailable on this repository plan; refusing to sync secrets")
+	}
+	hasReleaseTarget := slices.ContainsFunc(before.secretTargets, func(t secretTarget) bool { return t.Env == releaseEnvName })
+	if hasReleaseTarget && len(before.otherPolicies[releaseEnvName]) > 0 {
+		return nil, fmt.Errorf("environment %s: unexpected deployment policies; refusing to sync secrets", releaseEnvName)
+	}
+	if len(before.productionProblems) > 0 {
+		return nil, errors.New(strings.Join(before.productionProblems, "; ") + "; refusing to sync secrets")
+	}
+	writeNames := make([]string, 0, len(writes))
+	for _, t := range writes {
+		if !slices.Contains(writeNames, t.Name) {
+			writeNames = append(writeNames, t.Name)
+		}
+	}
+	if preResolved == nil {
+		return resolveRequestedSecrets(state, writeNames)
+	}
+	resolved := make(map[string]string, len(writeNames))
+	for _, name := range writeNames {
+		val, ok := preResolved[name]
+		if !ok {
+			return nil, fmt.Errorf("secret %s: missing resolved value; refusing to sync secrets", name)
+		}
+		resolved[name] = val
+	}
+	return resolved, nil
+}
+
+func formatSyncedTargets(writes []secretTarget) []string {
+	synced := make([]string, 0, len(writes))
+	for _, t := range writes {
+		if t.Env == releaseEnvName {
+			synced = append(synced, t.Name)
+		} else {
+			synced = append(synced, t.Env+":"+t.Name)
+		}
+	}
+	return synced
+}
+
+func applyOrCheckRepo(ctx context.Context, state *app.State, c *client, before repoState, repository string, opts BaselineOptions, preResolved map[string]string) (repoCheckResult, error) {
 	drift, bp, err := driftFor(before, opts)
 	if err != nil {
 		return repoCheckResult{}, err
 	}
-	if !opts.Apply || (len(drift) == 0 && len(opts.Secrets) == 0) {
+	if !opts.Apply || (len(drift) == 0 && len(before.secretTargets) == 0) {
 		return repoCheckResult{after: before, drift: drift, bp: bp}, nil
 	}
-	var resolvedSecrets map[string]string
-	if len(opts.Secrets) > 0 {
-		if !before.environmentsAvailable {
-			return repoCheckResult{}, errors.New("release environment is unavailable on this repository plan; refusing to sync secrets")
-		}
-		if len(before.otherPolicies[releaseEnvName]) > 0 {
-			return repoCheckResult{}, fmt.Errorf("environment %s: unexpected deployment policies; refusing to sync secrets", releaseEnvName)
-		}
-		resolvedSecrets, err = resolveRequestedSecrets(state, bp.secretWrites)
-		if err != nil {
-			return repoCheckResult{}, err
-		}
+	if len(before.workflowProblems) > 0 {
+		return repoCheckResult{}, errors.New(strings.Join(before.workflowProblems, "; ") + "; refusing to sync secrets")
+	}
+	resolvedSecrets, err := resolveSecretWrites(state, before, bp.secretWrites, preResolved)
+	if err != nil {
+		return repoCheckResult{}, err
 	}
 	if err := applyState(ctx, c, before, opts, len(drift) > 0, bp, resolvedSecrets); err != nil {
 		return repoCheckResult{}, err
 	}
-	synced := slices.Clone(bp.secretWrites)
-	after, err := c.inspect(ctx, repository, opts.Secrets)
+	synced := formatSyncedTargets(bp.secretWrites)
+	after, err := c.inspect(ctx, repository, before.secretTargets, nil)
 	if err != nil {
 		return repoCheckResult{}, err
 	}
@@ -259,8 +346,8 @@ func applyOrCheckRepo(ctx context.Context, state *app.State, c *client, before r
 	return repoCheckResult{after: after, applied: true, drift: drift, bp: bp, synced: synced}, nil
 }
 
-func runRepository(ctx context.Context, state *app.State, c *client, repository string, opts BaselineOptions) (RepoReport, bool, error) {
-	before, err := c.inspect(ctx, repository, opts.Secrets)
+func runRepository(ctx context.Context, state *app.State, c *client, repository string, opts BaselineOptions, targets []secretTarget, discoverSecrets []string, preResolved map[string]string) (RepoReport, bool, error) {
+	before, err := c.inspect(ctx, repository, targets, discoverSecrets)
 	if err != nil {
 		return RepoReport{}, false, err
 	}
@@ -276,7 +363,7 @@ func runRepository(ctx context.Context, state *app.State, c *client, repository 
 			PlannedWrites: []PlannedWriteSummary{},
 		}, true, nil
 	}
-	res, err := applyOrCheckRepo(ctx, state, c, before, repository, opts)
+	res, err := applyOrCheckRepo(ctx, state, c, before, repository, opts, preResolved)
 	if err != nil {
 		return RepoReport{}, false, err
 	}
@@ -312,9 +399,9 @@ func runRepository(ctx context.Context, state *app.State, c *client, repository 
 		for _, w := range bp.writes {
 			pw = append(pw, PlannedWriteSummary{Method: w.method, Path: w.path})
 		}
-		envEscaped := url.PathEscape(releaseEnvActualName(after))
-		for _, name := range bp.secretWrites {
-			pw = append(pw, PlannedWriteSummary{Method: "SECRET", Path: fmt.Sprintf("repos/%s/environments/%s/secrets/%s", repository, envEscaped, name)})
+		for _, t := range bp.secretWrites {
+			envEscaped := url.PathEscape(envActualName(after, t.Env))
+			pw = append(pw, PlannedWriteSummary{Method: "SECRET", Path: fmt.Sprintf("repos/%s/environments/%s/secrets/%s", repository, envEscaped, t.Name)})
 		}
 		rep.PlannedWrites = pw
 	}
@@ -351,7 +438,15 @@ func listOwnerRepos(ctx context.Context, c *client, owner string) ([]string, err
 	return repos, nil
 }
 
-func runOwner(ctx context.Context, state *app.State, c *client, opts BaselineOptions) error {
+func runOwner(ctx context.Context, state *app.State, c *client, opts BaselineOptions, discoverSecrets []string) error {
+	var preResolved map[string]string
+	if opts.Apply && len(discoverSecrets) > 0 {
+		var err error
+		preResolved, err = resolveRequestedSecrets(state, discoverSecrets)
+		if err != nil {
+			return err
+		}
+	}
 	repos, err := listOwnerRepos(ctx, c, opts.Owner)
 	if err != nil {
 		return err
@@ -362,7 +457,7 @@ func runOwner(ctx context.Context, state *app.State, c *client, opts BaselineOpt
 		failed  bool
 	}
 	outcomes, err := runner.RunParallel(ctx, opts.Workers, repos, func(gctx context.Context, repo string) (outcome, error) {
-		rep, drifted, rerr := runRepository(gctx, state, c, repo, opts)
+		rep, drifted, rerr := runRepository(gctx, state, c, repo, opts, nil, discoverSecrets, preResolved)
 		if rerr != nil {
 			if cerr := runner.CanceledErr(gctx, rerr); cerr != nil {
 				return outcome{}, cerr
@@ -412,15 +507,16 @@ func runOwner(ctx context.Context, state *app.State, c *client, opts BaselineOpt
 
 // RunBaseline executes `dot tool github baseline`, emitting JSON on stdout and SilentExitError(1) on drift or repo errors.
 func RunBaseline(ctx context.Context, state *app.State, opts BaselineOptions) error {
-	if err := validateOptions(opts); err != nil {
+	targets, discoverSecrets, err := validateOptions(opts)
+	if err != nil {
 		return err
 	}
 	opts.Secrets = uniqueStrings(opts.Secrets)
 	c := newClient(state.Runner)
 	if opts.Owner != "" {
-		return runOwner(ctx, state, c, opts)
+		return runOwner(ctx, state, c, opts, discoverSecrets)
 	}
-	rep, drifted, err := runRepository(ctx, state, c, opts.Repository, opts)
+	rep, drifted, err := runRepository(ctx, state, c, opts.Repository, opts, targets, nil, nil)
 	if err != nil {
 		return err
 	}

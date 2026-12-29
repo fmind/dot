@@ -41,8 +41,10 @@ Balance our five tenets: **Simple**, **Secure**, **Solid**, **Supportive**, and 
 - **Lead in plain English**: Open every non-trivial reply with 2 to 4 short sentences explaining the takeaway, with no jargon or paths.
 - **Defer technical depth**: Place specifics, links, and multi-item tables in an optional `## Summary` section below so the user can skip or read them.
 - **Format update replies**: Open coding or file updates with one `Files:` line and `## Explain` (1-sentence plain verdict, 2 to 3 one-line bullets, and 1 closing line for check status and caveats).
-- **Keep prose scannable**: Limit sentences and bullets to 1 line each, use blank lines, bold key phrases and bullet leads, omit emojis, em dashes, and semicolons across prose and comments, and never pack multiple paths, flags, or parentheticals into one bullet.
-- **Reserve backticks for code**: In human prose and messages, use **bold** for apps, services, or emphasis, _italics_ for UI labels, roles, or plans, plain text for short IDs, and backticks strictly for source code, literal commands, flags, or file paths.
+- **Keep prose scannable**: Limit sentences and bullets to 1 line each with blank lines, bold leads, and no packed lists.
+- **Keep prose punctuation clean**: Omit emojis, em dashes, and semicolons across prose and comments.
+- **Use semantic emphasis**: Use **bold** for apps, services, or emphasis, _italics_ for UI labels, roles, or plans, and plain text for short IDs.
+- **Reserve backticks for code**: Restrict backticks to source code, literal commands, flags, or file paths.
 
 ### Deliverables and chat
 

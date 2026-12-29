@@ -12,12 +12,13 @@ import (
 )
 
 const (
-	releaseEnvName  = "release"
-	releaseTags     = "v*"
-	rulesetName     = "Protect default branch"
-	tagRulesetName  = "Protect release tags"
-	ownerRepoLimit  = 1000
-	maxWorkersLimit = 16
+	releaseEnvName    = "release"
+	productionEnvName = "production"
+	releaseTags       = "v*"
+	rulesetName       = "Protect default branch"
+	tagRulesetName    = "Protect release tags"
+	ownerRepoLimit    = 1000
+	maxWorkersLimit   = 16
 )
 
 var (
@@ -33,6 +34,11 @@ var (
 		"--allow-update-branch",
 	}
 )
+
+type secretTarget struct {
+	Env  string
+	Name string
+}
 
 // RulesetSummary summarizes one repository ruleset entry in baseline state output.
 type RulesetSummary struct {
@@ -74,7 +80,7 @@ type BaselineState struct {
 	ReleaseTagsProtected       *bool
 	DefaultBranchProtected     *bool
 	EnvironmentReleaseTagsOnly map[string]bool
-	EnvironmentSecrets         map[string]bool
+	EnvironmentSecrets         map[secretTarget]bool
 }
 
 // MarshalJSON encodes BaselineState into the stable flat JSON schema used by baseline reports.
@@ -157,8 +163,14 @@ func (s BaselineState) toEntries() []stateEntry {
 	for _, k := range slices.Sorted(maps.Keys(s.EnvironmentReleaseTagsOnly)) {
 		entries = append(entries, stateEntry{key: "environment." + k + ".release_tags_only", val: s.EnvironmentReleaseTagsOnly[k]})
 	}
-	for _, k := range slices.Sorted(maps.Keys(s.EnvironmentSecrets)) {
-		entries = append(entries, stateEntry{key: "environment." + releaseEnvName + ".secret." + k, val: s.EnvironmentSecrets[k]})
+	secretKeys := slices.SortedFunc(maps.Keys(s.EnvironmentSecrets), func(a, b secretTarget) int {
+		if c := strings.Compare(a.Env, b.Env); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	for _, k := range secretKeys {
+		entries = append(entries, stateEntry{key: "environment." + k.Env + ".secret." + k.Name, val: s.EnvironmentSecrets[k]})
 	}
 	return entries
 }
@@ -297,6 +309,17 @@ type ghSecretItem struct {
 	Name string `json:"name"`
 }
 
+type ghContentEntry struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Type string `json:"type"`
+}
+
+type ghContentFile struct {
+	Encoding string `json:"encoding"`
+	Content  string `json:"content"`
+}
+
 type ghRulesetConditions struct {
 	RefName *ghRulesetRefName `json:"ref_name"`
 }
@@ -332,10 +355,15 @@ type envInfo struct {
 
 type repoState struct {
 	repository                 string
+	defaultBranch              string
 	public                     bool
 	secretScanning             bool
 	actions                    ghActionsPermissions
 	environments               map[string]envInfo
+	productionEnv              *envInfo
+	secretTargets              []secretTarget
+	workflowProblems           []string
+	productionProblems         []string
 	publishes                  bool
 	otherPolicies              map[string][]ghBranchPolicy
 	ownedRulesets              []int64

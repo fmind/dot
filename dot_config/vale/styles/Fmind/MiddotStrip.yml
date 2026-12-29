@@ -1,8 +1,8 @@
 # Docs: https://vale.sh/docs/topics/styles/
-# Non-blocking warning: middot or bullet metadata strips feel robotic in stakeholder copy.
+# Hard error: middot or bullet separators pack metadata instead of plain prose or a table.
 extends: existence
-message: "Avoid middot strips ('%s') in stakeholder copy; use plain prose, a table, or clean spacing."
-level: warning
+message: "Avoid middot strips ('%s') in prose. Use plain prose, a table, or clean spacing."
+level: error
 nonword: true
 tokens:
-  - '\s[·•]\s'
+  - '[\t\p{Zs}][·•][\t\p{Zs}]'

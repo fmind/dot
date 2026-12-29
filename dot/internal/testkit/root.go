@@ -3,6 +3,7 @@ package testkit
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/pelletier/go-toml/v2"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/fsx"
 )
@@ -57,9 +59,6 @@ func RepoRoot(tb testing.TB) string {
 
 type miseRootConfig struct {
 	MinVersion string `toml:"min_version"`
-	Vars       struct {
-		WorkflowTemplates string `toml:"workflow_templates"`
-	} `toml:"vars"`
 }
 
 func readMiseRootConfig(tb testing.TB) miseRootConfig {
@@ -85,11 +84,24 @@ func CanonicalMiseVersion(tb testing.TB) string {
 	return version
 }
 
-// WorkflowPaths returns repository workflows and shipped workflow templates derived from mise.toml.
+func isWorkflowYAMLFile(root, rel string) bool {
+	data, err := fsx.ReadRootFile(root, rel)
+	if err != nil {
+		return false
+	}
+	var doc map[string]any //allow:dynamic-map generic GitHub Actions workflow probe
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return false
+	}
+	_, hasJobs := doc["jobs"]
+	_, hasOn := doc["on"]
+	return hasJobs && hasOn
+}
+
+// WorkflowPaths returns repository workflows and discovered skill workflow templates.
 func WorkflowPaths(tb testing.TB) []string {
 	tb.Helper()
 	root := RepoRoot(tb)
-	cfg := readMiseRootConfig(tb)
 
 	var out []string
 	repoWorkflows, err := filepath.Glob(filepath.Join(root, ".github", "workflows", "*.yml"))
@@ -99,13 +111,27 @@ func WorkflowPaths(tb testing.TB) []string {
 	slices.Sort(repoWorkflows)
 	out = append(out, repoWorkflows...)
 
-	for pattern := range strings.FieldsSeq(cfg.Vars.WorkflowTemplates) {
-		matches, err := filepath.Glob(filepath.Join(root, pattern))
-		if err != nil {
-			tb.Fatalf("glob workflow template %q: %v", pattern, err)
+	var skillWorkflows []string
+	err = filepath.WalkDir(filepath.Join(root, "skills"), func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil || d.IsDir() {
+			return walkErr
 		}
-		slices.Sort(matches)
-		out = append(out, matches...)
+		ext := filepath.Ext(path)
+		if ext != ".yml" && ext != ".yaml" {
+			return nil
+		}
+		rel, rerr := filepath.Rel(root, path)
+		if rerr != nil {
+			return rerr
+		}
+		if slices.Contains(strings.Split(filepath.ToSlash(rel), "/"), "templates") && isWorkflowYAMLFile(root, rel) {
+			skillWorkflows = append(skillWorkflows, path)
+		}
+		return nil
+	})
+	if err != nil {
+		tb.Fatalf("discover skill workflow templates: %v", err)
 	}
-	return out
+	slices.Sort(skillWorkflows)
+	return append(out, skillWorkflows...)
 }

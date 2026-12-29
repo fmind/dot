@@ -12,8 +12,7 @@ Cut words, lines, and settings that carry nothing while keeping every fact, beha
 ### 1. Measure baseline and inventory survivors
 
 - Record line, word, and token counts plus `dot context` output before editing (add `--source .` in `fmind/dot`).
-- List every claim, rule, number, command, flag, link, warning, and authority boundary that must survive.
-- Snapshot effective config state first so equivalence is provable.
+- List every claim, rule, number, command, flag, link, warning, and authority boundary that must survive, and snapshot effective config state first.
 
 ```bash
 wc -lwm <path>
@@ -34,26 +33,16 @@ dot context --project . --details
 
 ### 2. Cut in order while preserving invariants
 
-- **Cut order**: Drop **duplication** first by linking the canonical owner, then **restated defaults** matching the installed version.
-- **Cut prose bloat**: Remove **filler** (intros, hedges, recaps, narration, history, tutorials), **dead entries** proven absent with `rg` or `fd`, and **wordy phrasing**.
-- **Preserve facts and wiring**: Keep numbers, dates, exact commands and flags, links, required frontmatter, anchors, and index markers.
-- **Preserve comments and voice**: Keep top-of-config docs URL comments, non-default rationale comments, and the author's voice.
-- **Preserve guardrails**: Keep verification gates, edge-case checklists, critical-thinking and visual rules, quality examples, gotchas with reasons, and security or authority boundaries.
+- **Cut order**: Drop **duplication** first by linking the canonical owner, then **restated defaults**, **dead entries** (`rg`/`fd`), and **filler**.
+- **Preserve invariants**: Keep numbers, dates, flags, links, frontmatter, anchors, index markers, docs-URL comments, verification gates, gotchas, and security bounds.
 
 ### 3. Prove equivalence and report
 
-- Diff recaptured effective config (must match), walk the survival list line by line, and run formatters, link checks, and affected tests.
-- Report before and after lines, words, and `ceil(chars/4)` tokens (`%`), cut categories, and ambiguous candidates held back for approval.
+- Diff recaptured effective config (must match), walk the survival list, and run formatters, link checks, and affected tests.
+- Report before and after lines, words, and `ceil(chars/4)` tokens (`%`), cut categories, and candidates held back for approval.
 
 ## Gotchas
 
 - **Delete, do not compress**: Never trade readable lines for clever one-liners or dense regexes.
 - **Search shared strings first**: Run `rg` before rewording triggers, error strings, or test-matched phrases.
-- **Trim code only with tests**: Defer dead code or abstraction removal until behavior tests pass per [testing](../../engineering/references/testing.md).
-
-## Documentation
-
-- [yq](https://mikefarah.gitbook.io/yq)
-- [Vale](https://docs.vale.sh/)
-- [Agent Skills specification](https://agentskills.io/specification)
-- [system-prompts](../../agent-frameworks/references/system-prompts.md)
+- **Trim code only with tests**: Defer dead code removal until behavior tests pass per [testing](../../engineering/references/testing.md).

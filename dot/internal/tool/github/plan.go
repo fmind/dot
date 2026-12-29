@@ -214,7 +214,7 @@ type baselinePlan struct {
 	expected      map[string]jsontext.Value
 	notes         []string
 	writes        []plannedWrite
-	secretWrites  []string
+	secretWrites  []secretTarget
 	needsRepoEdit bool
 }
 
@@ -284,7 +284,7 @@ func plan(st repoState, opts BaselineOptions) (baselinePlan, error) {
 		bp.notes = append(bp.notes, "secret scanning is unavailable (no security_and_analysis.secret_scanning); left unchanged")
 	}
 	planActions(st, base, opts.SkipSHAPinning, &bp)
-	if err := planRulesetsAndReleases(st, base, opts.Secrets, &bp); err != nil {
+	if err := planRulesetsAndReleases(st, base, &bp); err != nil {
 		return baselinePlan{}, err
 	}
 	return bp, nil
@@ -331,11 +331,7 @@ func planActions(st repoState, base string, skipPin bool, bp *baselinePlan) {
 	}
 }
 
-func planReleaseItems(st repoState, base string, secrets []string, bp *baselinePlan) error {
-	if !protectsReleases(st) && len(secrets) == 0 {
-		bp.notes = append(bp.notes, "no GitHub release, publishing environment, or public Actions workflow; immutable releases skipped")
-		return nil
-	}
+func planPublishingEnvs(st repoState, base string, hasReleaseTarget bool, bp *baselinePlan) error {
 	if st.immutableReleasesAvailable {
 		bp.expected["immutable_releases"] = jsonBool(true)
 		if !eqBool(st.state.ImmutableReleases, true) {
@@ -346,7 +342,7 @@ func planReleaseItems(st repoState, base string, secrets []string, bp *baselineP
 	}
 	envSet := make(map[string]envInfo, len(st.environments)+1)
 	maps.Copy(envSet, st.environments)
-	if len(secrets) > 0 && st.environmentsAvailable {
+	if hasReleaseTarget && st.environmentsAvailable {
 		if _, ok := envSet[releaseEnvName]; !ok {
 			envSet[releaseEnvName] = envInfo{key: releaseEnvName, name: releaseEnvName}
 		}
@@ -374,20 +370,45 @@ func planReleaseItems(st repoState, base string, secrets []string, bp *baselineP
 			})
 		}
 	}
-	if len(secrets) > 0 && st.environmentsAvailable {
-		for _, name := range secrets {
-			bp.expected["environment."+releaseEnvName+".secret."+name] = jsonBool(true)
-			bp.secretWrites = append(bp.secretWrites, name)
-		}
-	}
 	return nil
 }
 
-func planRulesetsAndReleases(st repoState, base string, secrets []string, bp *baselinePlan) error {
+func planSecretWrites(st repoState, bp *baselinePlan) {
+	if !st.environmentsAvailable {
+		return
+	}
+	for _, t := range st.secretTargets {
+		switch t.Env {
+		case releaseEnvName:
+			bp.expected["environment."+releaseEnvName+".secret."+t.Name] = jsonBool(true)
+			bp.secretWrites = append(bp.secretWrites, t)
+		case productionEnvName:
+			if st.productionEnv != nil && len(st.productionProblems) == 0 {
+				bp.expected["environment."+productionEnvName+".secret."+t.Name] = jsonBool(true)
+				bp.secretWrites = append(bp.secretWrites, t)
+			}
+		}
+	}
+}
+
+func planReleaseItems(st repoState, base string, bp *baselinePlan) error {
+	hasReleaseTarget := slices.ContainsFunc(st.secretTargets, func(t secretTarget) bool { return t.Env == releaseEnvName })
+	if protectsReleases(st) || hasReleaseTarget {
+		if err := planPublishingEnvs(st, base, hasReleaseTarget, bp); err != nil {
+			return err
+		}
+	} else {
+		bp.notes = append(bp.notes, "no GitHub release, publishing environment, or public Actions workflow; immutable releases skipped")
+	}
+	planSecretWrites(st, bp)
+	return nil
+}
+
+func planRulesetsAndReleases(st repoState, base string, bp *baselinePlan) error {
 	if !st.environmentsAvailable {
 		bp.notes = append(bp.notes, "private repository environments unavailable (HTTP 403); skipped")
 	}
-	if err := planReleaseItems(st, base, secrets, bp); err != nil {
+	if err := planReleaseItems(st, base, bp); err != nil {
 		return err
 	}
 	if st.public {

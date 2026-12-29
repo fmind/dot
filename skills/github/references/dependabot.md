@@ -11,7 +11,7 @@ Use grouped monthly updates with a 7-day cooldown for SHA-pinned `github-actions
 
 ### 1. Enable alerts and copy config
 
-- Enable alerts and security updates (free on public and private repos, also covered by [settings baseline](repository/settings-baseline.md)).
+- Enable alerts and security updates (free on public and private repos, also in [repository](repository.md)).
 - Copy [dependabot.yml](../templates/dependabot.yml), swapping `uv` for `gomod` on Go repos and adding one entry per manifest root (Dependabot does not recurse).
 - Validate with [arbitre](arbitre.md) and test PRs locally before merge without enabling auto-merge.
 
@@ -27,7 +27,7 @@ mise run check && mise run test
 
 ### Ecosystems and cooldowns
 
-- **No-advisory ecosystems**: Omit `docker`, `docker-compose`, `terraform`, and `opentofu`, covering them with Trivy and [upgrade-tools](../../mise/references/upgrade-tools/GUIDE.md).
+- **No-advisory ecosystems**: Omit `docker`, `docker-compose`, `terraform`, and `opentofu`, covering them with Trivy and [upgrade-tools](../../mise/references/upgrade-tools.md).
 - **Cooldown support**: `github-actions` supports `cooldown.default-days` only.
 - **Lockfile exclusions**: Security-only lockfile entries omit `cooldown`, `allow.update-types`, and `schedule.day` or `time`.
 - **Avoid `allow` and `ignore`**: Both filter security updates too and can hide vulnerability fixes.
@@ -44,10 +44,3 @@ gh api -X PATCH 'repos/<owner>/<repo>/dependabot/alerts/<number>' \
   -f state=dismissed -f dismissed_reason=not_used \
   -f dismissed_comment="Manifest removed, active lock resolves <package> <version>"
 ```
-
-## Documentation
-
-- [Dependabot options reference](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference)
-- [arbitre](arbitre.md)
-- [upgrade-tools](../../mise/references/upgrade-tools/GUIDE.md)
-- [settings baseline](repository/settings-baseline.md)

@@ -20,6 +20,23 @@ func TestScanTextEmailsSSHAndTokens(t *testing.T) {
 	if hits := scanText("ok.txt", goodEmail, tokens); len(hits) != 0 {
 		t.Fatalf("unexpected hit on allowed email: %v", hits)
 	}
+	for _, sa := range []string{
+		"websec-deployer@fmind-ai-services.iam.gserviceaccount.com",
+		"websec-web@fmind-ai-services.iam",
+		"worker@example.iam",
+	} {
+		if hits := scanText("sa.txt", sa, tokens); len(hits) != 0 {
+			t.Fatalf("unexpected hit on allowed GCP service account %q: %v", sa, hits)
+		}
+	}
+	for _, badSA := range []string{
+		"sa@" + "client-prod.iam.gserviceaccount.com",
+		"db@" + "client-prod.iam",
+	} {
+		if hits := scanText("bad_sa.txt", badSA, tokens); len(hits) == 0 {
+			t.Fatalf("expected unapproved GCP service account finding for %q", badSA)
+		}
+	}
 	hits := scanText("leak.txt", "mail\\n"+badEmail+"\n"+sshKey+"\nSecretCorp!\nsecretcorporation", tokens)
 	joined := strings.Join(hits, "\n")
 	if !strings.Contains(joined, "corp.private") {

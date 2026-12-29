@@ -5,72 +5,54 @@ description: "Create or update native editable Google Slides via gws slides and 
 
 # Write Google Slides
 
-Build and update native editable Google Slides via [gws](../../../gws/SKILL.md) (`gws slides`) and `dot tool gws drive-upload`.
+Build native editable 16:9 Google Slides via [gws](../../../gws/SKILL.md) (`gws slides`) and `dot tool gws drive-upload`.
 
-Follow [write](../../SKILL.md#moving-from-draft-to-write) after an approved [draft](../draft.md), [humanize](../../../humanize/SKILL.md) ([slide examples](../../../humanize/references/examples/slides.md)) for narrative grammar, and [recipes.md](recipes.md) for payloads.
+Follow [write](../../SKILL.md#moving-from-draft-to-write) after an approved [draft](../draft.md), [humanize](../../../humanize/SKILL.md) for voice, [mockups](../mockups.md) for UI screens, and [recipes.md](recipes.md) for payloads.
 
 ## Authoring Paths
 
-- **Template copy + `replaceAllText` (preferred with a brand master)**: Copy via `gws drive files copy` with `parents: ["<FOLDER_ID>"]` (overrides source ACLs), then patch placeholders via `batchUpdate` ([recipes.md](recipes.md)).
-- **Native Slides API**: Create via `presentations.create`, move to `<FOLDER_ID>`, delete the default slide, apply `batchUpdate` requests, and read back slide count ([recipes.md](recipes.md)).
-- **Private local images (`python-pptx` -> Slides)**: Build an editable `.pptx` locally and convert via `dot tool gws drive-upload` (`--target-mime application/vnd.google-apps.presentation`).
-- Avoid public HTTPS URLs for `createImage` ([recipes.md](recipes.md)).
-
-```bash
-UV_MALWARE_CHECK=1 uv run --no-project --preview-features malware-check \
-  --exclude-newer '2 days' --with 'python-pptx==<version>' python3 build_deck.py
-```
+- **Template copy + `replaceAllText`**: Copy via `gws drive files copy` with `parents: ["<FOLDER_ID>"]` to override ACLs.
+- Patch placeholders with `requiredRevisionId` per [recipes.md](recipes.md).
+- **Native Slides API**: Create via `presentations.create`, move to `<FOLDER_ID>`, delete the default slide, and apply `batchUpdate` ([recipes.md](recipes.md)).
+- **Private local images (`.pptx` -> Slides)**: Build an editable `10 x 5.625 in` `.pptx` and import via `dot tool gws drive-upload` ([recipes.md](recipes.md)).
+- Avoid public HTTPS URLs for `createImage`.
 
 ## Workflow
 
-### 1. Isolate scratch and verify auth
+1. **Setup**: Use `$SCRATCH` and the `modifiedTime` check from [write](../../SKILL.md#1-isolate-scratch-and-verify-live-drive-state), verifying `gws auth status` and folder or template IDs.
+1. **Build or patch**: Dry-run `gws slides presentations batchUpdate --dry-run` first.
+   - Keep `presentationId` in `--params` and `writeControl.requiredRevisionId` on existing decks.
+1. **Verify visually**: Confirm slide count (`presentations get`), check `isSkipped`, export PDF or thumbnails, and inspect every frame.
+   - Run `fmind-review-visuals` plus [humanize](../../../humanize/SKILL.md#align--pre-send-gate).
+1. **Hand off**: Return `[<Title>](https://docs.google.com/presentation/d/<ID>/edit)` and never widen Drive sharing without explicit approval.
 
-- Run from a `077` scratch dir per [gws](../../../gws/SKILL.md#workflow) and [write](../../SKILL.md#moving-from-draft-to-write).
-- Verify `gws auth status`, folder or template IDs (`supportsAllDrives: true`), and live `modifiedTime` with `writeControl.requiredRevisionId`.
+## Story Deck Arc & Slide Grammar
 
-```bash
-umask 077 && SCRATCH="$(mktemp -d)" && trap 'rm -rf "$SCRATCH"' EXIT
-```
+Use short 2 to 5 word bold titles + 1-line lead, soft-pastel variety, zero prose walls, zero emojis, clickable italic _Source:_, and speaker-note traceability.
 
-### 2. Build or patch with dry-run first
+| Stage | Role                          | Layout variety                                           |
+| :---- | :---------------------------- | :------------------------------------------------------- |
+| 1     | **Cover** (`DRAFT` if draft)  | Left accent bar + quiet metadata                         |
+| 2     | **Why Now** (no fake metrics) | 2 contrast cards (`Today` vs. `Target`)                  |
+| 3     | **Core Concept & Fit**        | 3 to 5 box diagram + bullets, or 2x2 pastel quadrant     |
+| 4     | **Verified Proof**            | `[Screenshot: ...]`, structure diagram, or 4-step flow   |
+| 5     | **Safeguards & Limits**       | 2-column table (highlighted winner) + honest limits note |
+| 6     | **Bounded Pilot & Ask**       | Step tiles + `Decision needed:` + `Risk & safeguard:`    |
 
-- Inspect `gws slides presentations batchUpdate --dry-run` before mutating.
-- Keep `presentationId` in `--params`, `requests` in `--json`, and `writeControl.requiredRevisionId` on existing decks.
-
-### 3. Verify visually and read back
-
-- Confirm slide count via `gws slides presentations get`, then export PDF (`drive.files.export`) or fetch thumbnails (`presentations.pages.getThumbnail`).
-- Inspect rendered frames visually, then run `fmind-review-visuals` and the [humanize pre-send gate](../../../humanize/SKILL.md#align--pre-send-gate).
-
-```bash
-gws slides presentations get --params '{"presentationId":"<ID>","fields":"presentationId,title,slides(objectId)"}'
-```
-
-### 4. Hand off
-
-- Return `[<Title>](https://docs.google.com/presentation/d/<ID>/edit)` and never widen Drive sharing without explicit approval.
+- **Honest proof**: Prefer contrast cards, qualitative tables (`Licensing`, `Data boundary`, `Lock-in`), real maturity limits, and 30-day pilots over guessed ROI.
+- **Headers and footers**: Use one top-right `DRAFT` pill + `[DRAFT] ` title prefix while drafting (never repeated on metrics).
+- Format footers strictly as `Deck Title  |  <Month YYYY>` and `3 / 10`, with zero variant tags or pill kickers.
+- **Variety and restraint**: Mix cards, tables, diagrams, charts, and bold-led bullets (introduce bullets under diagrams with a label like **In practice:**).
+- Keep nuance in speaker notes and match card height to content.
 
 ## Gotchas
 
-### Privacy and access control
-
 - **No public URLs for `createImage`**: Never publish Drive images for `createImage`, importing via `.pptx` and `dot tool gws drive-upload` instead.
 - **Template ACLs**: `drive.files.copy` inherits destination `parents` ACLs, so verify with `gws drive permissions list`.
-
-### API geometry and IDs
-
-- **EMU geometry**: Express geometry in EMU (`1 pt = 12700 EMU`, 16:9 canvas = `9144000 x 5143500 EMU` or `720 x 405 pt`).
+- **EMU and sizing**: `1 pt = 12700 EMU`, 16:9 canvas = `9144000 x 5143500 EMU` (`720 x 405 pt`, `.pptx` `10 x 5.625 in` to avoid `0.75x` downscaling).
 - **Deterministic object IDs**: Use `5` to `50` char IDs starting with `[a-zA-Z0-9_]` so style updates target exact elements.
-
-### Rendering, typography, and export
-
 - **PPTX import sizing**: Keep arrow boxes (`→`/`↓`) at least `0.35 in` wide to avoid dash clipping, and inset top accent bars on tall `ROUND_RECTANGLE` shapes.
-- **French NBSP regexes**: Never place `\b` after currency symbols (`$`, `€`), and bind symbols, units (`jours`, `mois`, `ans`, `min`), and `month YYYY`.
-- **Skipped slides in PDF export**: `drive.files.export` includes skipped slides, so check `slideProperties.isSkipped` ([recipes.md](recipes.md)) and drop extras with `pypdf` before attaching.
-
-## Documentation
-
-- [Google Slides API](https://developers.google.com/workspace/slides/api/guides/presentations)
-- [Slides `batchUpdate`](https://developers.google.com/workspace/slides/api/guides/batch)
-- [Drive uploads](https://developers.google.com/workspace/drive/api/guides/manage-uploads)
-- [write/mockups](../mockups.md)
+- **French NBSP regexes**: `€` and `$` are non-word chars (`\W`), so `\b` fails between them and whitespace.
+- Use lookbehinds/whitespace like `(?<=[€$])\s+`, binding units (`jours`, `mois`, `ans`, `min`) and `month YYYY` with `\u00A0`.
+- **Skipped slides in PDF export**: `drive.files.export` includes skipped slides.
+- Check `slideProperties.isSkipped` ([recipes.md](recipes.md)) and drop extras with `pypdf` before attaching.
