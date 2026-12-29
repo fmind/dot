@@ -46,6 +46,9 @@ var (
 	skillVolatileVerRe      = regexp.MustCompile(`(?i)(?:==\s*\d+\.\d+(?:\.\d+)?|@\d+\.\d+(?:\.\d+)?|\b(?:gemini|claude|gpt)-\d[\w.-]*|\$\d+(?:\.\d+)?\s*/\s*(?:1?[km]|gb|mo|hr|month|hour|token)\b|\bv?\d+\.\d+\.\d+\b)`)
 	skillVolatileRuntimeRe  = regexp.MustCompile(`(?i)\b(?:python|go|node)\s+\d+\.\d+\b`)
 	skillAllowedSemverRe    = regexp.MustCompile(`^v(?:0\.1\.0|[1-9]\d*\.0\.0)$`)
+	skillDotCLICmdRe        = regexp.MustCompile(`\bdot\s+(?:--?[a-zA-Z0-9-]+\s+)*(?:check|completion|config|context|doctor|login|privacy|pull|review|secret|status|sync|tool|trust)\b`)
+	skillDotCLIArgvRe       = regexp.MustCompile(`["']dot["']\s*,\s*(?:["']--?[a-zA-Z0-9-]+["']\s*,\s*)?["'](?:check|completion|config|context|doctor|login|privacy|pull|review|secret|status|sync|tool|trust)["']`)
+	skillDotCLIPathRe       = regexp.MustCompile(`(?:\.local/bin/|cmd/)dot\b|\bfmind/dot\b`)
 )
 
 type mdFenceTracker struct {
@@ -443,6 +446,19 @@ func checkSkillVolatileBody(rel, content string) []string {
 	return findings
 }
 
+func checkSkillPortableNoDotDep(rel, content string) []string {
+	var findings []string
+	for idx, line := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
+		for _, re := range []*regexp.Regexp{skillDotCLICmdRe, skillDotCLIArgvRe, skillDotCLIPathRe} {
+			if match := re.FindString(line); match != "" {
+				findings = append(findings, fmt.Sprintf("%s: line %d: portable template or script must not depend on workstation-only dot CLI (%q)", rel, idx+1, match))
+				break
+			}
+		}
+	}
+	return findings
+}
+
 func listSkillGuides(dir string) []string {
 	refs := filepath.Join(dir, "references")
 	if skillIsSymlink(refs) || !skillIsDir(refs) {
@@ -678,6 +694,9 @@ func checkSkillResources(root, skill, skillBody string, skillTargets []string, g
 			return nil
 		}
 		texts[p] = text
+		if strings.HasPrefix(rel, "skills/") && (slices.Contains(parentParts, "templates") || slices.Contains(parentParts, "scripts")) {
+			findings = append(findings, checkSkillPortableNoDotDep(rel, text)...)
+		}
 		if first == "references" && filepath.Ext(p) == ".md" && !slices.Contains(parentParts, "templates") {
 			findings = append(findings, checkSkillSupagentRefs(rel, text, validSupagents)...)
 			findings = append(findings, checkSkillLineDensity(rel, text)...)
@@ -868,5 +887,34 @@ func TestSkillContracts(t *testing.T) {
 	findings = slices.Compact(findings)
 	if len(findings) > 0 {
 		t.Fatalf("skill contract validation failed (%d finding(s)):\n%s", len(findings), strings.Join(findings, "\n"))
+	}
+}
+
+func TestCheckSkillPortableNoDotDep(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		content string
+		wantHit bool
+	}{
+		{name: "mise_task_dot_tool", content: `run = ["dot tool mise upgrade"]`, wantHit: true},
+		{name: "dot_flag_subcommand", content: "dot -q context --check\n", wantHit: true},
+		{name: "python_subprocess_argv", content: `subprocess.run(["dot", "privacy", "--staged"])`, wantHit: true},
+		{name: "dot_binary_path", content: `"$HOME/.local/bin/dot" doctor`, wantHit: true},
+		{name: "dot_repo_module", content: `go run github.com/fmind/dot/dot/cmd/dot check repo`, wantHit: true},
+		{name: "prose_word_dot", content: "Draw a red dot at the origin.\n", wantHit: false},
+		{name: "python_dot_product", content: "result = np.dot(a, b)\n", wantHit: false},
+		{name: "graphviz_extension", content: "graph.dot\n", wantHit: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := checkSkillPortableNoDotDep("skills/example/templates/sample", tc.content)
+			if tc.wantHit && len(got) == 0 {
+				t.Fatalf("expected dot dependency finding for %q, got none", tc.content)
+			}
+			if !tc.wantHit && len(got) > 0 {
+				t.Fatalf("unexpected finding for %q: %v", tc.content, got)
+			}
+		})
 	}
 }

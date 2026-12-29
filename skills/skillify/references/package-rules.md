@@ -57,5 +57,5 @@ dot context --source . --project . --details --check
 ## Promotion and portability
 
 - **First-party helpers**: Put reusable stateful helpers with retries, MIME, or read-back checks under `dot tool <domain> <action>` (`github`, `go`, `gws`, `mise`).
-- **Portable scripts**: Keep math, SVG, and bundling helpers as `python3 -I` or PEP 723 `uv` scripts under `scripts/` or `templates/` with zero `dot` dependency.
+- **Portable scripts and templates**: Keep all `scripts/` and `templates/` (starters, hooks, CI, `python3 -I` or `uv` helpers) free of `dot` dependencies.
 - **Verify**: Relocate cleanly, update links, wire symlinks via `dot-skills`, and run `mise run check:agents`.

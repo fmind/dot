@@ -444,6 +444,14 @@ func TestStarterMatchesRepoCoreGuardrails(t *testing.T) {
 				t.Fatalf("%s tasks.upgrade must avoid dot, mise exec --, and mise upgrade: %q", starter, cmd)
 			}
 		}
+		for name, rawTask := range tasks {
+			entry, _ := rawTask.(map[string]any)
+			for _, cmd := range starterTaskRunCommands(entry) {
+				if starterCommandInvokesDot(cmd) {
+					t.Fatalf("%s tasks.%s must not invoke workstation-only dot CLI: %q", starter, name, cmd)
+				}
+			}
+		}
 		fmtTask, _ := tasks["format"].(map[string]any)
 		switch v := fmtTask["run"].(type) {
 		case []any:

@@ -80,3 +80,4 @@ Balance our five tenets: **Simple**, **Secure**, **Solid**, **Supportive**, and 
 
 - **Preserve dirty trees**: Leave unrelated changes intact and stage only your paths.
 - **Edit dotfiles at source**: Edit dotfiles in `~/.local/share/chezmoi`, never in `~`.
+- **Keep other repos `dot`-free**: Mention `dot` in `fmind/dot` skills and run it locally, never making other repos depend on it (`mise.toml`, hooks, CI, scripts, or docs).

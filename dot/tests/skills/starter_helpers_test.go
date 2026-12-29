@@ -255,3 +255,35 @@ func anyStringSlicePrefix(haystack []any, prefix string) bool {
 		return ok && strings.HasPrefix(s, prefix)
 	})
 }
+
+var starterDotCmdRe = regexp.MustCompile(`(?:^|[;&|]\s*)dot(?:\s|$)`)
+
+func starterTaskRunCommands(entry map[string]any) []string {
+	switch v := entry["run"].(type) {
+	case string:
+		return []string{v}
+	case []any:
+		var out []string
+		for _, item := range v {
+			switch elem := item.(type) {
+			case string:
+				out = append(out, elem)
+			case map[string]any:
+				if par, ok := elem["parallel"].([]any); ok {
+					for _, p := range par {
+						if s, ok := p.(string); ok {
+							out = append(out, s)
+						}
+					}
+				}
+			}
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func starterCommandInvokesDot(cmd string) bool {
+	return starterDotCmdRe.MatchString(strings.TrimSpace(cmd))
+}

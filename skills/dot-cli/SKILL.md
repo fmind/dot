@@ -32,6 +32,7 @@ Installed `--help` owns exact flags, and native CLIs own stored credentials.
 
 ## Workflow ownership
 
+- Keep `dot` workstation-only: run it locally and mention it in `fmind/dot` skills, never making other repos depend on it (`mise.toml`, hooks, CI, or scripts).
 - Use [git-delivery](../git-delivery/SKILL.md#commit-messages) for commits, [pull-request](../github/references/pull-request.md) for pull requests, and repository mise tasks for releases.
 - Use `dot login` for configured provider policy per [authentication](references/authentication.md).
 - Use native `gh auth`, `gcloud auth`, and `gws auth` for single-provider diagnostics, and [auth-status](references/auth-status/GUIDE.md) for read-only login sweeps.

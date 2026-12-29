@@ -24,7 +24,7 @@ go test -fuzz=FuzzParse -fuzztime=30s ./...
 
 ## Assertions, Collaborators, and Fuzzing
 
-- **Stdlib `testing` + `google/go-cmp`**: Use `t.Fatalf`/`t.Errorf` with `cmp.Diff(want, got)` in apps and CLIs, formatting `Func(%v) mismatch (-want +got):\n%s`.
+- **Stdlib `testing` + `google/go-cmp`**: Use `cmp.Diff(want, got)` in `_test.go` only (apps/CLIs, never runtime code), formatting `Func(%v) mismatch (-want +got):\n%s`.
 - **Zero-dep public libraries**: Prefer `slices.Equal`, `maps.Equal`, and `reflect.DeepEqual` over `go-cmp` or `testify` so downstream `go.mod` graphs stay minimal.
 - **Fakes and real collaborators**: Use lightweight fakes, real `os.Root`, temp SQLite DBs, and `httptest.NewServer` (Beyoncé Rule per [SWE at Google](https://abseil.io/resources/swe-book)).
 - **Table-driven tests and fuzzing**: Name `t.Run(tc.name, ...)` rows across happy, boundary, and error paths, committing crash inputs under `testdata/fuzz/` for replay.

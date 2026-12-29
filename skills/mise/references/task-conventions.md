@@ -23,6 +23,7 @@
 ### Offline checks, hooks, and naming
 
 - **Keep `check` and `pre-push` offline**: Move `uv audit`, `govulncheck`, image `trivy`, and `arbitre --online=strict` to `security.yml` and manual runs.
+- **Keep project tasks portable**: Never depend on workstation-only tools like `dot` in `mise.toml` or `.mise/tasks/` outside `fmind/dot`.
 - **Flat single-stack repos**: Inline `mise lock --check` in `check`, splitting `<task>:<x>` only for parallel `depends` (`check:python`, `check:shell`, `check:actions`).
 - **Task settings**: Set `task.run_auto_install = false`, `task.quiet = true`, and `[task_config] dir = "{{config_root}}"`.
 - **Noisy passes**: Use `output = "summary"` on verbose green tasks without hiding failure output.
