@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# agy updates itself via an unversioned installer; stage over TLS 1.2 and isolate
+# agy updates itself via an unversioned installer. Stage over TLS 1.2 and isolate
 # HOME/XDG_* so `agy install` never appends duplicate PATH lines to managed shell profiles.
 set -euo pipefail
 if [ -x "${HOME}/.local/bin/agy" ] || command -v agy >/dev/null; then

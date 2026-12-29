@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
-
 	"<import_path>"
 )
 
@@ -25,8 +23,8 @@ func TestGreet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Greet(\"Ada\") unexpected error: %v", err)
 	}
-	if diff := cmp.Diff("Hello, Ada!", got); diff != "" {
-		t.Errorf("Greet(\"Ada\") mismatch (-want +got):\n%s", diff)
+	if want := "Hello, Ada!"; got != want {
+		t.Errorf("Greet(\"Ada\") = %q, want %q", got, want)
 	}
 }
 

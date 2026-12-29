@@ -18,7 +18,7 @@ func runLua(tb testing.TB, tmp, script string, timeout time.Duration, extraEnv .
 		timeout = 30 * time.Second
 	}
 	luaDir := filepath.Join(testkit.RepoRoot(tb), "dot_config/nvim/lua")
-	probe := filepath.Join(tmp, "probe.lua")
+	probe := filepath.Join(tb.TempDir(), "probe.lua")
 	body := fmt.Sprintf(
 		"package.path = %q .. \"/?.lua;\" .. package.path\n"+
 			"local release = vim.env.TEST_KERNEL\n"+

@@ -248,3 +248,45 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 		t.Fatalf("unexpected prune warning for non-local forbidden project: %q", out.String())
 	}
 }
+
+func TestTrustPruneRelativeAndEmptyDoNotDeleteCWD(t *testing.T) {
+	home := t.TempDir()
+	cwdDir := filepath.Join(home, "work")
+	if err := os.MkdirAll(cwdDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(cwdDir)
+
+	agySettings := filepath.Join(home, ".gemini/antigravity-cli/settings.json")
+	if err := os.MkdirAll(filepath.Dir(agySettings), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"trustedWorkspaces": []string{cwdDir, "", ".", "rel/path"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agySettings, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	s := &app.State{Home: home, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
+	if err := trust.Run(t.Context(), s, trust.Options{Prune: true, AsJSON: true}); err != nil {
+		t.Fatalf("trust prune failed: %v", err)
+	}
+	raw, err := os.ReadFile(agySettings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var updated struct {
+		TrustedWorkspaces []string `json:"trustedWorkspaces"`
+	}
+	if err := json.Unmarshal(raw, &updated); err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.TrustedWorkspaces) != 1 || updated.TrustedWorkspaces[0] != cwdDir {
+		t.Fatalf("expected only healthy CWD preserved, got %v", updated.TrustedWorkspaces)
+	}
+}

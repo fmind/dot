@@ -7,7 +7,7 @@ description: "Manage OpenTofu/Terraform modules, providers, plans, cost diffs, a
 
 Manage infrastructure with OpenTofu (`tofu`), using `terraform` only when a BSL-only feature or client mandate requires it.
 
-For bootstrap and in-app `infra/`, see [scaffold](references/scaffold.md).
+For bootstrap and in-app `infra/`, see [scaffold](scaffold.md).
 
 ## Workflow
 

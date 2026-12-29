@@ -49,14 +49,6 @@ type PrunedEntry struct {
 	Harnesses []string `json:"harnesses"`
 }
 
-func pathWithin(base, target string) bool {
-	rel, err := filepath.Rel(base, target)
-	if err != nil {
-		return false
-	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
-}
-
 func tempRoots() []string {
 	cands := []string{"/tmp", "/var/tmp", os.TempDir()}
 	seen := make(map[string]struct{}, len(cands))
@@ -83,9 +75,9 @@ func classifyTrustPath(raw, home string, forbidden map[string]struct{}) string {
 		return "forbidden"
 	}
 	// Only treat system temp paths as stale/ephemeral when outside home (tests place home under os.TempDir).
-	if !pathWithin(home, resolved) {
+	if !fsx.IsWithin(home, resolved) {
 		for _, tmpRoot := range tempRoots() {
-			if pathWithin(tmpRoot, resolved) {
+			if fsx.IsWithin(tmpRoot, resolved) {
 				return "temp"
 			}
 		}
@@ -345,7 +337,11 @@ func pruneListFile(p, key, home string, allowComments, write bool, shouldPrune f
 	}
 	if changed && write {
 		data[key] = kept
-		if err := writeTrustText(p, header+jsonc.FormatObject(data), home, 0, false); err != nil {
+		rendered, err := jsonc.FormatObject(data)
+		if err != nil {
+			return err
+		}
+		if err := writeTrustText(p, header+rendered, home, 0, false); err != nil {
 			return err
 		}
 	}
@@ -369,7 +365,11 @@ func prunePiFile(p, home string, write bool, shouldPrune func(string) bool) erro
 		}
 	}
 	if changed && write {
-		if err := writeTrustText(p, jsonc.FormatObject(data), home, 0o600, true); err != nil {
+		rendered, err := jsonc.FormatObject(data)
+		if err != nil {
+			return err
+		}
+		if err := writeTrustText(p, rendered, home, 0o600, true); err != nil {
 			return err
 		}
 	}
@@ -530,27 +530,64 @@ func removePrunedProjectFiles(home string, files []string) error {
 	return nil
 }
 
+func buildPruneSet(entries []AuditEntry) (pruned []PrunedEntry, shouldPrune func(string) bool) {
+	prunePaths := make(map[string]struct{})
+	pruned = make([]PrunedEntry, 0)
+	for _, e := range entries {
+		if e.Status != "ok" {
+			pruned = append(pruned, PrunedEntry{Path: e.Path, Reason: e.Status, Harnesses: e.Harnesses})
+			prunePaths[e.Path] = struct{}{}
+			if filepath.IsAbs(e.Path) {
+				prunePaths[fsx.EvalReal(e.Path)] = struct{}{}
+			}
+		}
+	}
+	shouldPrune = func(raw string) bool {
+		if _, ok := prunePaths[raw]; ok {
+			return true
+		}
+		if !filepath.IsAbs(raw) {
+			return false
+		}
+		_, ok := prunePaths[fsx.EvalReal(raw)]
+		return ok
+	}
+	return pruned, shouldPrune
+}
+
+func writePruneJSON(w io.Writer, mode string, passed, quiet bool, harnesses []string, pruned []PrunedEntry, prunedProjects, manualForbidden []string) error {
+	if quiet && passed && len(pruned) == 0 && len(prunedProjects) == 0 {
+		return report.WriteJSON(w, struct {
+			Mode   string `json:"mode"`
+			Passed bool   `json:"passed"`
+		}{
+			Mode:   mode,
+			Passed: passed,
+		})
+	}
+	return report.WriteJSON(w, struct {
+		Mode            string        `json:"mode"`
+		Passed          bool          `json:"passed"`
+		Harnesses       []string      `json:"harnesses"`
+		Pruned          []PrunedEntry `json:"pruned"`
+		PrunedProjects  []string      `json:"pruned_projects"`
+		ManualForbidden []string      `json:"manual_forbidden,omitempty"`
+	}{
+		Mode:            mode,
+		Passed:          passed,
+		Harnesses:       harnesses,
+		Pruned:          pruned,
+		PrunedProjects:  prunedProjects,
+		ManualForbidden: manualForbidden,
+	})
+}
+
 func runPrune(s *app.State, home string, opts Options) error {
 	audit, err := Audit(home)
 	if err != nil {
 		return err
 	}
-	prunePaths := make(map[string]struct{})
-	pruned := make([]PrunedEntry, 0)
-	for _, e := range audit.Entries {
-		if e.Status != "ok" {
-			pruned = append(pruned, PrunedEntry{Path: e.Path, Reason: e.Status, Harnesses: e.Harnesses})
-			prunePaths[e.Path] = struct{}{}
-			prunePaths[fsx.EvalReal(e.Path)] = struct{}{}
-		}
-	}
-	shouldPrune := func(raw string) bool {
-		if _, ok := prunePaths[raw]; ok {
-			return true
-		}
-		_, ok := prunePaths[fsx.EvalReal(raw)]
-		return ok
-	}
+	pruned, shouldPrune := buildPruneSet(audit.Entries)
 	prunedProjects := make([]string, 0)
 	var manualForbidden []string
 	for _, p := range audit.Projects {
@@ -577,21 +614,7 @@ func runPrune(s *app.State, home string, opts Options) error {
 	}
 	passed := len(manualForbidden) == 0
 	if opts.AsJSON {
-		if err := report.WriteJSON(s.Stdout, struct {
-			Mode            string        `json:"mode"`
-			Passed          bool          `json:"passed"`
-			Harnesses       []string      `json:"harnesses"`
-			Pruned          []PrunedEntry `json:"pruned"`
-			PrunedProjects  []string      `json:"pruned_projects"`
-			ManualForbidden []string      `json:"manual_forbidden,omitempty"`
-		}{
-			Mode:            mode,
-			Passed:          passed,
-			Harnesses:       audit.Harnesses,
-			Pruned:          pruned,
-			PrunedProjects:  prunedProjects,
-			ManualForbidden: manualForbidden,
-		}); err != nil {
+		if err := writePruneJSON(s.Stdout, mode, passed, opts.Quiet, audit.Harnesses, pruned, prunedProjects, manualForbidden); err != nil {
 			return err
 		}
 	} else if err := writePruneText(s, home, pruned, prunedProjects, manualForbidden, opts.DryRun, opts.Quiet); err != nil {

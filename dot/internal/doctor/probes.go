@@ -180,6 +180,20 @@ func runAuthSpec(ctx context.Context, s *app.State, sp authSpec) (CheckResult, e
 	return CheckResult{Name: sp.label, Status: "fail", Details: "NOT authenticated", Path: toolPath, Condition: "unauthenticated"}, nil
 }
 
+func formatScopeDiff(missing, excess, forbidden []string) string {
+	var parts []string
+	if len(missing) > 0 {
+		parts = append(parts, "missing: "+strings.Join(missing, ", "))
+	}
+	if len(excess) > 0 {
+		parts = append(parts, "excess: "+strings.Join(excess, ", "))
+	}
+	if len(forbidden) > 0 {
+		parts = append(parts, "forbidden: "+strings.Join(forbidden, ", "))
+	}
+	return strings.Join(parts, "; ")
+}
+
 func authResults(ctx context.Context, s *app.State, cfg config.Config) ([]CheckResult, error) {
 	specs := []authSpec{
 		{
@@ -189,9 +203,23 @@ func authResults(ctx context.Context, s *app.State, cfg config.Config) ([]CheckR
 				if err != nil {
 					return false, nil, err
 				}
-				ready, err := auth.GitHubReady(entry, true, nil)
-				if err != nil || !ready || !auth.GitHubTokenPlaintext(entry) {
-					return ready, nil, err
+				if entry == nil {
+					return false, nil, nil
+				}
+				diff, derr := auth.GitHubScopeDiff(entry, true, nil)
+				if derr != nil {
+					return false, nil, derr
+				}
+				if diff.HasGap() {
+					return false, &CheckResult{
+						Name:      "gh",
+						Status:    "fail",
+						Details:   "authenticated, scope mismatch (" + formatScopeDiff(diff.Missing, diff.Excess, diff.Forbidden) + ")",
+						Condition: "scopes_mismatch",
+					}, nil
+				}
+				if !auth.GitHubTokenPlaintext(entry) {
+					return true, nil, nil
 				}
 				if auth.GitHubPlaintextHeadlessOK(entry) {
 					return true, &CheckResult{Name: "gh", Status: "pass", Details: "authenticated (headless 0600 hosts.yml)", Condition: "healthy"}, nil
@@ -216,8 +244,20 @@ func authResults(ctx context.Context, s *app.State, cfg config.Config) ([]CheckR
 		{
 			label: "gws", tool: "gws", enabled: slices.Contains(cfg.Auth.Login, "workspace"),
 			fn: func(c context.Context) (bool, *CheckResult, error) {
-				ok, err := auth.WorkspaceReady(c, s, nil)
-				return ok, nil, err
+				granted, ok, err := auth.WorkspaceGranted(c, s)
+				if err != nil || !ok {
+					return false, nil, err
+				}
+				diff := auth.WorkspaceScopeDiff(granted, cfg.Auth.Workspace.Scopes(), nil)
+				if len(diff.Missing) > 0 || len(diff.Forbidden) > 0 {
+					return false, &CheckResult{
+						Name:      "gws",
+						Status:    "fail",
+						Details:   "authenticated, scope mismatch (" + formatScopeDiff(diff.Missing, nil, diff.Forbidden) + ")",
+						Condition: "scopes_mismatch",
+					}, nil
+				}
+				return true, nil, nil
 			},
 		},
 	}

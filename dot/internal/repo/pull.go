@@ -26,12 +26,12 @@ type PullOptions struct {
 type PullResult struct {
 	Path       string `json:"path"`
 	Branch     string `json:"branch"`
-	Commits    int    `json:"commits"`
-	Ahead      int    `json:"ahead"`
-	Dirty      bool   `json:"dirty"`
-	NoUpstream bool   `json:"no_upstream"`
-	Error      string `json:"error"`
-	Skipped    string `json:"skipped"`
+	Commits    int    `json:"commits,omitempty"`
+	Ahead      int    `json:"ahead,omitempty"`
+	Dirty      bool   `json:"dirty,omitempty"`
+	NoUpstream bool   `json:"no_upstream,omitempty"`
+	Error      string `json:"error,omitempty"`
+	Skipped    string `json:"skipped,omitempty"`
 }
 
 func applyPullStep(ctx context.Context, s *app.State, dir string, dryRun bool, res *PullResult) error {

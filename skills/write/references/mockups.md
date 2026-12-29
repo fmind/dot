@@ -60,7 +60,7 @@ def make_flat(shape) -> None:
 
 ```bash
 (cd "$SCRATCH" && gws drive files export --params '{"fileId":"<FILE_ID>","mimeType":"application/pdf"}' --output slides.pdf)
-UV_MALWARE_CHECK=1 uv run --no-project --exclude-newer '2 days' \
+UV_MALWARE_CHECK=1 uv run --no-project --preview-features malware-check --exclude-newer '2 days' \
   --with pypdfium2 --with pillow pypdfium2 render "$SCRATCH/slides.pdf" -o "$SCRATCH" --scale 2 --format png
 ```
 

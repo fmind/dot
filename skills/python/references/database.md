@@ -52,7 +52,7 @@ MetaData(
 
 - Inspect every `alembic revision --autogenerate` diff and use expand-and-contract for drops or non-nullables.
 - Rehearse upgrade plus downgrade on a backup copy before production.
-- Run migrations in a release job such as [Cloud Run Jobs](../../gcloud/references/cloud-run/references/deployment.md#batch-jobs-and-schedules) instead of web worker startup.
+- Run migrations in a release job such as [Cloud Run Jobs](../../gcloud/references/cloud-run/deployment.md#batch-jobs-and-worker-pools) instead of web worker startup.
 
 ## SQLite Concurrency
 

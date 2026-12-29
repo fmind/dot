@@ -301,11 +301,12 @@ func renderFishCompletion(root *cli.Command) string {
 	topCmds := visibleSubcommands(root.Commands)
 	noTopCond := "not __fish_seen_subcommand_from " + strings.Join(commandNames(topCmds), " ")
 	rootPathFlags := pathFlagsFor(root)
-	globalFlags := make(map[string]bool)
+	globalFlags := map[string]bool{"help": true}
+	b.WriteString("complete -c dot -s h -l help -d 'show help'\n")
 
 	for _, f := range root.Flags {
 		line, key, ok := formatFishFlagLine("", f, rootPathFlags)
-		if !ok {
+		if !ok || key == "help" {
 			continue
 		}
 		if !isLocalFlag(f) {

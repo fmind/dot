@@ -116,6 +116,8 @@ linters:
               desc: "Use os and io instead of deprecated io/ioutil."
             - pkg: github.com/google/uuid$
               desc: "Use Go 1.27 stdlib uuid instead of github.com/google/uuid."
+            - pkg: log$
+              desc: "Use log/slog (and slog.NewLogLogger if a *log.Logger bridge is required) instead of legacy log."
     errcheck:
       check-type-assertions: true
     exhaustive:
@@ -125,12 +127,15 @@ linters:
     forbidigo:
       analyze-types: true
       forbid:
-        - pattern: ^http\.Default(Client|Transport|ServeMux)$
+        - pattern: ^http\.(Default(Client|Transport|ServeMux)|Handle(Func)?)$
           pkg: ^net/http$
-          msg: "Avoid net/http globals; construct an explicit client, transport, or mux with timeouts."
-        - pattern: ^log\.(Print|Fatal|Panic)(f|ln)?$
-          pkg: ^log$
-          msg: "Use log/slog instead of the legacy global log package."
+          msg: "Avoid net/http globals; construct an explicit client, transport, or ServeMux with timeouts."
+        - pattern: ^filepath\.Walk$
+          pkg: ^path/filepath$
+          msg: "Use filepath.WalkDir instead of filepath.Walk to avoid per-entry Lstat calls."
+        - pattern: ^sort\.(Strings|Ints|Float64s|Slice|SliceStable|SliceIsSorted|StringsAreSorted|IntsAreSorted|Float64sAreSorted|SearchStrings|SearchInts|SearchFloat64s)$
+          pkg: ^sort$
+          msg: "Use generic slices helpers (slices.Sort, slices.SortFunc, slices.BinarySearch) instead of legacy sort slice functions."
     gocognit:
       min-complexity: 25
     gocritic:

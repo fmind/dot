@@ -95,7 +95,7 @@ func TestCloudRunInstallsExactImageToolsBeforePush(t *testing.T) {
 
 func TestSecretSeedValidatesBeforeStartingWriter(t *testing.T) {
 	t.Parallel()
-	depBytes, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/gcloud/references/cloud-run/references/deployment.md"))
+	depBytes, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/gcloud/references/cloud-run/deployment.md"))
 	if err != nil {
 		t.Fatal(err)
 	}

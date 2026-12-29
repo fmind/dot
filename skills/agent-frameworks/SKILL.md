@@ -1,6 +1,6 @@
 ---
 name: agent-frameworks
-description: "AI agents & MCP servers: Gemini/Claude/OpenAI/OpenRouter, ADK, Genkit Go, LangGraph, RAG, prompts, A2A, ACP."
+description: "AI agents & MCP servers: ADK, Antigravity SDK, LangGraph, MCP, A2A, RAG, Gemini/Claude/OpenAI/OpenRouter, prompts."
 ---
 
 # Agent Frameworks & Model Providers
@@ -14,9 +14,10 @@ Never auto-fallback to ambient keys, and selecting a framework never authorizes 
 ### Choose a framework tier
 
 - **Direct SDK (`google.golang.org/genai` or `google-genai`)**: Use for single calls, deterministic chains, or a bounded single-agent loop.
-- **Genkit Go (`github.com/firebase/genkit/go`)**: Use for Go apps needing typed generative flows, schema-backed tools, `net/http` flow handlers, or Firebase integration without full multi-agent orchestration.
 - **Google ADK (`google.golang.org/adk/v2` or `google-adk`)**: Use as the primary GCP framework for managed sessions, `Workflow` graphs, `adk eval`, A2A, or Agent Runtime (`agents-cli` is opt-in).
+- **Antigravity SDK (`google-antigravity`)**: Use when an embedded local coding harness with explicit deny-all policies pays off over `google-adk`.
 - **MCP SDK (`modelcontextprotocol/go-sdk` or `mcp`)**: Use Go for static CLI/server MCP bridges and endpoints, or Python `mcp>=2` in Python stacks.
+- **A2A (`a2a-go` or `a2a-python`)**: Use for cross-service agent delegation via Agent Cards and task lifecycles.
 - **LangGraph (`langgraph`, opt-in `langchain`)**: Use as the secondary Python tier for durable checkpoints, HITL interrupts, or cyclical non-Google graphs.
 - **PydanticAI (`pydantic-ai-slim[<provider>]`)**: Use as a lean typed non-Google Python secondary option without checkpoints, and skip fat `pydantic-ai`.
 
@@ -35,12 +36,10 @@ uv add <pkg>
 <!-- guides:start -->
 
 - [a2a](references/a2a.md): A2A clients, servers, Agent Cards, task lifecycle, and official guidance.
-- [acp](references/acp.md): ACP editor-agent sessions, capability negotiation, streaming, and permission handling.
-- [agents-cli](references/agents-cli.md): Guardrails for opt-in google-agents-cli scaffolds, telemetry, auth, and official skills.
 - [anthropic-sdk](references/anthropic-sdk.md): Async Claude calls via Vertex ADC or API key, caching, and parsed outputs.
+- [antigravity-sdk](references/antigravity-sdk.md): Guardrails for google-antigravity Python SDK auth, policies, local models, and official skills.
 - [evaluation](references/evaluation/GUIDE.md): Evaluate prompts, retrieval, and agents with graded multi-trial runs.
-- [genkit-go](references/genkit-go.md): Build typed Go generative AI flows, tools, and HTTP endpoints with Firebase Genkit Go and Vertex AI.
-- [google-adk](references/google-adk.md): Build Google ADK agents, workflows, tools, and sessions.
+- [google-adk](references/google-adk/GUIDE.md): Build Google ADK agents, workflows, tools, sessions, and opt-in agents-cli scaffolds.
 - [google-genai](references/google-genai.md): Call Gemini on GCP Agent Platform (ADC) or Gemini Developer API with google-genai.
 - [langgraph](references/langgraph.md): Guardrails for LangGraph and LangChain checkpoints, interrupts, middleware, and official skills.
 - [mcp](references/mcp/GUIDE.md): MCP tool and context clients/servers, transports, schemas, and protocol tests.

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"slices"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/repo"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
@@ -56,14 +56,11 @@ func runGit(ctx context.Context, r runner.Runner, root string, timeout time.Dura
 }
 
 func runGitWithUnset(ctx context.Context, r runner.Runner, root string, timeout time.Duration, unsetEnv []string, args ...string) (runner.CommandResult, error) {
-	cmd := make([]string, 0, len(args)+9)
-	cmd = append(cmd, "git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.pager=cat", "-C", root)
-	cmd = append(cmd, args...)
-	return r.Run(ctx, cmd, runner.RunOptions{
+	return runner.RunGit(ctx, r, root, runner.RunOptions{
 		UnsetEnv: unsetEnv,
 		Timeout:  timeout,
 		Check:    false,
-	})
+	}, args...)
 }
 
 func resolveBase(ctx context.Context, r runner.Runner, root string, timeout time.Duration, explicit string) (base, resolved string) {
@@ -88,39 +85,6 @@ func resolveBase(ctx context.Context, r runner.Runner, root string, timeout time
 	return base, base
 }
 
-func readRootFileBounded(rootFS *os.Root, rel string) ([]byte, error) {
-	info, err := rootFS.Lstat(rel)
-	if err != nil {
-		return nil, err
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return nil, syscall.ELOOP
-	}
-	if !info.Mode().IsRegular() {
-		return nil, os.ErrNotExist
-	}
-	f, err := rootFS.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !fi.Mode().IsRegular() {
-		return nil, os.ErrNotExist
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxDiffFileBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > maxDiffFileBytes {
-		return nil, fmt.Errorf("%s exceeds %d byte inspection limit", rel, maxDiffFileBytes)
-	}
-	return data, nil
-}
-
 func readChangedFile(ctx context.Context, r runner.Runner, root string, timeout time.Duration, rootFS *os.Root, rel string, staged bool) ([]byte, error) {
 	if staged {
 		res, err := runGitWithUnset(ctx, r, root, timeout, runner.LocalGitDirEnvVars(), "show", ":"+rel)
@@ -135,7 +99,7 @@ func readChangedFile(ctx context.Context, r runner.Runner, root string, timeout 
 		}
 		return []byte(res.Stdout), nil
 	}
-	return readRootFileBounded(rootFS, rel)
+	return fsx.ReadRootFileBounded(rootFS, rel, maxDiffFileBytes)
 }
 
 func inspectChangedReposFiles(ctx context.Context, r runner.Runner, root, resolved string, timeout time.Duration, rootFS *os.Root, s diffScanner, staged bool) ([]Finding, error) {
@@ -169,7 +133,7 @@ func inspectChangedSourceFiles(ctx context.Context, r runner.Runner, root string
 			if cerr := runner.CanceledErr(ctx, err); cerr != nil {
 				return nil, cerr
 			}
-			if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) {
+			if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) || errors.Is(err, fsx.ErrSymlink) || errors.Is(err, fsx.ErrNotRegular) {
 				continue
 			}
 			return nil, err
@@ -183,7 +147,7 @@ func inspectChangedSourceFiles(ctx context.Context, r runner.Runner, root string
 	return out, nil
 }
 
-func inspectChangedGolangciFiles(ctx context.Context, r runner.Runner, root, resolved string, timeout time.Duration, rootFS *os.Root, changed map[string]bool, staged bool) ([]Finding, error) {
+func inspectChangedGolangciFiles(ctx context.Context, r runner.Runner, root, resolved string, timeout time.Duration, rootFS *os.Root, changed map[string]string, staged bool) ([]Finding, error) {
 	var out []Finding
 	for _, rel := range slices.Sorted(maps.Keys(changed)) {
 		if err := ctx.Err(); err != nil {
@@ -194,12 +158,16 @@ func inspectChangedGolangciFiles(ctx context.Context, r runner.Runner, root, res
 			if cerr := runner.CanceledErr(ctx, err); cerr != nil {
 				return nil, cerr
 			}
-			if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) {
+			if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) || errors.Is(err, fsx.ErrSymlink) || errors.Is(err, fsx.ErrNotRegular) {
 				continue
 			}
 			return nil, err
 		}
-		baseBytes, err := readBaseGitFile(ctx, r, root, resolved, timeout, rel)
+		oldPath := changed[rel]
+		if oldPath == "" {
+			oldPath = rel
+		}
+		baseBytes, err := readBaseGitFile(ctx, r, root, resolved, timeout, oldPath)
 		if err != nil {
 			return nil, err
 		}
@@ -247,9 +215,9 @@ func scanUntracked(ctx context.Context, r runner.Runner, timeout time.Duration, 
 		if !isGoFile(rel) && !isPyFile(rel) && !isShellFile(rel) && !isTrivyScanFile(rel) && isGateConfig(rel) == "" {
 			continue
 		}
-		data, rerr := readRootFileBounded(rootFS, rel)
+		data, rerr := fsx.ReadRootFileBounded(rootFS, rel, maxDiffFileBytes)
 		if rerr != nil {
-			if errors.Is(rerr, os.ErrNotExist) || errors.Is(rerr, syscall.ELOOP) {
+			if errors.Is(rerr, os.ErrNotExist) || errors.Is(rerr, syscall.ELOOP) || errors.Is(rerr, fsx.ErrSymlink) || errors.Is(rerr, fsx.ErrNotRegular) {
 				continue
 			}
 			return nil, fmt.Errorf("read untracked file %s: %w", rel, rerr)
@@ -294,6 +262,47 @@ func writeText(st *app.State, rep Report, quiet bool) error {
 	})
 }
 
+func prepareDiffArgs(ctx context.Context, st *app.State, root string, timeout time.Duration, opts Options) (base, resolved string, diffUnset, diffArgs []string) {
+	diffUnset = runner.LocalGitEnvVars()
+	if opts.Staged {
+		base = "staged"
+		if headRes, herr := runGit(ctx, st.Runner, root, timeout, "rev-parse", "--verify", "--quiet", "HEAD"); herr == nil && headRes.ReturnCode == 0 {
+			resolved = "HEAD"
+		}
+		diffUnset = runner.LocalGitDirEnvVars()
+		diffArgs = []string{
+			"-c", "core.quotepath=false",
+			"-c", "diff.mnemonicprefix=false",
+			"-c", "diff.noprefix=false",
+			"diff", "--cached", "-U0", "--no-ext-diff", "--no-textconv",
+		}
+		return base, resolved, diffUnset, diffArgs
+	}
+	base, resolved = resolveBase(ctx, st.Runner, root, timeout, opts.Base)
+	if resolved == "HEAD" {
+		if headRes, herr := runGit(ctx, st.Runner, root, timeout, "rev-parse", "--verify", "--quiet", "HEAD"); herr == nil && headRes.ReturnCode != 0 {
+			resolved = ""
+		}
+	}
+	if resolved != "" {
+		diffArgs = []string{
+			"-c", "core.quotepath=false",
+			"-c", "diff.mnemonicprefix=false",
+			"-c", "diff.noprefix=false",
+			"diff", "-U0", "--no-ext-diff", "--no-textconv", resolved,
+		}
+	} else {
+		diffUnset = runner.LocalGitDirEnvVars()
+		diffArgs = []string{
+			"-c", "core.quotepath=false",
+			"-c", "diff.mnemonicprefix=false",
+			"-c", "diff.noprefix=false",
+			"diff", "--cached", "-U0", "--no-ext-diff", "--no-textconv",
+		}
+	}
+	return base, resolved, diffUnset, diffArgs
+}
+
 // Run executes `dot check diff` against a repository root without running tests.
 func Run(ctx context.Context, st *app.State, opts Options) error {
 	if opts.Staged && strings.TrimSpace(opts.Base) != "" {
@@ -311,45 +320,26 @@ func Run(ctx context.Context, st *app.State, opts Options) error {
 		return err
 	}
 	timeout := st.TimeoutOr(gitTimeout)
-	var base, resolved string
-	var diffArgs []string
-	diffUnset := runner.LocalGitEnvVars()
-	if opts.Staged {
-		base = "staged"
-		if headRes, herr := runGit(ctx, st.Runner, root, timeout, "rev-parse", "--verify", "--quiet", "HEAD"); herr == nil && headRes.ReturnCode == 0 {
-			resolved = "HEAD"
+	base, resolved, diffUnset, diffArgs := prepareDiffArgs(ctx, st, root, timeout, opts)
+	var diffStdout string
+	if len(diffArgs) > 0 {
+		diffRes, err := runGitWithUnset(ctx, st.Runner, root, timeout, diffUnset, diffArgs...)
+		if err != nil {
+			return err
 		}
-		diffUnset = runner.LocalGitDirEnvVars()
-		diffArgs = []string{
-			"-c", "core.quotepath=false",
-			"-c", "diff.mnemonicprefix=false",
-			"-c", "diff.noprefix=false",
-			"diff", "--cached", "-U0", "--no-ext-diff", "--no-textconv",
+		if diffRes.ReturnCode != 0 {
+			return fmt.Errorf("git diff failed (exit %d): %s", diffRes.ReturnCode, runner.DiagnosticLine(diffRes.Stderr, 160))
 		}
-	} else {
-		base, resolved = resolveBase(ctx, st.Runner, root, timeout, opts.Base)
-		diffArgs = []string{
-			"-c", "core.quotepath=false",
-			"-c", "diff.mnemonicprefix=false",
-			"-c", "diff.noprefix=false",
-			"diff", "-U0", "--no-ext-diff", "--no-textconv", resolved,
-		}
-	}
-	diffRes, err := runGitWithUnset(ctx, st.Runner, root, timeout, diffUnset, diffArgs...)
-	if err != nil {
-		return err
-	}
-	if diffRes.ReturnCode != 0 {
-		return fmt.Errorf("git diff failed (exit %d): %s", diffRes.ReturnCode, runner.DiagnosticLine(diffRes.Stderr, 160))
+		diffStdout = diffRes.Stdout
 	}
 	rootFS, err := os.OpenRoot(root)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rootFS.Close() }()
-	scanner := scanDiff(diffRes.Stdout)
+	scanner := scanDiff(diffStdout)
 	findings := scanner.findings
-	changedFindings, err := inspectChangedReposFiles(ctx, st.Runner, root, resolved, timeout, rootFS, scanner, opts.Staged)
+	changedFindings, err := inspectChangedReposFiles(ctx, st.Runner, root, resolved, timeout, rootFS, scanner, opts.Staged || resolved == "")
 	if err != nil {
 		return err
 	}
@@ -370,6 +360,9 @@ func Run(ctx context.Context, st *app.State, opts Options) error {
 		Findings:     findings,
 	}
 	if opts.AsJSON {
+		if opts.Quiet && rep.Passed {
+			rep.Findings = nil
+		}
 		if err := report.WriteJSON(st.Stdout, rep); err != nil {
 			return err
 		}

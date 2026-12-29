@@ -1,20 +1,18 @@
 # AGENTS.md
 
-`<Project>`: <1 sentence on what it does and who it serves>.
+`<slug>`: <description>.
 
 <Optional 1 sentence on its north star or scope.>
 
 ## Principles
 
-### Architecture and quality
-
 - **<Guiding rule>**: <Durable product, architecture, or safety principle without locking in transient tools, versions, or layouts.>
 
 ## Commands
 
+- **Full gate**: `mise run all` (list all via `mise tasks`)
+- **Format**: `mise run format`
 - **Focused test**: `<focused test command>`
-- **Format**: `<format command>`
-- **Full gate**: `<full gate command>` (list all via `mise tasks`)
 - **Release (optional)**: Follow `.agents/skills/release/SKILL.md` when defined.
 
 ## Layout

@@ -1,21 +1,27 @@
 # Docs: https://github.com/sharkdp/fd#excluding-specific-files-or-directories
 
+*.lock
 *.map
+*.min.cjs
 *.min.css
 *.min.js
+*.min.mjs
+*.sum
 .DS_Store
 .cache/
 .git/
+.hypothesis/
+.ipynb_checkpoints/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
+.terraform.lock.hcl
 .terraform/
 .ty_cache/
 .venv/
-*.lock
 __pycache__/
 aube-lock.yaml
-go.sum
+bun.lockb
 lazy-lock.json
 node_modules/
 package-lock.json

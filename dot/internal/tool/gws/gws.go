@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -21,9 +23,73 @@ import (
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
+var mimeOverrides = map[string]string{
+	".csv":  "text/csv",
+	".gz":   "application/gzip",
+	".htm":  "text/html",
+	".html": "text/html",
+	".md":   "text/markdown",
+	".pdf":  "application/pdf",
+	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
 // RedactText masks PEM keys, credential headers, bearer/basic tokens, URL credentials, and OAuth token fields.
 func RedactText(text string) string {
 	return runner.RedactText(text)
+}
+
+// HasControlChar reports whether s contains ASCII control characters (0x00-0x1F or 0x7F).
+func HasControlChar(s string) bool {
+	for i := range len(s) {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+// GuessMIME returns the media type for filename using common Office/doc overrides before stdlib mime lookup.
+func GuessMIME(filename string) string {
+	ext := strings.ToLower(filepath.Ext(filename))
+	if m, ok := mimeOverrides[ext]; ok {
+		return m
+	}
+	if m := mime.TypeByExtension(ext); m != "" {
+		if media, _, err := mime.ParseMediaType(m); err == nil && media != "" {
+			return media
+		}
+		return m
+	}
+	return "application/octet-stream"
+}
+
+// ReadBoundedUTF8 reads a bounded UTF-8 payload from stdin ("-") or a non-symlink regular file.
+func ReadBoundedUTF8(stdin io.Reader, source string, maxBytes int, tooLargeMsg string) ([]byte, error) {
+	limit := int64(maxBytes + 1)
+	var data []byte
+	var err error
+	if source == "-" {
+		data, err = io.ReadAll(io.LimitReader(stdin, limit))
+	} else {
+		data, err = fsx.ReadRegularSafe(source, "input file", int64(maxBytes))
+		if err != nil {
+			if errors.Is(err, fsx.ErrSymlink) {
+				return nil, err
+			}
+			return nil, fmt.Errorf("unreadable input file %s: %w", source, err)
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("unreadable input file %s: %w", source, err)
+	}
+	if len(data) > maxBytes {
+		return nil, errors.New(tooLargeMsg)
+	}
+	if !utf8.Valid(data) {
+		return nil, errors.New("input is not valid UTF-8")
+	}
+	return data, nil
 }
 
 // Session owns a temporary directory containing an empty 0600 .env sentinel so gws never reads project .env files.
@@ -123,57 +189,28 @@ func miseConfigFilesInDir(dir, cleanMiseCfg string) ([]string, error) {
 	return files, nil
 }
 
-func hasEnvDirective(v any) bool {
-	if v == nil {
-		return false
-	}
+type miseEnvProbe struct {
+	EnvFile  any `toml:"env_file"`
+	Settings struct {
+		EnvFile any `toml:"env_file"`
+	} `toml:"settings"`
+	Underscore any `toml:"_"`
+	Env        any `toml:"env"`
+}
+
+func envMentionsWorkspace(v any) bool {
 	switch x := v.(type) {
-	case map[string]any: //allow:dynamic-map generic gws CLI JSON output parser and env scanner
-		if _, ok := x["file"]; ok {
-			return true
-		}
-		_, ok := x["source"]
-		return ok
-	case []any:
-		return slices.ContainsFunc(x, hasEnvDirective)
-	default:
-		return true
-	}
-}
-
-func envMapMentionsWorkspace(m map[string]any) bool { //allow:dynamic-map generic gws CLI JSON output parser and env scanner
-	for k, v := range m {
-		if strings.HasPrefix(k, "GOOGLE_WORKSPACE_CLI_") || k == "BRAIN_GWS_READONLY" {
-			return true
-		}
-		if k == "_" && hasEnvDirective(v) {
-			return true
-		}
-	}
-	return false
-}
-
-func tomlMentionsWorkspaceEnv(doc map[string]any) bool { //allow:dynamic-map generic gws CLI JSON output parser and env scanner
-	if _, ok := doc["env_file"]; ok {
-		return true
-	}
-	if settings, ok := doc["settings"].(map[string]any); ok { //allow:dynamic-map generic gws CLI JSON output parser and env scanner
-		if _, has := settings["env_file"]; has {
-			return true
-		}
-	}
-	if hasEnvDirective(doc["_"]) {
-		return true
-	}
-	switch env := doc["env"].(type) {
-	case map[string]any: //allow:dynamic-map generic gws CLI JSON output parser and env scanner
-		return envMapMentionsWorkspace(env)
-	case []any:
-		for _, item := range env {
-			if m, ok := item.(map[string]any); ok && envMapMentionsWorkspace(m) { //allow:dynamic-map generic gws CLI JSON output parser and env scanner
+	case map[string]any: //allow:dynamic-map go-toml/v2 lacks RawMessage for polymorphic mise [env]
+		for k, val := range x {
+			if k == "_" || strings.HasPrefix(k, "GOOGLE_WORKSPACE_CLI_") {
+				return true
+			}
+			if envMentionsWorkspace(val) {
 				return true
 			}
 		}
+	case []any:
+		return slices.ContainsFunc(x, envMentionsWorkspace)
 	}
 	return false
 }
@@ -194,12 +231,12 @@ func fileMentionsWorkspaceEnv(path string) (bool, error) {
 	if len(data) > maxMiseConfigBytes {
 		return false, fmt.Errorf("mise config exceeds 1 MiB: %s", path)
 	}
-	var doc map[string]any //allow:dynamic-map generic gws CLI JSON output parser and env scanner
+	var doc miseEnvProbe
 	if err := toml.Unmarshal(data, &doc); err != nil {
 		// Fail closed to `mise env --json` so Tera templates or invalid TOML are never skipped.
 		return true, nil
 	}
-	return tomlMentionsWorkspaceEnv(doc), nil
+	return doc.EnvFile != nil || doc.Settings.EnvFile != nil || doc.Underscore != nil || envMentionsWorkspace(doc.Env), nil
 }
 
 func hasWorkspaceMiseConfig(callerDir string) (bool, error) {
@@ -237,7 +274,7 @@ func hasWorkspaceMiseConfig(callerDir string) (bool, error) {
 	}
 }
 
-// ResolveEnv resolves project-scoped Workspace env vars from local mise configs
+// ResolveEnv resolves project-scoped GOOGLE_WORKSPACE_CLI_* env vars from local mise configs
 // before gws executes inside the isolated temp session directory.
 func (s *Session) ResolveEnv(ctx context.Context, r runner.Runner) (map[string]string, error) {
 	if s == nil || s.CallerDir == "" {
@@ -278,7 +315,7 @@ func (s *Session) ResolveEnv(ctx context.Context, r runner.Runner) (map[string]s
 	}
 	var out map[string]string
 	for k, v := range parsed {
-		if !strings.HasPrefix(k, "GOOGLE_WORKSPACE_CLI_") && k != "BRAIN_GWS_READONLY" {
+		if !strings.HasPrefix(k, "GOOGLE_WORKSPACE_CLI_") {
 			continue
 		}
 		if _, set := os.LookupEnv(k); set {
@@ -314,43 +351,44 @@ func truncateRunes(s string, limit int) string {
 	return string(r[:limit])
 }
 
-func marshalRedacted(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return truncateRunes(RedactText(fmt.Sprintf("%v", v)), 300)
-	}
-	return truncateRunes(RedactText(string(b)), 300)
+func redactJSONValue(raw jsontext.Value) string {
+	return truncateRunes(RedactText(strings.TrimSpace(string(raw))), 300)
 }
 
-func findTrailingJSONObject(text string) (map[string]any, bool) { //allow:dynamic-map generic gws CLI JSON output parser and env scanner
+type jsonErrorEnvelope struct {
+	Error jsontext.Value `json:"error"`
+}
+
+func findTrailingJSONObject(text string) (jsontext.Value, bool) {
 	for pos := range len(text) {
 		if (pos != 0 && text[pos-1] != '\n') || text[pos] != '{' {
 			continue
 		}
 		dec := jsontext.NewDecoder(strings.NewReader(text[pos:]))
-		var obj map[string]any //allow:dynamic-map generic gws CLI JSON output parser and env scanner
-		if err := json.UnmarshalDecode(dec, &obj); err != nil {
+		var raw jsontext.Value
+		if err := json.UnmarshalDecode(dec, &raw); err != nil || raw.Kind() != '{' {
 			// Fail closed on the first line-leading `{` so truncated envelopes never parse an inner object.
 			break
 		}
-		if strings.TrimSpace(text[pos+int(dec.InputOffset()):]) == "" && obj != nil {
-			return obj, true
+		if strings.TrimSpace(text[pos+int(dec.InputOffset()):]) == "" {
+			return raw, true
 		}
 		break
 	}
 	return nil, false
 }
 
-// ParseJSON extracts the trailing JSON object from gws stdout and rejects API error objects.
-func ParseJSON(raw, label string) (map[string]any, error) { //allow:dynamic-map generic gws CLI JSON output parser and env scanner
+// ParseJSONRaw extracts the trailing JSON object from gws stdout and rejects API error objects.
+func ParseJSONRaw(raw, label string) (jsontext.Value, error) {
 	text := strings.TrimSpace(raw)
 	if obj, ok := findTrailingJSONObject(text); ok {
-		if apiErr, hasErr := obj["error"]; hasErr {
-			return nil, fmt.Errorf("%s: Google API error: %s", label, marshalRedacted(apiErr))
+		var env jsonErrorEnvelope
+		if err := json.Unmarshal(obj, &env); err == nil && len(env.Error) > 0 {
+			return nil, fmt.Errorf("%s: Google API error: %s", label, redactJSONValue(env.Error))
 		}
 		return obj, nil
 	}
-	return nil, fmt.Errorf("%s: expected valid JSON object on stdout, got: %s", label, truncateRunes(RedactText(text), 200))
+	return nil, fmt.Errorf("%s: expected valid JSON object on stdout, got: %s", label, runner.DiagnosticTail(text, 200))
 }
 
 func extractJSONError(raw string) string {
@@ -362,11 +400,11 @@ func extractJSONError(raw string) string {
 	if !ok {
 		return ""
 	}
-	apiErr, hasErr := obj["error"]
-	if !hasErr {
+	var env jsonErrorEnvelope
+	if err := json.Unmarshal(obj, &env); err != nil || len(env.Error) == 0 {
 		return ""
 	}
-	return marshalRedacted(apiErr)
+	return redactJSONValue(env.Error)
 }
 
 func summarizeGWSError(stderr, stdout string, rc int) (combined, summary string) {
@@ -386,23 +424,17 @@ func summarizeGWSError(stderr, stdout string, rc int) (combined, summary string)
 			return combined, msg
 		}
 	}
-	var parsed any
-	if err := json.Unmarshal([]byte(combined), &parsed); err == nil {
-		payload := parsed
-		if m, ok := parsed.(map[string]any); ok { //allow:dynamic-map generic gws CLI JSON output parser and env scanner
-			if inner, has := m["error"]; has {
-				payload = inner
+	rawCombined := jsontext.Value(strings.TrimSpace(combined))
+	if rawCombined.IsValid() {
+		if rawCombined.Kind() == '{' {
+			var env jsonErrorEnvelope
+			if err := json.Unmarshal(rawCombined, &env); err == nil && len(env.Error) > 0 {
+				return combined, redactJSONValue(env.Error)
 			}
 		}
-		return combined, marshalRedacted(payload)
+		return combined, redactJSONValue(rawCombined)
 	}
-	var collapsed []string
-	for line := range strings.SplitSeq(combined, "\n") {
-		if s := strings.TrimSpace(line); s != "" {
-			collapsed = append(collapsed, s)
-		}
-	}
-	return combined, truncateRunes(RedactText(strings.Join(collapsed, " ")), 300)
+	return combined, runner.DiagnosticTail(combined, 300)
 }
 
 // RunOptions configures one isolated gws invocation.
@@ -414,8 +446,8 @@ type RunOptions struct {
 	RetryTransient bool
 }
 
-// Run executes `gws` with `--format json` in opts.Dir and parses its JSON response.
-func Run(ctx context.Context, r runner.Runner, args []string, opts RunOptions) (map[string]any, error) { //allow:dynamic-map generic gws CLI JSON output parser and env scanner
+// RunRaw executes `gws` with `--format json` in opts.Dir and returns the validated trailing JSON object.
+func RunRaw(ctx context.Context, r runner.Runner, args []string, opts RunOptions) (jsontext.Value, error) {
 	gwsBin, ok := r.Which("gws")
 	if !ok {
 		return nil, errors.New("`gws` not found on PATH; install github:googleworkspace/cli and run `dot login workspace`")
@@ -453,7 +485,7 @@ func Run(ctx context.Context, r runner.Runner, args []string, opts RunOptions) (
 			return nil, fmt.Errorf("%s failed: %w", label, err)
 		}
 		if res.ReturnCode == 0 {
-			return ParseJSON(res.Stdout, label)
+			return ParseJSONRaw(res.Stdout, label)
 		}
 		rawErr, msg := summarizeGWSError(res.Stderr, res.Stdout, res.ReturnCode)
 		lastMsg = msg
@@ -468,4 +500,23 @@ func Run(ctx context.Context, r runner.Runner, args []string, opts RunOptions) (
 		break
 	}
 	return nil, fmt.Errorf("%s failed: %s", label, lastMsg)
+}
+
+// RunJSON executes `gws` with `--format json` and unmarshals the trailing JSON object into T.
+func RunJSON[T any](ctx context.Context, r runner.Runner, args []string, opts RunOptions) (T, error) {
+	var zero T
+	raw, err := RunRaw(ctx, r, args, opts)
+	if err != nil {
+		return zero, err
+	}
+	var out T
+	if err := json.Unmarshal(raw, &out); err != nil {
+		label := opts.Context
+		if label == "" {
+			n := min(len(args), 3)
+			label = "gws " + strings.Join(args[:n], " ")
+		}
+		return zero, fmt.Errorf("%s: unexpected JSON shape: %w", label, err)
+	}
+	return out, nil
 }

@@ -19,7 +19,7 @@ spec:
   template:
     metadata:
       annotations:
-        # Scale to zero by default; raise minScale for latency-sensitive services.
+        # Scale to zero by default. Raise minScale for latency-sensitive services.
         autoscaling.knative.dev/minScale: "0"
         autoscaling.knative.dev/maxScale: "3"
     spec:
@@ -54,7 +54,7 @@ spec:
             # Go services: set GOMEMLIMIT to ~80% of container memory limit.
             # - name: GOMEMLIMIT
             #   value: 400MiB
-            # Database-backed apps: pin each secret version (key); rotation adds a version and redeploys.
+            # Database-backed apps: pin each secret version (key). Rotation adds a version and redeploys.
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:

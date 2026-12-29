@@ -193,7 +193,7 @@ func TestRepoValeConfigEnforcesRulesAndHonorsRepoSkips(t *testing.T) {
 		"docs/assets/concept.typ":                               {"Fmind.EmDash": true, "Fmind.MiddotStrip": true, "Fmind.StatusEmoji": true},
 		"skills/humanize/SKILL.md":                              {"Fmind.EmDash": true, "Fmind.MiddotStrip": true, "Fmind.StatusEmoji": true},
 		"skills/gcloud/SKILL.md":                                {"Fmind.EmDash": true, "Fmind.MiddotStrip": true, "Fmind.StatusEmoji": true},
-		"dot_agents/supagents/fmind-review-human.md":            {"Fmind.EmDash": true, "Fmind.StatusEmoji": true},
+		"dot_agents/supagents/fmind-review-human.md":            {"Fmind.EmDash": true, "Fmind.MiddotStrip": true, "Fmind.StatusEmoji": true},
 	}
 	skipped := []string{
 		".agents/calibrations/2026-12-01_demo/LOG.md",

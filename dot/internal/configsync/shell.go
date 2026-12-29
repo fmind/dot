@@ -12,8 +12,8 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/yamlx"
 )
 
 var (
@@ -21,32 +21,35 @@ var (
 	allowedBlockKeys = []string{"name", "position", "body"}
 )
 
-type shellBlock struct {
+// ShellBlock represents one managed shell block inside a target file spec.
+type ShellBlock struct {
 	Name     string `yaml:"name"`
 	Position string `yaml:"position"`
 	Body     string `yaml:"body"`
 }
 
-type shellEntry struct {
+// ShellEntry represents one target file entry parsed from configs/shell.yaml.
+type ShellEntry struct {
 	Target string       `yaml:"target"`
 	Mode   string       `yaml:"mode"`
 	OS     string       `yaml:"os"`
-	Blocks []shellBlock `yaml:"blocks"`
+	Blocks []ShellBlock `yaml:"blocks"`
 }
 
-func loadShellSpecs(specPath string) ([]shellEntry, error) {
+// LoadShellSpecs loads and strictly validates managed shell block definitions from specPath.
+func LoadShellSpecs(specPath string) ([]ShellEntry, error) {
 	data, err := fsx.ReadRootFile(filepath.Dir(specPath), filepath.Base(specPath))
 	if err != nil {
 		return nil, fmt.Errorf("%s: invalid shell spec YAML: %w", specPath, err)
 	}
-	seq, ok, err := config.DecodeSingleYAMLDocument(data, specPath)
+	seq, ok, err := yamlx.DecodeSingleDocument(data, specPath)
 	if err != nil {
 		return nil, fmt.Errorf("%s: invalid shell spec YAML: %w", specPath, err)
 	}
 	if !ok || seq.Kind != yaml.SequenceNode {
 		return nil, errors.New(specPath + ": shell spec must be a YAML list")
 	}
-	entries := make([]shellEntry, 0, len(seq.Content))
+	entries := make([]ShellEntry, 0, len(seq.Content))
 	for _, node := range seq.Content {
 		entry, err := decodeShellEntry(specPath, node)
 		if err != nil {
@@ -57,37 +60,37 @@ func loadShellSpecs(specPath string) ([]shellEntry, error) {
 	return entries, nil
 }
 
-func decodeShellEntry(specPath string, node *yaml.Node) (shellEntry, error) {
+func decodeShellEntry(specPath string, node *yaml.Node) (ShellEntry, error) {
 	if node.Kind != yaml.MappingNode {
-		return shellEntry{}, errors.New(specPath + ": each shell spec entry must be a mapping")
+		return ShellEntry{}, errors.New(specPath + ": each shell spec entry must be a mapping")
 	}
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		k := node.Content[i].Value
 		if !slices.Contains(allowedShellKeys, k) {
-			return shellEntry{}, errors.New(specPath + ": unknown shell spec keys: " + k)
+			return ShellEntry{}, errors.New(specPath + ": unknown shell spec keys: " + k)
 		}
 	}
-	var entry shellEntry
+	var entry ShellEntry
 	if err := node.Decode(&entry); err != nil {
-		return shellEntry{}, fmt.Errorf("%s: invalid shell spec entry: %w", specPath, err)
+		return ShellEntry{}, fmt.Errorf("%s: invalid shell spec entry: %w", specPath, err)
 	}
 	if entry.Target == "" {
-		return shellEntry{}, errors.New(specPath + ": shell target must be a string")
+		return ShellEntry{}, errors.New(specPath + ": shell target must be a string")
 	}
 	if entry.OS != "" && entry.OS != "linux" && entry.OS != "darwin" {
-		return shellEntry{}, fmt.Errorf("%s: unsupported os filter %q", specPath, entry.OS)
+		return ShellEntry{}, fmt.Errorf("%s: unsupported os filter %q", specPath, entry.OS)
 	}
 	if entry.Mode != "" && !modeRe.MatchString(entry.Mode) {
-		return shellEntry{}, errors.New(specPath + ": mode must be an octal string like '0644'")
+		return ShellEntry{}, errors.New(specPath + ": mode must be an octal string like '0644'")
 	}
 	if len(entry.Blocks) == 0 {
-		return shellEntry{}, errors.New(specPath + ": blocks must be a non-empty list")
+		return ShellEntry{}, errors.New(specPath + ": blocks must be a non-empty list")
 	}
 	if err := validateBlockNodes(specPath, node); err != nil {
-		return shellEntry{}, err
+		return ShellEntry{}, err
 	}
 	if err := validateShellBlocks(specPath, entry.Blocks); err != nil {
-		return shellEntry{}, err
+		return ShellEntry{}, err
 	}
 	return entry, nil
 }
@@ -112,7 +115,7 @@ func validateBlockNodes(specPath string, node *yaml.Node) error {
 	return nil
 }
 
-func validateShellBlocks(specPath string, blocks []shellBlock) error {
+func validateShellBlocks(specPath string, blocks []ShellBlock) error {
 	seen := make(map[string]struct{}, len(blocks))
 	for _, b := range blocks {
 		if strings.TrimSpace(b.Name) == "" || strings.ContainsAny(b.Name, "\r\n") {
@@ -127,6 +130,9 @@ func validateShellBlocks(specPath string, blocks []shellBlock) error {
 		}
 		if strings.TrimSpace(b.Body) == "" {
 			return errors.New(specPath + ": block body must be a non-empty string")
+		}
+		if strings.Contains(b.Body, "# chezmoi: "+b.Name) || strings.Contains(b.Body, "# chezmoi: end "+b.Name) {
+			return fmt.Errorf("%s: block %q body must not contain its own chezmoi marker", specPath, b.Name)
 		}
 	}
 	return nil
@@ -171,7 +177,7 @@ func resolveShellMode(specMode string, exists bool, info os.FileInfo) (targetMod
 	return 0o644, 0, false, nil
 }
 
-func planOneShellEntry(specPath string, entry shellEntry, home, activeOS string, wantDiff bool) (Result, plannedWrite, error) {
+func planOneShellEntry(specPath string, entry ShellEntry, home, activeOS string, wantDiff bool) (Result, plannedWrite, error) {
 	specID := filepath.Base(specPath) + ":" + entry.Target
 	target, err := resolveHomeRel(entry.Target, home, specPath)
 	if err != nil {

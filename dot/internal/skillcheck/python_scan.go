@@ -364,3 +364,44 @@ func findUnsafeYAMLLoadCalls(tokens []pyToken) []multilineHit {
 	}
 	return hits
 }
+
+func isDotAttrCall(tokens []pyToken, i int, obj, fn string) bool {
+	return i+3 < len(tokens) &&
+		tokens[i].kind == tokIdent && tokens[i].text == obj &&
+		tokens[i+1].text == "." &&
+		tokens[i+2].kind == tokIdent && tokens[i+2].text == fn &&
+		tokens[i+3].text == "("
+}
+
+func findRiskyPythonCalls(tokens []pyToken) (evalHits, b64Hits []multilineHit) {
+	for i := range tokens {
+		tok := tokens[i]
+		if tok.kind != tokIdent {
+			continue
+		}
+		if (tok.text == "eval" || tok.text == "exec") && i+1 < len(tokens) && tokens[i+1].text == "(" {
+			evalHits = append(evalHits, multilineHit{line: tok.line, snippet: collectCallSnippet(tokens, i, min(len(tokens), i+8))})
+			continue
+		}
+		if isDotAttrCall(tokens, i, "builtins", "eval") || isDotAttrCall(tokens, i, "builtins", "exec") ||
+			isDotAttrCall(tokens, i, "os", "system") || isDotAttrCall(tokens, i, "os", "popen") ||
+			isDotAttrCall(tokens, i, "pickle", "load") || isDotAttrCall(tokens, i, "pickle", "loads") {
+			evalHits = append(evalHits, multilineHit{line: tok.line, snippet: collectCallSnippet(tokens, i, min(len(tokens), i+10))})
+			continue
+		}
+		switch tok.text {
+		case "b64decode", "urlsafe_b64decode", "standard_b64decode":
+			if i+1 < len(tokens) && tokens[i+1].text == "(" {
+				b64Hits = append(b64Hits, multilineHit{line: tok.line, snippet: collectCallSnippet(tokens, i, min(len(tokens), i+8))})
+			}
+		case "base64":
+			for _, fn := range []string{"b64decode", "urlsafe_b64decode", "standard_b64decode"} {
+				if isDotAttrCall(tokens, i, "base64", fn) {
+					b64Hits = append(b64Hits, multilineHit{line: tok.line, snippet: collectCallSnippet(tokens, i, min(len(tokens), i+10))})
+					break
+				}
+			}
+		}
+	}
+	return evalHits, b64Hits
+}

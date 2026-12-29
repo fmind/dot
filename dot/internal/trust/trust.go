@@ -128,7 +128,7 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 	if opts.AsJSON {
 		return writeTrustApplyJSON(s.Stdout, detected.names, folderReports, projects, skipped, opts)
 	}
-	return printTrustReport(s.Stdout, folderReports, projects, skipped, opts, color)
+	return printTrustReport(s.Stdout, home, folderReports, projects, skipped, opts, color)
 }
 
 func validateTrustOptions(opts Options) error {
@@ -322,7 +322,7 @@ func buildFolderReports(folders, harnesses []string, addedByHarness map[string]m
 	return folderReports
 }
 
-func printTrustReport(w io.Writer, folderReports []folderReport, projects, skipped []string, opts Options, color bool) error {
+func printTrustReport(w io.Writer, home string, folderReports []folderReport, projects, skipped []string, opts Options, color bool) error {
 	verb := "trusted in "
 	if opts.DryRun {
 		verb = "would trust in "
@@ -331,11 +331,12 @@ func printTrustReport(w io.Writer, folderReports []folderReport, projects, skipp
 		if opts.Quiet && fr.Status == "already_trusted" {
 			continue
 		}
+		display := report.DisplayPathInHome(fr.Path, home)
 		var line string
 		if len(fr.Harnesses) > 0 {
-			line = report.Style("+", "pass", color) + " " + report.Style(fr.Path, "bold", color) + ": " + verb + strings.Join(fr.Harnesses, ", ") + "\n"
+			line = report.Style("+", "pass", color) + " " + report.Style(display, "bold", color) + ": " + verb + strings.Join(fr.Harnesses, ", ") + "\n"
 		} else {
-			line = report.Style("✓", "dim", color) + " " + report.Style(fr.Path, "bold", color) + ": " + report.Style("already trusted", "dim", color) + "\n"
+			line = report.Style("✓", "dim", color) + " " + report.Style(display, "bold", color) + ": " + report.Style("already trusted", "dim", color) + "\n"
 		}
 		if _, err := io.WriteString(w, line); err != nil {
 			return err
@@ -346,13 +347,15 @@ func printTrustReport(w io.Writer, folderReports []folderReport, projects, skipp
 		projVerb = "would add to agy Remote Control projects"
 	}
 	for _, p := range projects {
-		if _, err := io.WriteString(w, report.Style("+", "pass", color)+" "+report.Style(p, "bold", color)+": "+projVerb+"\n"); err != nil {
+		display := report.DisplayPathInHome(p, home)
+		if _, err := io.WriteString(w, report.Style("+", "pass", color)+" "+report.Style(display, "bold", color)+": "+projVerb+"\n"); err != nil {
 			return err
 		}
 	}
 	if !opts.Quiet {
 		for _, sk := range skipped {
-			if _, err := io.WriteString(w, report.Style("-", "warn", color)+" "+sk+": "+report.Style("skipped (origin is not a github.com repository of trust.github_owners)", "dim", color)+"\n"); err != nil {
+			display := report.DisplayPathInHome(sk, home)
+			if _, err := io.WriteString(w, report.Style("-", "warn", color)+" "+display+": "+report.Style("skipped (origin is not a github.com repository of trust.github_owners)", "dim", color)+"\n"); err != nil {
 				return err
 			}
 		}
@@ -380,21 +383,23 @@ func buildTrustReports(folders, harnesses []string, missingMap map[string]map[st
 	return shown, allOK
 }
 
-func writeTrustCheckText(s *app.State, harnesses []string, shown []folderReport, missingProjects []string) error {
+func writeTrustCheckText(s *app.State, home string, harnesses []string, shown []folderReport, missingProjects []string) error {
 	color := s.UseColor(s.Stdout)
 	for _, fr := range shown {
+		display := report.DisplayPathInHome(fr.Path, home)
 		var line string
 		if fr.Status == "missing" {
-			line = report.Style("-", "warn", color) + " " + report.Style(fr.Path, "bold", color) + ": not trusted in " + strings.Join(fr.Missing, ", ") + "\n"
+			line = report.Style("-", "warn", color) + " " + report.Style(display, "bold", color) + ": not trusted in " + strings.Join(fr.Missing, ", ") + "\n"
 		} else {
-			line = report.Style("✓", "pass", color) + " " + report.Style(fr.Path, "bold", color) + ": trusted in " + strings.Join(harnesses, ", ") + "\n"
+			line = report.Style("✓", "pass", color) + " " + report.Style(display, "bold", color) + ": trusted in " + strings.Join(harnesses, ", ") + "\n"
 		}
 		if _, err := io.WriteString(s.Stdout, line); err != nil {
 			return err
 		}
 	}
 	for _, p := range missingProjects {
-		line := report.Style("-", "warn", color) + " " + report.Style(p, "bold", color) + ": not registered in agy Remote Control projects\n"
+		display := report.DisplayPathInHome(p, home)
+		line := report.Style("-", "warn", color) + " " + report.Style(display, "bold", color) + ": not registered in agy Remote Control projects\n"
 		if _, err := io.WriteString(s.Stdout, line); err != nil {
 			return err
 		}
@@ -428,7 +433,7 @@ func runCheck(s *app.State, folders, agyProjects []string, d detectedHarnesses, 
 		}); err != nil {
 			return err
 		}
-	} else if err := writeTrustCheckText(s, d.names, shown, missingProjects); err != nil {
+	} else if err := writeTrustCheckText(s, home, d.names, shown, missingProjects); err != nil {
 		return err
 	}
 	if !allOK {

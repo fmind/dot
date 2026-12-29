@@ -7,6 +7,9 @@ update:
   exclude-prereleases: true
   freeze: true
 rules:
-  action-release-cooldown:
-    days: 7
-    level: warn
+  action-release-cooldown: warn
+shellcheck:
+  enable:
+    - check-extra-masked-returns
+    - check-set-e-suppressed
+    - deprecate-which

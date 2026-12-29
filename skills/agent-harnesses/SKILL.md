@@ -1,6 +1,6 @@
 ---
 name: agent-harnesses
-description: "Configure Antigravity (agy, Remote Control, SDK), Copilot, Pi, MCP: settings, AGENTS.md, extensions, sessions."
+description: "Configure Antigravity (agy, Remote Control), Copilot, Pi, MCP: settings, AGENTS.md, extensions, sessions."
 ---
 
 # Agent Harnesses & Project Setup
@@ -24,7 +24,6 @@ dot context --check
 <!-- guides:start -->
 
 - [agy-cli](references/agy-cli/GUIDE.md): Operate agy CLI sessions, managed settings, auth, hooks, and custom agents.
-- [antigravity-sdk](references/antigravity-sdk.md): Guardrails for google-antigravity Python SDK auth, policies, local models, and official skills.
 - [copilot](references/copilot.md): Copilot CLI sessions, non-interactive flags, folder trust, and extensions.
 - [cross-harness-agents](references/cross-harness-agents.md): Decide when a custom agent role pays off, write per-host definitions, and verify discovery.
 - [headless-review](references/headless-review.md): Structured headless agy review with JSON schema and fail-closed exit checks.

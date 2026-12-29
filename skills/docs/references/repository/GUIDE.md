@@ -10,7 +10,7 @@ Keep human and agent docs aligned with live code, with one canonical owner per c
 ## Documentation Ladder
 
 - **Stage 1 (`README.md` only)**: Default for simple projects, small CLIs (`--help` owns flags), Go libraries (`pkg.go.dev` owns API docs), and private repos.
-- **Stage 2 (`README.md` + plain `docs/*.md`)**: Default once `README.md` exceeds ~250 lines, using flat GitHub-flavored Markdown with native Mermaid ([plain docs](references/docs.md)).
+- **Stage 2 (`README.md` + plain `docs/*.md`)**: Default once `README.md` exceeds ~250 lines, using flat GitHub-flavored Markdown with native Mermaid ([plain docs](docs.md)).
 - **Stage 3 (Opt-in Zensical site)**: Reserve [site](../site/GUIDE.md) for flagship multi-page sites, Python `mkdocstrings` APIs, or courses. Avoid adding Python/`uv` to Go repos solely for docs.
 
 ## Workflow
@@ -25,9 +25,9 @@ Keep human and agent docs aligned with live code, with one canonical owner per c
 
 ### 3. Route edits by audience
 
-- Apply [humanize](../../../humanize/SKILL.md) and [README guidance](references/readme.md) for scannable human docs, badges, assets, and policy links.
-- Apply [plain docs guidance](references/docs.md) for Stage 2 operational `docs/*.md` pages, four-way ownership boundaries, and architecture diagrams.
-- Apply [AGENTS guidance](references/agents.md) for concise, literal agent rules and layout, moving reusable procedures into skills.
+- Apply [humanize](../../../humanize/SKILL.md) and [README guidance](readme.md) for scannable human docs, badges, assets, and policy links.
+- Apply [plain docs guidance](docs.md) for Stage 2 operational `docs/*.md` pages, four-way ownership boundaries, and architecture diagrams.
+- Apply [AGENTS guidance](agents.md) for concise, literal agent rules and layout, moving reusable procedures into skills.
 
 ### 4. Gate and verify
 

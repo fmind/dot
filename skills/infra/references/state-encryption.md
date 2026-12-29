@@ -64,6 +64,7 @@ sops updatekeys <file>
 ## Gotchas
 
 - **Never rename `key_provider` or `method` labels**: Renaming after encrypting prevents OpenTofu from locating the decryption key.
+- **Keep PR validation uncredentialed**: Supply `encryption {}` via `TF_ENCRYPTION` in authenticated `plan` and `apply` jobs so uncredentialed `validate` and `tofu test` keep passing without KMS access.
 - **OpenTofu-only**: HashiCorp `terraform` cannot parse `encryption` blocks or encrypted state.
 
 ## Documentation

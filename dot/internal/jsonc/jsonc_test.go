@@ -23,7 +23,10 @@ func TestJSONCPreserves64BitIntegersAndStripsComments(t *testing.T) {
 	if obj["url"] != "https://example.com//keep/*keep*/" {
 		t.Fatalf("url corrupted: %q", obj["url"])
 	}
-	rendered := jsonc.FormatObject(obj)
+	rendered, err := jsonc.FormatObject(obj)
+	if err != nil {
+		t.Fatalf("FormatObject failed: %v", err)
+	}
 	if !strings.Contains(rendered, "9007199254740993") {
 		t.Fatalf("rendered lost precision:\n%s", rendered)
 	}

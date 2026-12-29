@@ -15,7 +15,7 @@ Reach for `go-chi/chi/v5` (`humachi`) only when an API genuinely needs deeply ne
 
 - Wire `runServer` directly from the root `cli.Command.Action` in [main.go.template](templates/main.go.template) with `HOST`, `PORT`, and `ENVIRONMENT` via `Sources: cli.EnvVars(...)` ([cli](../cli/GUIDE.md)).
 - Add a `serve` subcommand only when combining the HTTP server with other CLI verbs such as `migrate`.
-- Copy [main.go.template](templates/main.go.template), [server.go.template](templates/server.go.template), [server_test.go.template](templates/server_test.go.template), and [env.example](templates/env.example).
+- Copy [main.go.template](templates/main.go.template), [server.go.template](templates/server.go.template), [server_test.go.template](templates/server_test.go.template), [env.example](templates/env.example), and [lib.go.template](../foundation/templates/lib.go.template) (defines `Greet`).
 
 ```bash
 go get github.com/danielgtaylor/huma/v2@<version> github.com/urfave/cli/v3@<version>

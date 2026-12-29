@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
-	"slices"
 	"strings"
 
 	"github.com/tailscale/hujson"
@@ -129,8 +127,8 @@ func Strip(text, label string) (string, error) {
 	}
 	out, err := hujson.Standardize([]byte(text))
 	if err != nil {
-		// hujson rejects documents containing only whitespace and valid comments;
-		// preserve empty-object compatibility when appending a synthetic value parses cleanly.
+		// hujson rejects documents containing only whitespace and valid comments.
+		// Preserve empty-object compatibility when appending a synthetic value parses cleanly.
 		if patched, pErr := hujson.Standardize([]byte(text + "\n{}")); pErr == nil && strings.TrimSpace(string(patched)) == "{}" {
 			return "", nil
 		}
@@ -168,16 +166,14 @@ func ParseObject(text, label, format string) (map[string]any, error) { //allow:d
 }
 
 // FormatObject renders obj deterministically with sorted keys and 2-space indentation, ending in newline.
-func FormatObject(obj map[string]any) string { //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
+func FormatObject(obj map[string]any) (string, error) { //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
 	if obj == nil {
 		obj = map[string]any{} //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
 	}
 	var buf bytes.Buffer
 	if err := json.MarshalWrite(&buf, obj, jsontext.WithIndent("  "), jsontext.EscapeForHTML(false), json.Deterministic(true)); err != nil {
-		// Parsed JSON values contain only JSON-serializable primitives, slices, maps, and Number.
-		keys := slices.Sorted(maps.Keys(obj))
-		panic(fmt.Sprintf("format json object (%v): %v", keys, err))
+		return "", fmt.Errorf("format json object: %w", err)
 	}
 	buf.WriteByte('\n')
-	return buf.String()
+	return buf.String(), nil
 }

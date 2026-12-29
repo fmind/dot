@@ -24,7 +24,7 @@ func TestWriteReportDefaultsAndFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := config.WriteReport(res, &out, home, report.ColorNever, true); err != nil {
+	if err := config.WriteReport(res, &out, home, report.ColorNever, true, false); err != nil {
 		t.Fatal(err)
 	}
 	var doc struct {
@@ -109,7 +109,7 @@ func TestWriteReportDefaultsAndFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := config.WriteReport(res2, &out, home, report.ColorNever, true); err != nil {
+	if err := config.WriteReport(res2, &out, home, report.ColorNever, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
@@ -132,7 +132,7 @@ func TestWriteReportDefaultsAndFile(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := config.WriteReport(res2, &out, "", report.ColorNever, false); err != nil {
+	if err := config.WriteReport(res2, &out, "", report.ColorNever, false, false); err != nil {
 		t.Fatal(err)
 	}
 	text := out.String()
@@ -154,5 +154,24 @@ func TestWriteReportDefaultsAndFile(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text output missing %q:\n%s", want, text)
 		}
+	}
+	// Quiet omits policy catalog in both JSON and text, and columns are ordered SETTING | SOURCE | VALUE.
+	sIdx, srcIdx, vIdx := strings.Index(text, "SETTING"), strings.Index(text, "SOURCE"), strings.Index(text, "VALUE")
+	if sIdx < 0 || srcIdx <= sIdx || vIdx <= srcIdx {
+		t.Fatalf("expected SETTING | SOURCE | VALUE column order:\n%s", text)
+	}
+	out.Reset()
+	if err := config.WriteReport(res2, &out, home, report.ColorNever, true, true); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), `"policy"`) {
+		t.Fatalf("quiet JSON must omit policy: %s", out.String())
+	}
+	out.Reset()
+	if err := config.WriteReport(res2, &out, home, report.ColorNever, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "POLICY (READ-ONLY)") {
+		t.Fatalf("quiet text must omit policy table:\n%s", out.String())
 	}
 }

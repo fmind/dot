@@ -77,7 +77,7 @@ func TestAcquireHeavy(t *testing.T) {
 	for range 6 {
 		testkit.AcquireHeavy(t)
 	}
-	res := testkit.RunPythonScript(t, "skills/gcloud/references/cloud-run/templates/probe-candidate.py", testkit.RunOpts{
+	res := testkit.RunPythonScript(t, "skills/diagrams-as-code/scripts/check_svg.py", testkit.RunOpts{
 		Env: testkit.BaseEnv(t, t.TempDir()),
 	}, "--help")
 	if res.ExitCode != 0 {

@@ -1,7 +1,7 @@
 # :schema https://www.schemastore.org/ruff.json
 # Docs: https://docs.astral.sh/ruff/configuration/
 # Fallback for scratch scripts outside projects with their own Ruff configuration.
-# Projects retain their own rules; this subset allows prints, asserts, and one-off scripts,
+# Projects retain their own rules. This subset allows prints, asserts, and one-off scripts,
 # and keeps Ruff off Markdown files (owned by dprint).
 line-length = 120
 output-format = "concise"

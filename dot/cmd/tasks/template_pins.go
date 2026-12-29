@@ -11,10 +11,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/pelletier/go-toml/v2"
 	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/jsonc"
 	"github.com/fmind/dot/dot/internal/repocheck"
 )
 
@@ -27,6 +27,7 @@ const (
 	pythonStarterMisePath = "skills/python/references/foundation/templates/mise.toml"
 	docsStarterMisePath   = "skills/docs/references/site/templates/mise.toml"
 	pythonScriptTmplPath  = "skills/python/references/script/templates/script.py"
+	dprintTemplatePath    = "skills/mise/templates/dprint.jsonc"
 )
 
 var (
@@ -39,7 +40,6 @@ var (
 	}
 	cloudRunDeployTemplates = []string{
 		"skills/gcloud/references/cloud-run/templates/deploy.yml",
-		"skills/gcloud/references/cloud-run/templates/deploy-go.yml",
 	}
 	requiredMiseActionWorkflows = []string{
 		".github/workflows/cd.yml",
@@ -51,7 +51,6 @@ var (
 	tomlMinVerLineRe   = regexp.MustCompile(`(?m)^(min_version\s*=\s*")([^"]+)(")$`)
 	tomlGoLineRe       = regexp.MustCompile(`^(go\s*=\s*")([^"]+)(")(.*)$`)
 	tomlPyLineRe       = regexp.MustCompile(`^(python\s*=\s*")([^"]+)(")(.*)$`)
-	tomlGovulnLineRe   = regexp.MustCompile(`^(govulncheck_version\s*=\s*")([^"]+)(")(.*)$`)
 	tomlPyPIPyPinRe    = regexp.MustCompile(`^("pypi:[^"]+"\s*=\s*\{[^}\n]*\bpython\s*=\s*")([^"]+)(".*)$`)
 	goModDirectiveRe   = regexp.MustCompile(`(?m)^(go\s+)(\d+\.\d+)(?:\.\d+)?(\s*)$`)
 	pyScriptReqRe      = regexp.MustCompile(`(?m)^(# requires-python = ">=\s*)(\d+\.\d+)(".*)$`)
@@ -65,16 +64,16 @@ var (
 	dfPythonInstallRe  = regexp.MustCompile(`(uv python install )([0-9]+\.[0-9]+\.[0-9]+)`)
 	dfUVDigestPinRe    = regexp.MustCompile(`(ghcr\.io/astral-sh/uv:)([0-9]+\.[0-9]+\.[0-9]+)(@sha256:[0-9a-f]{64})`)
 	dfGoDigestPinRe    = regexp.MustCompile(`(golang:)([0-9]+\.[0-9]+)(-[^\s@]+@sha256:[0-9a-f]{64})`)
+	dprintPluginsRe    = regexp.MustCompile(`(?s)"plugins"\s*:\s*\[.*?\]`)
 )
 
 type canonicalPins struct {
-	mise        string
-	gcloud      string
-	python      string
-	uv          string
-	goMinor     string
-	pyMinor     string
-	govulncheck string
+	mise    string
+	gcloud  string
+	python  string
+	uv      string
+	goMinor string
+	pyMinor string
 }
 
 func loadCanonicalPins(root string, repoRoot *os.Root) (canonicalPins, error) {
@@ -86,12 +85,11 @@ func loadCanonicalPins(root string, repoRoot *os.Root) (canonicalPins, error) {
 		return canonicalPins{}, errors.New("mise.toml: missing min_version")
 	}
 	pins := canonicalPins{
-		mise:        repoPins.MinMiseVersion,
-		python:      repoPins.Tools["python"],
-		uv:          repoPins.Tools["uv"],
-		goMinor:     repoPins.CanonicalGoMinor,
-		pyMinor:     repoPins.CanonicalPythonMinor,
-		govulncheck: repoPins.GovulncheckVersion,
+		mise:    repoPins.MinMiseVersion,
+		python:  repoPins.Tools["python"],
+		uv:      repoPins.Tools["uv"],
+		goMinor: repoPins.CanonicalGoMinor,
+		pyMinor: repoPins.CanonicalPythonMinor,
 	}
 	if pins.python == "" {
 		return canonicalPins{}, errors.New("mise.lock: expected exactly 1 entry for tool \"python\"")
@@ -101,9 +99,6 @@ func loadCanonicalPins(root string, repoRoot *os.Root) (canonicalPins, error) {
 	}
 	if pins.goMinor == "" {
 		return canonicalPins{}, errors.New("mise.lock: expected exactly 1 entry for tool \"go\"")
-	}
-	if pins.govulncheck == "" {
-		return canonicalPins{}, errors.New("mise.toml: missing vars.govulncheck_version")
 	}
 
 	installBytes, err := repoRoot.ReadFile("install.sh")
@@ -122,8 +117,8 @@ func loadCanonicalPins(root string, repoRoot *os.Root) (canonicalPins, error) {
 	if err != nil {
 		return pins, fmt.Errorf("read dot_config/mise/mise.lock: %w", err)
 	}
-	var lock map[string]any //allow:dynamic-map decodes dynamic workflow YAML and mise.lock TOML
-	if err := toml.Unmarshal(lockBytes, &lock); err != nil {
+	lock, err := repocheck.ParseMiseLock(lockBytes)
+	if err != nil {
 		return pins, fmt.Errorf("parse dot_config/mise/mise.lock: %w", err)
 	}
 	pins.gcloud = repocheck.ReadSingleLockedVersion(lock, "gcloud")
@@ -131,6 +126,20 @@ func loadCanonicalPins(root string, repoRoot *os.Root) (canonicalPins, error) {
 		return pins, errors.New("dot_config/mise/mise.lock: expected exactly 1 entry for tool \"gcloud\"")
 	}
 	return pins, nil
+}
+
+func isGitHubWorkflowFile(p string) bool {
+	data, err := os.ReadFile(p) //nolint:gosec // G304: bounded repo YAML discovery
+	if err != nil {
+		return false
+	}
+	var doc struct {
+		Jobs *map[string]yaml.Node `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return true // Keep invalid YAML in scope so inspectWorkflowMiseActions reports it.
+	}
+	return doc.Jobs != nil
 }
 
 func discoverWorkflowFiles(root string) []string {
@@ -153,7 +162,7 @@ func discoverWorkflowFiles(root string) []string {
 			return nil
 		}
 		rel := relativePOSIX(root, p)
-		if slices.Contains(strings.Split(rel, "/"), "templates") {
+		if slices.Contains(strings.Split(rel, "/"), "templates") && isGitHubWorkflowFile(p) {
 			paths = append(paths, rel)
 		}
 		return nil
@@ -162,44 +171,68 @@ func discoverWorkflowFiles(root string) []string {
 	return slices.Compact(paths)
 }
 
+type stepPinState struct {
+	inStep         bool
+	stepIndent     int
+	matchedCurrent bool
+	drifts         int
+	missing        int
+	seen           bool
+}
+
+func (s *stepPinState) closeStep() {
+	if s.inStep && !s.matchedCurrent {
+		s.missing++
+	}
+	s.inStep = false
+	s.matchedCurrent = false
+}
+
+func (s *stepPinState) processLine(line, actionPrefix string, lineRe *regexp.Regexp, want string) (string, bool) {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+		return line, false
+	}
+	indent := len(line) - len(strings.TrimLeft(line, " "))
+	if wfStepStartRe.MatchString(line) && (!s.inStep || indent <= s.stepIndent) {
+		s.closeStep()
+		s.stepIndent = indent
+	}
+	if strings.Contains(line, actionPrefix) {
+		s.closeStep()
+		s.inStep = true
+		if wfStepStartRe.MatchString(line) || s.stepIndent < 0 {
+			s.stepIndent = indent
+		}
+		s.seen = true
+		return line, false
+	}
+	if !s.inStep {
+		return line, false
+	}
+	m := lineRe.FindStringSubmatchIndex(line)
+	if m == nil {
+		return line, false
+	}
+	s.matchedCurrent = true
+	s.inStep = false
+	if line[m[4]:m[5]] == want {
+		return line, false
+	}
+	s.drifts++
+	return line[:m[4]] + want + line[m[5]:], true
+}
+
 func syncWorkflowStepPins(text, actionPrefix string, lineRe *regexp.Regexp, want string) (updated string, drifts, missing int, seen bool) {
 	lines := strings.Split(text, "\n")
-	inStep := false
-	matchedCurrent := false
+	state := stepPinState{stepIndent: -1}
 	for i, line := range lines {
-		if wfStepStartRe.MatchString(line) {
-			if inStep && !matchedCurrent {
-				missing++
-			}
-			inStep = false
-			matchedCurrent = false
-		}
-		if strings.Contains(line, actionPrefix) {
-			if inStep && !matchedCurrent {
-				missing++
-			}
-			inStep = true
-			matchedCurrent = false
-			seen = true
-			continue
-		}
-		if !inStep {
-			continue
-		}
-		if m := lineRe.FindStringSubmatchIndex(line); m != nil {
-			got := line[m[4]:m[5]]
-			if got != want {
-				lines[i] = line[:m[4]] + want + line[m[5]:]
-				drifts++
-			}
-			matchedCurrent = true
-			inStep = false
+		if next, changed := state.processLine(line, actionPrefix, lineRe, want); changed {
+			lines[i] = next
 		}
 	}
-	if inStep && !matchedCurrent {
-		missing++
-	}
-	return strings.Join(lines, "\n"), drifts, missing, seen
+	state.closeStep()
+	return strings.Join(lines, "\n"), state.drifts, state.missing, state.seen
 }
 
 func writeTemplateIfChanged(root, rel, updated, original string, mode os.FileMode) error {
@@ -268,35 +301,50 @@ func checkCloudRunDeployPins(rel, text string, pins canonicalPins, sync bool, dr
 	return next, true
 }
 
+type workflowDoc struct {
+	Env  map[string]string `yaml:"env"`
+	Jobs map[string]struct {
+		Env   map[string]string `yaml:"env"`
+		Steps []struct {
+			Uses string            `yaml:"uses"`
+			Env  map[string]string `yaml:"env"`
+			With struct {
+				Version           *string `yaml:"version"`
+				MinimumReleaseAge any     `yaml:"minimum_release_age"`
+				Cache             *bool   `yaml:"cache"`
+			} `yaml:"with"`
+		} `yaml:"steps"`
+	} `yaml:"jobs"`
+}
+
 func inspectWorkflowMiseActions(rel, text string, shas map[string]string, workflows map[string]bool, drifts *[]string) {
-	var doc map[string]any //allow:dynamic-map decodes dynamic workflow YAML and mise.lock TOML
+	var doc workflowDoc
 	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
 		*drifts = append(*drifts, fmt.Sprintf("%s: invalid YAML: %v", rel, err))
 		return
 	}
-	jobs, _ := doc["jobs"].(map[string]any) //allow:dynamic-map decodes dynamic workflow YAML and mise.lock TOML
-	for name, rawJob := range jobs {
-		job, _ := rawJob.(map[string]any) //allow:dynamic-map decodes dynamic workflow YAML and mise.lock TOML
-		steps, _ := job["steps"].([]any)
-		for i, rawStep := range steps {
-			step, _ := rawStep.(map[string]any) //allow:dynamic-map decodes dynamic workflow YAML and mise.lock TOML
-			uses, _ := step["uses"].(string)
-			after, ok := strings.CutPrefix(uses, "jdx/mise-action@")
+	for name, job := range doc.Jobs {
+		for i, step := range job.Steps {
+			after, ok := strings.CutPrefix(step.Uses, "jdx/mise-action@")
 			if !ok {
 				continue
 			}
 			workflows[rel] = true
 			if !wfMiseActionSHARe.MatchString(after) {
-				*drifts = append(*drifts, fmt.Sprintf("%s:%s:%d: invalid jdx/mise-action SHA %q", rel, name, i, uses))
+				*drifts = append(*drifts, fmt.Sprintf("%s:%s:%d: invalid jdx/mise-action SHA %q", rel, name, i, step.Uses))
 				continue
 			}
 			shas[after] = rel
-			withCfg, _ := step["with"].(map[string]any) //allow:dynamic-map decodes dynamic workflow YAML and mise.lock TOML
-			if _, hasVer := withCfg["version"]; hasVer {
+			if step.With.Version != nil {
 				*drifts = append(*drifts, fmt.Sprintf("%s:%s:%d: unexpected exact version pin on jdx/mise-action", rel, name, i))
 			}
-			if withCfg["minimum_release_age"] != "2d" {
-				*drifts = append(*drifts, fmt.Sprintf("%s:%s:%d: jdx/mise-action minimum_release_age = %v, want \"2d\"", rel, name, i, withCfg["minimum_release_age"]))
+			if step.With.MinimumReleaseAge != "2d" {
+				*drifts = append(*drifts, fmt.Sprintf("%s:%s:%d: jdx/mise-action minimum_release_age = %v, want \"2d\"", rel, name, i, step.With.MinimumReleaseAge))
+			}
+			if step.With.Cache != nil && !*step.With.Cache {
+				if doc.Env["MISE_LOCKED_VERIFY_PROVENANCE"] != "1" && job.Env["MISE_LOCKED_VERIFY_PROVENANCE"] != "1" && step.Env["MISE_LOCKED_VERIFY_PROVENANCE"] != "1" {
+					*drifts = append(*drifts, fmt.Sprintf("%s:%s:%d: jdx/mise-action cache: false requires MISE_LOCKED_VERIFY_PROVENANCE=\"1\"", rel, name, i))
+				}
 			}
 		}
 	}
@@ -469,9 +517,7 @@ func checkLanguageAndGovulncheckPins(repoRoot *os.Root, root string, pins canoni
 		{
 			rel: goStarterMisePath,
 			fn: func(s string) (string, bool) {
-				s1, c1 := syncTOMLSectionPins(s, "tools", tomlGoLineRe, pins.goMinor, true, goStarterMisePath+" tools.go", sync, drifts)
-				s2, c2 := syncTOMLSectionPins(s1, "vars", tomlGovulnLineRe, pins.govulncheck, true, goStarterMisePath+" vars.govulncheck_version", sync, drifts)
-				return s2, c1 || c2
+				return syncTOMLSectionPins(s, "tools", tomlGoLineRe, pins.goMinor, true, goStarterMisePath+" tools.go", sync, drifts)
 			},
 		},
 		{
@@ -563,6 +609,59 @@ func checkDockerfileTemplates(repoRoot *os.Root, root string, pins canonicalPins
 	return nil
 }
 
+func parseDprintPlugins(repoRoot *os.Root, rel string) (string, os.FileMode, []string, error) {
+	raw, mode, err := inspectTemplateFile(repoRoot, rel)
+	if err != nil {
+		return "", 0, nil, fmt.Errorf("%s: %w", rel, err)
+	}
+	obj, err := jsonc.ParseObject(raw, rel, "jsonc")
+	if err != nil {
+		return "", 0, nil, err
+	}
+	items, ok := obj["plugins"].([]any)
+	if !ok {
+		return "", 0, nil, fmt.Errorf("%s: missing plugins array", rel)
+	}
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		s, ok := it.(string)
+		if !ok {
+			return "", 0, nil, fmt.Errorf("%s: non-string entry in plugins array", rel)
+		}
+		out = append(out, s)
+	}
+	return raw, mode, out, nil
+}
+
+func checkDprintTemplatePlugins(repoRoot *os.Root, root string, sync bool, drifts, updated *[]string) error {
+	rootRaw, _, wantPlugins, err := parseDprintPlugins(repoRoot, "dprint.jsonc")
+	if err != nil {
+		return err
+	}
+	tmplRaw, tmplMode, gotPlugins, err := parseDprintPlugins(repoRoot, dprintTemplatePath)
+	if err != nil {
+		return err
+	}
+	if slices.Equal(gotPlugins, wantPlugins) {
+		return nil
+	}
+	if !sync {
+		*drifts = append(*drifts, dprintTemplatePath+": plugins differ from dprint.jsonc")
+		return nil
+	}
+	wantBlock := dprintPluginsRe.FindString(rootRaw)
+	if wantBlock == "" || !dprintPluginsRe.MatchString(tmplRaw) {
+		*drifts = append(*drifts, dprintTemplatePath+": unable to sync plugins block")
+		return nil
+	}
+	next := dprintPluginsRe.ReplaceAllLiteralString(tmplRaw, wantBlock)
+	if err := writeTemplateIfChanged(root, dprintTemplatePath, next, tmplRaw, tmplMode); err != nil {
+		return err
+	}
+	*updated = append(*updated, dprintTemplatePath)
+	return nil
+}
+
 // runTemplatePins verifies or syncs template versions and workflow action invariants against canonical repo pins.
 // Digest-pinned container images (uv in Dockerfile, golang in Dockerfile.go) are reported without rewriting tags.
 func runTemplatePins(root string, sync bool, stdout, stderr io.Writer) error {
@@ -588,6 +687,9 @@ func runTemplatePins(root string, sync bool, stdout, stderr io.Writer) error {
 		return err
 	}
 	if err := checkDockerfileTemplates(repoRoot, root, pins, sync, &drifts, &updated, &reminders); err != nil {
+		return err
+	}
+	if err := checkDprintTemplatePlugins(repoRoot, root, sync, &drifts, &updated); err != nil {
 		return err
 	}
 	for _, msg := range reminders {

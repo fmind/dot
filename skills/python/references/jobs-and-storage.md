@@ -16,13 +16,13 @@ Durable async job execution, transactional outboxes, and object storage I/O.
 - **Simple `SKIP LOCKED` loop**: Poll with `SELECT ... FOR UPDATE SKIP LOCKED` over `psycopg` in the same DB transaction as business state.
 - **Graceful draining**: Drain in-flight work under a bounded semaphore on `SIGTERM`.
 - **Managed Postgres task worker**: Prefer org-maintained `procrastinate` (`procrastinate.contrib.alembic`, `lock_mode="mutex"`, and `tzinfo` periodic schedules) when retries and schedules outgrow a simple loop.
-- **Avoid rejected wrappers**: Check [library-floor](craft/references/library-floor.md) before adding queue dependencies.
+- **Avoid rejected wrappers**: Check [library-floor](craft/library-floor.md) before adding queue dependencies.
 
 ### GCP serverless queues and batch
 
 - **Cloud Tasks push handlers**: Enqueue HTTP work via `google-cloud-tasks` with bounded retries and verify `POST /tasks/<job>` with [Cloud Tasks OIDC](security-and-auth.md).
 - **Idempotency and deadlines**: Keep handlers idempotent on `X-CloudTasks-TaskName`, cap retry deadlines, and alert on terminal failures.
-- **Batch and scheduled runs**: Use [Cloud Run Jobs](../../gcloud/references/cloud-run/references/deployment.md#batch-jobs-and-schedules) with Cloud Scheduler for migrations or long batch jobs.
+- **Batch and scheduled runs**: Use [Cloud Run Jobs](../../gcloud/references/cloud-run/deployment.md#batch-jobs-and-worker-pools) with Cloud Scheduler for migrations or long batch jobs.
 
 ## Object Storage I/O
 

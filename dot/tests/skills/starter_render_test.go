@@ -1,6 +1,9 @@
 package skills_test
 
 import (
+	"go/format"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,6 +77,7 @@ func extractGoSumLines(tb testing.TB, dotDir string, versions map[string]string)
 
 func TestGoCLIStarterTemplatesCompileAndPassTestsOffline(t *testing.T) {
 	t.Parallel()
+	testkit.AcquireHeavy(t)
 	root := testkit.RepoRoot(t)
 	dotDir := filepath.Join(root, "dot")
 	goBin := testkit.RequireNativeBinary(t, "go")
@@ -108,6 +112,7 @@ func TestGoCLIStarterTemplatesCompileAndPassTestsOffline(t *testing.T) {
 	writeFile(t, project, "starter_test.go", renderTemplate(t, "skills/go/references/foundation/templates/lib_test.go.template", repl))
 	writeFile(t, project, "cmd/starter-go/main.go", mainGo)
 	writeFile(t, project, "cmd/starter-go/main_test.go", renderTemplate(t, "skills/go/references/cli/templates/main_test.go.template", repl))
+	writeFile(t, project, ".golangci.yml", renderTemplate(t, "skills/go/references/foundation/templates/golangci.yml", repl))
 
 	env := testkit.EnvWith(
 		testkit.BaseEnv(t, project, "PATH="+filepath.Dir(goBin)+":/usr/bin:/bin", "GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local"),
@@ -116,6 +121,61 @@ func TestGoCLIStarterTemplatesCompileAndPassTestsOffline(t *testing.T) {
 	res := testkit.Run(t, testkit.RunOpts{Dir: project, Env: env, Timeout: 120 * time.Second}, goBin, "test", "-race", "-count=1", "./...")
 	if res.ExitCode != 0 {
 		t.Fatalf("offline Go starter tests failed (%d):\n%s\n%s", res.ExitCode, res.Stdout, res.Stderr)
+	}
+	gci := testkit.RequireNativeBinary(t, "golangci-lint")
+	lintEnv := testkit.PrependPath(env, filepath.Dir(gci))
+	if lres := testkit.Run(t, testkit.RunOpts{Dir: project, Env: lintEnv, Timeout: 120 * time.Second}, gci, "run", "./..."); lres.ExitCode != 0 {
+		t.Fatalf("golangci-lint failed on Go starter (%d):\n%s\n%s", lres.ExitCode, lres.Stdout, lres.Stderr)
+	}
+}
+
+func TestAllGoTemplatesParseAndObeyInvariants(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	repl := map[string]string{
+		"<import_path>": "example.com/starter",
+		"<package>":     "starter",
+		"<slug>":        "starter-app",
+		"<description>": "Starter app",
+		"<owner>":       "example",
+		"<repo>":        "starter",
+	}
+	fset := token.NewFileSet()
+	var checked int
+	err := filepath.WalkDir(filepath.Join(root, "skills"), func(p string, d os.DirEntry, werr error) error {
+		if werr != nil {
+			return werr
+		}
+		if d.IsDir() || !strings.HasSuffix(p, ".go.template") {
+			return nil
+		}
+		checked++
+		raw, rerr := os.ReadFile(p)
+		if rerr != nil {
+			return rerr
+		}
+		src := string(raw)
+		for old, val := range repl {
+			src = strings.ReplaceAll(src, old, val)
+		}
+		if strings.Contains(src, "signal.Ignore") {
+			t.Errorf("%s uses signal.Ignore (use signal.Notify)", p)
+		}
+		if strings.Contains(src, "slog.SetDefault") {
+			t.Errorf("%s calls slog.SetDefault", p)
+		}
+		if _, perr := parser.ParseFile(fset, p, src, parser.ParseComments); perr != nil {
+			t.Errorf("%s failed Go syntax parse: %v", p, perr)
+		} else if _, ferr := format.Source([]byte(src)); ferr != nil {
+			t.Errorf("%s failed go/format check: %v", p, ferr)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked == 0 {
+		t.Fatal("expected at least one .go.template file")
 	}
 }
 
@@ -161,6 +221,9 @@ func TestPythonCLIAndLibraryStarterTemplatesPassTestsOffline(t *testing.T) {
 		if res := testkit.Run(t, testkit.RunOpts{Dir: proj, Env: ruffEnv, Timeout: 20 * time.Second}, ruffBin, "check", "--no-cache", "src", "tests"); res.ExitCode != 0 {
 			t.Fatalf("ruff check failed in %s:\n%s\n%s", proj, res.Stdout, res.Stderr)
 		}
+		if res := testkit.Run(t, testkit.RunOpts{Dir: proj, Env: ruffEnv, Timeout: 20 * time.Second}, ruffBin, "format", "--check", "--no-cache", "src", "tests"); res.ExitCode != 0 {
+			t.Fatalf("ruff format --check failed in %s:\n%s\n%s", proj, res.Stdout, res.Stderr)
+		}
 		tyEnv := testkit.BaseEnv(t, proj, "PATH="+filepath.Dir(tyBin)+string(os.PathListSeparator)+filepath.Dir(pyBin)+":/usr/bin:/bin")
 		if res := testkit.Run(t, testkit.RunOpts{Dir: proj, Env: tyEnv, Timeout: 20 * time.Second}, tyBin, "check", "--project", proj, "--python-version", "3.15", "src"); res.ExitCode != 0 {
 			t.Fatalf("ty check failed in %s:\n%s\n%s", proj, res.Stdout, res.Stderr)
@@ -189,6 +252,70 @@ func TestPythonCLIAndLibraryStarterTemplatesPassTestsOffline(t *testing.T) {
 				t.Fatalf("pytest failed for %s:\n%s\n%s", tc.name, res.Stdout, res.Stderr)
 			}
 		})
+	}
+}
+
+func TestAllPythonTemplatesParseAndPassRuff(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	pyBin := testkit.RequireNativeBinary(t, "python3")
+	ruffBin := testkit.RequireNativeBinary(t, "ruff")
+	repl := map[string]string{
+		"<package>":            "starter_py",
+		"<slug>":               "starter-py",
+		"<description>":        "Fixture Python app",
+		"<python_major_minor>": "3.15",
+		"<holder>":             "Fixture",
+		"<owner>":              "example",
+	}
+	stage := t.TempDir()
+	writeFile(t, stage, "pyproject.toml", renderTemplate(t, "skills/python/references/foundation/templates/pyproject.toml.template", repl)+"\n[tool.ruff.lint.isort]\nknown-first-party = [\"starter_py\"]\n")
+	writeFile(t, stage, "src/starter_py/__init__.py", "\"\"\"Fixture package.\"\"\"\n")
+	var checked int
+	var pyFiles []string
+	err := filepath.WalkDir(filepath.Join(root, "skills"), func(p string, d os.DirEntry, werr error) error {
+		if werr != nil {
+			return werr
+		}
+		if d.IsDir() || !strings.HasSuffix(p, ".py.template") {
+			return nil
+		}
+		checked++
+		raw, rerr := os.ReadFile(p)
+		if rerr != nil {
+			return rerr
+		}
+		src := string(raw)
+		for old, val := range repl {
+			src = strings.ReplaceAll(src, old, val)
+		}
+		rel, _ := filepath.Rel(root, p)
+		flat := strings.ReplaceAll(strings.ReplaceAll(filepath.ToSlash(rel), "/", "__"), ".py.template", ".py")
+		subDir := "src/starter_py"
+		if strings.HasPrefix(filepath.Base(p), "test_") {
+			subDir = "tests"
+		}
+		pyFiles = append(pyFiles, writeFile(t, stage, filepath.Join(subDir, flat), src))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pyFiles) > 0 {
+		pyArgs := append([]string{"-I", "-c", "import ast, pathlib, sys\nfor p in sys.argv[1:]:\n    ast.parse(pathlib.Path(p).read_text(encoding='utf-8'), filename=p)"}, pyFiles...)
+		if pres := testkit.Run(t, testkit.RunOpts{Env: testkit.BaseEnv(t, stage)}, pyBin, pyArgs...); pres.ExitCode != 0 {
+			t.Fatalf("Python AST parse failed on .py.template files:\n%s%s", pres.Stdout, pres.Stderr)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("expected at least one .py.template file")
+	}
+	ruffEnv := testkit.BaseEnv(t, stage, "PATH="+filepath.Dir(ruffBin)+":/usr/bin:/bin")
+	if res := testkit.Run(t, testkit.RunOpts{Dir: stage, Env: ruffEnv, Timeout: 30 * time.Second}, ruffBin, "check", "--no-cache", "--config", filepath.Join(stage, "pyproject.toml"), "--ignore=D100", "src", "tests"); res.ExitCode != 0 {
+		t.Fatalf("ruff check failed on .py.template files:\n%s\n%s", res.Stdout, res.Stderr)
+	}
+	if res := testkit.Run(t, testkit.RunOpts{Dir: stage, Env: ruffEnv, Timeout: 30 * time.Second}, ruffBin, "format", "--check", "--no-cache", "--config", filepath.Join(stage, "pyproject.toml"), "src", "tests"); res.ExitCode != 0 {
+		t.Fatalf("ruff format --check failed on .py.template files:\n%s\n%s", res.Stdout, res.Stderr)
 	}
 }
 

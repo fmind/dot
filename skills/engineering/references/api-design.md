@@ -31,7 +31,7 @@ Design predictable HTTP, REST, RPC, webhook, and SDK wire contracts across trust
 - **Bounded pagination and retries**: Cap pages, records, response bytes, concurrency, and retries, stopping on repeated cursors and checking same origin (scheme, host, and port) before following next links.
 - **Safe retry policy**: Retry only idempotent methods on network timeouts, `429`, and `5xx`, honoring `Retry-After` and never blindly replaying write timeouts.
 - **Fail closed on errors**: Never mask `403`, truncated pages, or parse errors as empty lists, and never log credentials in URL query strings.
-- **SSRF defense on untrusted URLs**: Enforce connect-time IP checks and manual redirect validation per [ssrf-egress](../../code-security/references/code-review/references/ssrf-egress.md).
+- **SSRF defense on untrusted URLs**: Enforce connect-time IP checks and manual redirect validation per [ssrf-egress](../../code-security/references/code-review/ssrf-egress.md).
 
 ## Documentation
 

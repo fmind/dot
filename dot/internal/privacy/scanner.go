@@ -112,7 +112,7 @@ func compileTokens(tokens []string) tokenMatcher {
 		return tokenMatcher{}
 	}
 	return tokenMatcher{
-		anyRe: regexp.MustCompile(`(?i)(?:` + strings.Join(quoted, "|") + `)`),
+		anyRe: regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9])(?:` + strings.Join(quoted, "|") + `)(?:$|[^A-Za-z0-9])`),
 		res:   res,
 	}
 }

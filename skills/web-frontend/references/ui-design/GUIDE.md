@@ -13,23 +13,9 @@ Pair this guide with `~/.agents/DESIGN.md` for Fmind tokens, or with the custome
 
 ### Pick layout mode before styling
 
-- **Marketing and product sites**: Use a wide `1200px` to `1440px` outer rhythm with alternating full-bleed tonal bands, editorial type contrast, and focused product visuals.
+- **Marketing and product sites**: Use a wide `1200px` to `1280px` outer rhythm per `~/.agents/DESIGN.md` with alternating full-bleed tonal bands, editorial type contrast, and focused product visuals.
 - **Focused web apps and tools**: Use a `768px` single workspace or `1152px` two-pane layout per `~/.agents/DESIGN.md` with minimal chrome and inline states.
 - **Brand override boundary**: Apply these composition rules to Fmind tokens on personal work and to client palettes on customer projects without leaking Fmind colors.
-
-## Visual Benchmarks
-
-![Google-inspired product landing benchmark](../../assets/google-style-landing.webp)
-
-_Wide airy hero, cobalt pill CTA, pale ice-blue showcase stage, and borderless `#F8F9FA` feature cards._
-
-![Before and after visual craft comparison](../../assets/before-after-craft.webp)
-
-_Moving from heavy nested borders and all-bold headings to calm tonal surfaces and clear scale hierarchy._
-
-![Typography, surface, shape, and 7-beat layout anatomy](../../assets/surface-rhythm-anatomy.webp)
-
-_Reference tokens for weights, tonal surfaces, corner radii, pill button hierarchy, and page rhythm._
 
 ## Typography and Scale
 
@@ -42,7 +28,7 @@ _Reference tokens for weights, tonal surfaces, corner radii, pill button hierarc
 
 ### Readability and micro-copy
 
-- Pair tight display leading of `1.12` to `1.2` and slight negative tracking of `-0.02em` to `-0.03em` with relaxed unitless body leading of `1.55` to `1.65` per [Google Fonts Knowledge](https://fonts.google.com/knowledge).
+- Pair tight display leading (`1.12` to `1.2`) and tracking (`-0.02em` to `-0.03em`) with body leading (`1.55` to `1.65`) per [Google Fonts Knowledge](https://fonts.google.com/knowledge).
 - Constrain prose lines to `45` to `70ch`, apply `text-wrap: balance` on headlines, and keep headings to 3 to 8 benefit-focused words.
 
 ## Surfaces, Borders, Shapes, and Motion
@@ -56,7 +42,8 @@ _Reference tokens for weights, tonal surfaces, corner radii, pill button hierarc
 
 ### Shapes, elevation, and motion
 
-- Follow one radius ladder: `8px` for inputs and menus, `16px` for compact tiles, `24px` for feature cards and showcases, and `9999px` for pill buttons and chips.
+- On personal work, follow `~/.agents/DESIGN.md` radii (inputs and chips `8px`, compact tiles `12px`, feature cards `24px`, pill buttons `9999px`).
+- On customer projects, use the client radius ladder instead.
 - Keep resting cards flat unless a brand guide requires strict flatness.
 - Reserve whisper-soft elevation `0 1px 3px rgb(60 64 67 / 12%), 0 8px 24px rgb(60 64 67 / 8%)` for floating product showcases, scrolled headers, and popovers.
 - Animate interactive state changes subtly using `150ms` to `250ms cubic-bezier(0.2, 0, 0, 1)` and honor `prefers-reduced-motion: reduce`.

@@ -73,15 +73,27 @@ func splitFrontmatter(tb testing.TB, path string) (map[string]any, string) {
 
 func assertSafeBody(tb testing.TB, name, body string, reviewers map[string]bool) {
 	tb.Helper()
-	domain, _, _ := strings.Cut(body, "## Output Contract")
-	if inlineURLRe.MatchString(domain) {
+	var kept []string
+	inFence := false
+	for line := range strings.SplitSeq(body, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if !inFence {
+			kept = append(kept, inlineCodeRe.ReplaceAllString(line, ""))
+		}
+	}
+	cleaned := strings.Join(kept, "\n")
+	if inlineURLRe.MatchString(cleaned) {
 		tb.Fatalf("%s: inline URL forbidden", name)
 	}
-	if rawHTMLLinkRe.MatchString(inlineCodeRe.ReplaceAllString(domain, "")) {
+	if rawHTMLLinkRe.MatchString(cleaned) {
 		tb.Fatalf("%s: raw HTML link/image forbidden", name)
 	}
-	if strings.Contains(name, "fmind-review-") {
-		for _, ref := range reviewerRefRe.FindAllString(domain, -1) {
+	if strings.Contains(name, "fmind-review-") || strings.HasPrefix(name, "_reviewer") {
+		for _, ref := range reviewerRefRe.FindAllString(cleaned, -1) {
 			if !reviewers[ref] {
 				tb.Fatalf("%s: unexpected reviewer ref %q", name, ref)
 			}
@@ -92,21 +104,49 @@ func assertSafeBody(tb testing.TB, name, body string, reviewers map[string]bool)
 func TestReviewerTemplateIsReadOnly(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	meta, body := splitFrontmatter(t, filepath.Join(root, "skills/subagent/templates/reviewer.md"))
+	tmplPath := filepath.Join(root, "skills/subagent/templates/reviewer.md")
+	meta, body := splitFrontmatter(t, tmplPath)
 	agy, _ := meta["AGY"].(map[string]any)
 	inheritMCP, hasInheritMCP := agy["inheritMcp"].(bool)
 	if agy["commandExecutionPolicy"] != "off" || !hasInheritMCP || inheritMCP {
 		t.Fatalf("unexpected AGY policy: %v", agy)
 	}
-	allowed := map[string]bool{"view_file": true, "finish": true}
-	tools, _ := agy["tools"].([]any)
-	for _, raw := range tools {
-		tool, _ := raw.(string)
-		if !allowed[tool] {
-			t.Fatalf("reviewer template has disallowed tool %q", tool)
+	wantByHost := map[string]map[string]bool{
+		"AGY":     {"view_file": true, "finish": true},
+		"COPILOT": {"read": true, "search": true},
+		"PI":      {"read": true, "grep": true, "find": true, "ls": true},
+	}
+	for host, allowed := range wantByHost {
+		cfg, _ := meta[host].(map[string]any)
+		tools, ok := cfg["tools"].([]any)
+		if !ok || len(tools) == 0 {
+			t.Fatalf("reviewer template %s missing tools list: %v", host, cfg)
+		}
+		for _, raw := range tools {
+			tool, _ := raw.(string)
+			if !allowed[tool] {
+				t.Fatalf("reviewer template %s has disallowed tool %q", host, tool)
+			}
 		}
 	}
 	assertSafeBody(t, "reviewer.md", body, expectedReviewers(t))
+
+	srcDir := t.TempDir()
+	raw, err := os.ReadFile(tmplPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "org-review-role.md"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	supagentsBin := testkit.RequireNativeBinary(t, "supagents")
+	res := testkit.Run(t, testkit.RunOpts{
+		Dir: root,
+		Env: testkit.BaseEnv(t, t.TempDir()),
+	}, supagentsBin, "build", "--strict", "--dry-run", "--global", "--source-dir", srcDir)
+	if res.ExitCode != 0 {
+		t.Fatalf("reviewer template supagents dry-run failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
+	}
 }
 
 func TestSupagentsCompilesReadOnlyToGlobalTargets(t *testing.T) {

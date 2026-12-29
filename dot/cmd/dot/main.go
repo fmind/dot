@@ -12,12 +12,12 @@
 //	doctor   Check local workstation health (--deep or --only auth probes provider logins)
 //	login    Authenticate configured providers (gcp, github, workspace)
 //	privacy  Scan directories and Git history for unapproved emails, SSH comments, and local tokens
-//	pull     Fast-forward configured repositories; never merges, rebases, or touches dirty checkouts
+//	pull     Fast-forward configured repositories without merging, rebasing, or touching dirty checkouts
 //	review   Run structured headless agy review(s) with preflight checks and fail-closed validation
 //	secret   Inject stored secret(s) into a child process, or check, delete, list, and set secrets
 //	status   Show repository status using cached upstream refs (--fetch refreshes them)
 //	sync     Sync declarative JSON/JSONC configs, managed shell blocks, and skill symlinks
-//	tool     Run compiled first-party skill helpers (github, gws, mise)
+//	tool     Run compiled first-party skill helpers (github, go, gws, mise)
 //	trust    Pre-accept, check, list, or prune folder trust in agy, copilot, and pi
 //
 // Global flags:
@@ -50,6 +50,7 @@ import (
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/auth"
 	"github.com/fmind/dot/dot/internal/buildinfo"
+	"github.com/fmind/dot/dot/internal/clix"
 	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/configsync"
 	"github.com/fmind/dot/dot/internal/contextbudget"
@@ -170,7 +171,21 @@ func runConfigShow(c *cli.Command, stdin io.Reader, flags *runFlags) error {
 	if err != nil {
 		return err
 	}
-	return config.WriteReport(res, c.Root().Writer, st.Home, st.EffectiveColorMode(), c.Bool("json"))
+	return config.WriteReport(res, c.Root().Writer, st.Home, st.EffectiveColorMode(), c.Bool("json"), c.Bool("quiet"))
+}
+
+func resolveConfigHome(st *app.State) (string, error) {
+	if st.Home != "" {
+		return st.Home, nil
+	}
+	resolved, err := st.ResolveHome()
+	if err != nil {
+		if st.ConfigArg == "" {
+			return "", err
+		}
+		return "", nil
+	}
+	return resolved, nil
 }
 
 func configCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *cli.Command {
@@ -182,25 +197,18 @@ func configCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *
 			configFlag(),
 			&cli.BoolFlag{Name: "check", Local: true, Usage: "Validate ~/.config/dot.yaml and ~/.config/dot.*.yaml profiles (or explicit -c)"},
 			jsonFlag(),
-			&cli.BoolFlag{Name: "quiet", Aliases: []string{"q"}, Local: true, Usage: "With --check, show only failing configuration files"},
+			&cli.BoolFlag{Name: "quiet", Aliases: []string{"q"}, Local: true, Usage: "Omit read-only policy catalog (or show only failing files with --check)"},
 		},
 		OnUsageError: onUsage,
 		Action: func(_ context.Context, c *cli.Command) error {
-			if err := app.NoArgs(c, ""); err != nil {
+			if err := clix.NoArgs(c, ""); err != nil {
 				return err
-			}
-			if c.Bool("quiet") && !c.Bool("check") {
-				return errs.NewUsage("--quiet requires --check")
 			}
 			if c.Bool("check") {
 				st := stateFrom(c, stdin, flags)
-				home := st.Home
-				if home == "" {
-					if resolved, err := st.ResolveHome(); err == nil {
-						home = resolved
-					} else if st.ConfigArg == "" {
-						return err
-					}
+				home, err := resolveConfigHome(st)
+				if err != nil {
+					return err
 				}
 				return config.RunCheck(config.CheckOptions{
 					Home:      home,
@@ -227,17 +235,13 @@ func configCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *
 				},
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
-					if err := app.NoArgs(c, ""); err != nil {
+					if err := clix.NoArgs(c, ""); err != nil {
 						return err
 					}
 					st := stateFrom(c, stdin, flags)
-					home := st.Home
-					if home == "" {
-						if resolved, err := st.ResolveHome(); err == nil {
-							home = resolved
-						} else if st.ConfigArg == "" {
-							return err
-						}
+					home, err := resolveConfigHome(st)
+					if err != nil {
+						return err
 					}
 					return config.RunInit(config.InitOptions{
 						Home:      home,
@@ -253,11 +257,11 @@ func configCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *
 			{
 				Name:         "show",
 				Usage:        "Show resolved workstation settings and policy catalogs",
-				Description:  "Read-only. Equivalent to running 'dot config' without flags.\n\nExamples: dot config show · dot config show --json · dot config show -c ~/.config/dot.yaml",
-				Flags:        []cli.Flag{configFlag(), jsonFlag()},
+				Description:  "Read-only. Equivalent to running 'dot config' without flags.\n\nExamples: dot config show · dot config show -q --json · dot config show -c ~/.config/dot.yaml",
+				Flags:        []cli.Flag{configFlag(), jsonFlag(), quietFlag()},
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
-					if err := app.NoArgs(c, ""); err != nil {
+					if err := clix.NoArgs(c, ""); err != nil {
 						return err
 					}
 					return runConfigShow(c, stdin, flags)
@@ -289,7 +293,7 @@ func loginCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *c
 			Flags:        pFlags,
 			OnUsageError: onUsage,
 			Action: func(ctx context.Context, c *cli.Command) error {
-				if err := app.NoArgs(c, ""); err != nil {
+				if err := clix.NoArgs(c, ""); err != nil {
 					return err
 				}
 				st := stateFrom(c, stdin, flags)
@@ -358,7 +362,7 @@ func syncCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *cl
 		},
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := app.NoArgs(c, ""); err != nil {
+			if err := clix.NoArgs(c, ""); err != nil {
 				return err
 			}
 			return configsync.Run(ctx, stateFrom(c, stdin, flags), configsync.Options{
@@ -421,7 +425,7 @@ func trustCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *c
 				Flags:        []cli.Flag{configFlag(), jsonFlag(), quietFlag()},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := app.NoArgs(c, "usage: dot trust list [-j|--json] [-q|--quiet]"); err != nil {
+					if err := clix.NoArgs(c, "usage: dot trust list [-j|--json] [-q|--quiet]"); err != nil {
 						return err
 					}
 					return trust.Run(ctx, stateFrom(c, stdin, flags), trust.Options{
@@ -438,7 +442,7 @@ func trustCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *c
 				Flags:        []cli.Flag{configFlag(), dryRunFlag("Preview trust entries that would be pruned without writing"), jsonFlag(), quietFlag()},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := app.NoArgs(c, "usage: dot trust prune [-n|--dry-run] [-j|--json] [-q|--quiet]"); err != nil {
+					if err := clix.NoArgs(c, "usage: dot trust prune [-n|--dry-run] [-j|--json] [-q|--quiet]"); err != nil {
 						return err
 					}
 					return trust.Run(ctx, stateFrom(c, stdin, flags), trust.Options{
@@ -453,28 +457,34 @@ func trustCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *c
 	}
 }
 
-func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string, flags *runFlags, onExit func(int)) *cli.Command {
-	capture := func(c *cli.Command) error {
-		if c == nil || flags == nil || c.SkipFlagParsing {
-			return nil
-		}
-		mode, err := resolveColorMode(c)
-		if err != nil {
-			return err
-		}
-		flags.noColor = c.Bool("no-color")
-		flags.colorMode = mode
-		if c.Root() != c {
-			flags.asJSON = c.Bool("json") || isAlwaysJSONCommand(c)
-			if flags.explicitConfig && (len(visibleSubcommands(c.Commands)) == 0 || c.Name == "tool" || c.Name == "secret") && !commandAcceptsConfig(c) {
-				return errs.NewUsage("flag --config is not supported by " + c.FullName())
-			}
-		}
+func captureRunFlags(c *cli.Command, flags *runFlags) error {
+	if c == nil || flags == nil || c.SkipFlagParsing {
 		return nil
 	}
-	onUsage := func(_ context.Context, _ *cli.Command, err error, _ bool) error {
-		return cli.Exit(errs.NewUsage(err.Error()), 2)
+	mode, err := resolveColorMode(c)
+	if err != nil {
+		return err
 	}
+	flags.noColor = c.Bool("no-color")
+	flags.colorMode = mode
+	if c.Root() == c {
+		return nil
+	}
+	leaf := len(visibleSubcommands(c.Commands)) == 0
+	if leaf || c.Bool("json") || isAlwaysJSONCommand(c) {
+		flags.asJSON = c.Bool("json") || isAlwaysJSONCommand(c)
+	}
+	if flags.explicitConfig && (leaf || c.Name == "tool" || c.Name == "secret") && !commandAcceptsConfig(c) {
+		return errs.NewUsage("flag --config is not supported by " + c.FullName())
+	}
+	return nil
+}
+
+func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string, flags *runFlags, onExit func(int)) *cli.Command {
+	capture := func(c *cli.Command) error {
+		return captureRunFlags(c, flags)
+	}
+	onUsage := clix.OnUsageError
 
 	root := &cli.Command{
 		Name:                            "dot",
@@ -489,7 +499,7 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 		ConfigureShellCompletionCommand: func(c *cli.Command) { configureFishCompletionWithFlags(c, flags) },
 		ExitErrHandler:                  func(context.Context, *cli.Command, error) {},
 		OnUsageError:                    onUsage,
-		CommandNotFound:                 app.CaptureCommandNotFound(unknownCmd),
+		CommandNotFound:                 clix.CaptureCommandNotFound(unknownCmd),
 		Metadata:                        fishMeta(false, "config"),
 		Flags:                           rootFlags(),
 		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
@@ -516,7 +526,7 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 				},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := app.NoArgs(c, ""); err != nil {
+					if err := clix.NoArgs(c, ""); err != nil {
 						return err
 					}
 					st := stateFrom(c, stdin, flags)
@@ -611,7 +621,7 @@ func newCommandWithExit(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *s
 				},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := app.NoArgs(c, ""); err != nil {
+					if err := clix.NoArgs(c, ""); err != nil {
 						return err
 					}
 					return review.Run(ctx, stateFrom(c, stdin, flags), review.Options{

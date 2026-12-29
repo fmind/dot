@@ -24,7 +24,7 @@ Adopt maintained libraries when parsers, crypto, protocols, or algorithms earn t
 
 - **One-line doc contracts**: Put a crisp one-line docstring or Godoc on every public module, type, and function, omitting obvious parameter and return boilerplate.
 - **Expand only for invariants**: Add multi-line doc notes solely for non-obvious contracts, units, concurrency guarantees, or failure edge cases.
-- **Why-only comments**: Explain non-obvious rationale inline and never narrate what the next line already says.
+- **Why-only comments**: Explain non-obvious rationale in short plain sentences without semicolons, splitting onto separate lines when needed, and never narrate what the next line already says.
 - **Direct errors and compact tests**: Return or raise errors directly without ceremonial wrappers, use compact table-driven tests, and delete dead wrappers and duplicated prose.
 
 ## Library Adoption Floor
@@ -51,5 +51,5 @@ Require every third-party dependency to clear its tier bar below unless justifie
 
 - [python/craft](../../python/references/craft/GUIDE.md)
 - [go/craft](../../go/references/craft/GUIDE.md)
-- [python/library-maintenance](../../python/references/craft/references/library-maintenance.md)
+- [python/library-maintenance](../../python/references/craft/library-maintenance.md)
 - [No AI Slop: A Manifesto](https://gist.github.com/dexhorthy/4cc96f01be5b1208519e75dad250a948)

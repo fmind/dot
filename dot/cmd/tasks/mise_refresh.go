@@ -279,35 +279,93 @@ func syncBundleBack(cfg, source string, sidecars []string) error {
 	return pruneSidecarLocks(filepath.Join(source, locksDirName), incoming)
 }
 
-func readTOMLMap(dir, name string) (map[string]any, error) { //allow:dynamic-map decodes arbitrary mise.toml and mise.lock TOML tables
+type miseToolSpec struct {
+	Version string
+	Python  string
+	IsTable bool
+}
+
+type miseConfigDoc struct {
+	Tools map[string]miseToolSpec
+}
+
+type miseLockRef struct {
+	Path string `toml:"path"`
+}
+
+type miseLockToolEntry struct {
+	Options struct {
+		Python string `toml:"python"`
+	} `toml:"options"`
+	UV   miseLockRef `toml:"uv"`
+	Aube miseLockRef `toml:"aube"`
+}
+
+type miseLockDoc struct {
+	Tools map[string][]miseLockToolEntry `toml:"tools"`
+}
+
+func toMiseToolSpecs(raw map[string]any) map[string]miseToolSpec { //allow:dynamic-map go-toml/v2 lacks RawMessage for polymorphic string-or-table [tools]
+	out := make(map[string]miseToolSpec, len(raw))
+	for name, val := range raw {
+		switch v := val.(type) {
+		case string:
+			out[name] = miseToolSpec{Version: strings.TrimSpace(v)}
+		case map[string]any: //allow:dynamic-map go-toml/v2 lacks RawMessage for polymorphic string-or-table [tools]
+			spec := miseToolSpec{IsTable: true}
+			if s, ok := v["version"].(string); ok {
+				spec.Version = strings.TrimSpace(s)
+			}
+			if s, ok := v["python"].(string); ok {
+				spec.Python = strings.TrimSpace(s)
+			}
+			out[name] = spec
+		}
+	}
+	return out
+}
+
+func readMiseConfig(dir, name string) (miseConfigDoc, error) {
 	data, err := fsx.ReadRootFile(dir, name)
 	if err != nil {
-		return nil, err
+		return miseConfigDoc{}, err
 	}
-	var out map[string]any //allow:dynamic-map decodes arbitrary mise.toml and mise.lock TOML tables
+	var raw struct {
+		Tools map[string]any `toml:"tools"` //allow:dynamic-map go-toml/v2 lacks RawMessage for polymorphic string-or-table [tools]
+	}
+	if err := toml.Unmarshal(data, &raw); err != nil {
+		return miseConfigDoc{}, err
+	}
+	return miseConfigDoc{Tools: toMiseToolSpecs(raw.Tools)}, nil
+}
+
+func readMiseLock(dir, name string) (miseLockDoc, error) {
+	data, err := fsx.ReadRootFile(dir, name)
+	if err != nil {
+		return miseLockDoc{}, err
+	}
+	var out miseLockDoc
 	if err := toml.Unmarshal(data, &out); err != nil {
-		return nil, err
+		return miseLockDoc{}, err
 	}
 	return out, nil
 }
 
 // validateMiseLock enforces pypi python pins, zero orphan tools, and zero orphan sidecar directories.
 func validateMiseLock(configuration, configName string, checkOrphanGraphs bool) error {
-	cfgMap, err := readTOMLMap(configuration, configName)
+	cfgDoc, err := readMiseConfig(configuration, configName)
 	if err != nil {
 		return err
 	}
-	lockMap, err := readTOMLMap(configuration, "mise.lock")
+	lockDoc, err := readMiseLock(configuration, "mise.lock")
 	if err != nil {
 		return err
 	}
-	declared, _ := cfgMap["tools"].(map[string]any) //allow:dynamic-map decodes arbitrary mise.toml and mise.lock TOML tables
-	locked, _ := lockMap["tools"].(map[string]any)  //allow:dynamic-map decodes arbitrary mise.toml and mise.lock TOML tables
 	var findings []string
-	findings = append(findings, checkPyPIPythonPins(declared, locked)...)
-	findings = append(findings, findOrphanTools(declared, locked, configName)...)
+	findings = append(findings, checkPyPIPythonPins(cfgDoc.Tools, lockDoc.Tools)...)
+	findings = append(findings, findOrphanTools(cfgDoc.Tools, lockDoc.Tools, configName)...)
 	if checkOrphanGraphs {
-		findings = append(findings, findOrphanLockGraphs(configuration, locked)...)
+		findings = append(findings, findOrphanLockGraphs(configuration, lockDoc.Tools)...)
 	}
 	if len(findings) > 0 {
 		return errors.New("Incomplete mise lock: " + strings.Join(findings, "; "))
@@ -315,18 +373,22 @@ func validateMiseLock(configuration, configName string, checkOrphanGraphs bool) 
 	return nil
 }
 
-func checkPyPIPythonPins(declared, locked map[string]any) []string { //allow:dynamic-map decodes arbitrary mise.toml and mise.lock TOML tables
-	py, ok := declared["python"].(string)
-	if !ok {
+func checkPyPIPythonPins(declared map[string]miseToolSpec, locked map[string][]miseLockToolEntry) []string {
+	py := declared["python"].Version
+	if py == "" {
 		return nil
 	}
-	var findings []string
-	for name, settings := range declared {
-		if !strings.HasPrefix(name, "pypi:") {
-			continue
+	var names []string
+	for name := range declared {
+		if strings.HasPrefix(name, "pypi:") {
+			names = append(names, name)
 		}
-		sm, ok := settings.(map[string]any) //allow:dynamic-map decodes arbitrary mise.toml and mise.lock TOML tables
-		if !ok || sm["python"] != py {
+	}
+	slices.Sort(names)
+	var findings []string
+	for _, name := range names {
+		spec := declared[name]
+		if !spec.IsTable || spec.Python != py {
 			findings = append(findings, fmt.Sprintf("%s: missing python = %q", name, py))
 			continue
 		}
@@ -337,25 +399,19 @@ func checkPyPIPythonPins(declared, locked map[string]any) []string { //allow:dyn
 	return findings
 }
 
-func checkLockedPyPIPython(name, py string, raw any) string {
-	entries, ok := raw.([]any)
-	if !ok {
-		return ""
+func checkLockedPyPIPython(name, py string, entries []miseLockToolEntry) string {
+	if len(entries) == 0 {
+		return name + ": missing from mise.lock"
 	}
 	for _, entry := range entries {
-		em, ok := entry.(map[string]any) //allow:dynamic-map decodes arbitrary mise.toml and mise.lock TOML tables
-		if !ok {
-			continue
-		}
-		opts, ok := em["options"].(map[string]any) //allow:dynamic-map decodes arbitrary mise.toml and mise.lock TOML tables
-		if !ok || opts["python"] != py {
+		if entry.Options.Python != py {
 			return fmt.Sprintf("%s: lock options missing python = %q", name, py)
 		}
 	}
 	return ""
 }
 
-func findOrphanTools(declared, locked map[string]any, configName string) []string { //allow:dynamic-map decodes arbitrary mise.toml and mise.lock TOML tables
+func findOrphanTools(declared map[string]miseToolSpec, locked map[string][]miseLockToolEntry, configName string) []string {
 	var orphans []string
 	for name := range locked {
 		if _, ok := declared[name]; !ok {
@@ -370,25 +426,12 @@ func findOrphanTools(declared, locked map[string]any, configName string) []strin
 	return findings
 }
 
-func collectReferencedLocks(locked map[string]any) map[string]struct{} { //allow:dynamic-map decodes arbitrary mise.toml and mise.lock TOML tables
+func collectReferencedLocks(locked map[string][]miseLockToolEntry) map[string]struct{} {
 	referenced := make(map[string]struct{})
 	for _, entries := range locked {
-		arr, ok := entries.([]any)
-		if !ok {
-			continue
-		}
-		for _, entry := range arr {
-			em, ok := entry.(map[string]any) //allow:dynamic-map decodes arbitrary mise.toml and mise.lock TOML tables
-			if !ok {
-				continue
-			}
-			for _, key := range []string{"uv", "aube"} {
-				ref, ok := em[key].(map[string]any) //allow:dynamic-map decodes arbitrary mise.toml and mise.lock TOML tables
-				if !ok {
-					continue
-				}
-				p, ok := ref["path"].(string)
-				if !ok {
+		for _, entry := range entries {
+			for _, p := range []string{entry.UV.Path, entry.Aube.Path} {
+				if p == "" {
 					continue
 				}
 				parts := strings.Split(filepath.ToSlash(p), "/")
@@ -414,7 +457,7 @@ func dirHasFile(dir string) bool {
 	return false
 }
 
-func findOrphanLockGraphs(configuration string, locked map[string]any) []string { //allow:dynamic-map decodes arbitrary mise.toml and mise.lock TOML tables
+func findOrphanLockGraphs(configuration string, locked map[string][]miseLockToolEntry) []string {
 	locksDir := filepath.Join(configuration, locksDirName)
 	if !isDir(locksDir) {
 		return nil
@@ -447,14 +490,13 @@ func undeclaredMiseTools(root string, tools []string) (string, error) {
 	if len(tools) == 0 {
 		return "", nil
 	}
-	cfgMap, err := readTOMLMap(filepath.Join(root, "dot_config", "mise"), "config.toml")
+	cfgDoc, err := readMiseConfig(filepath.Join(root, "dot_config", "mise"), "config.toml")
 	if err != nil {
 		return "", err
 	}
-	declared, _ := cfgMap["tools"].(map[string]any) //allow:dynamic-map decodes arbitrary mise.toml and mise.lock TOML tables
 	var unknown []string
 	for _, t := range tools {
-		if _, ok := declared[t]; !ok {
+		if _, ok := cfgDoc.Tools[t]; !ok {
 			unknown = append(unknown, t)
 		}
 	}

@@ -18,6 +18,7 @@ defaults:
     shell: bash
 env:
   MISE_LOCKED: "1"
+  MISE_LOCKED_VERIFY_PROVENANCE: "1"
   UV_LOCKED: "1"
 jobs:
   build:
@@ -37,7 +38,7 @@ jobs:
           min_version: "2026.12.12"
           minimum_release_age: 2d
           install_args: --locked
-          # Install tools fresh on every deploy; the build itself never reads a CI cache.
+          # Install tools fresh on every deploy. The build itself never reads a CI cache.
           cache: false
       - name: Sync locked environment
         env:
@@ -47,6 +48,8 @@ jobs:
         run: |
           mise run check
           mise run build
+      - name: Verify no changes
+        run: git status --short && status="$(git status --porcelain)" && [ -z "$status" ]
       - name: Upload Pages artifact
         if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

@@ -9,7 +9,7 @@ Lean Python telemetry using `structlog` JSON on stdout, locals-free stack frames
 
 Shared two-boundary logging, Cloud Logging schema, sampling, cardinality, exporter resiliency, and GenAI privacy rules live in [engineering/observability](../../engineering/references/observability.md).
 
-Libraries use stdlib `logging` plus `NullHandler` only per [library-maintenance](craft/references/library-maintenance.md).
+Libraries use stdlib `logging` plus `NullHandler` only per [library-maintenance](craft/library-maintenance.md).
 
 ## Workflow
 

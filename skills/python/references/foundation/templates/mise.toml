@@ -5,10 +5,11 @@
 min_version = "2026.12.12"
 
 [settings]
+disable_backends = ["asdf"]
 lockfile = true
-lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
+lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64", "windows-x64"]
 locked_require_checksum = true
-# 48h supply-chain cooldown; temporarily set "0d" only when patching a fresh CVE.
+# 48h supply-chain cooldown. Temporarily set "0d" only when patching a fresh CVE.
 minimum_release_age = "2d"
 task.quiet = true
 task.run_auto_install = false
@@ -30,15 +31,16 @@ betterleaks = "latest"
 dprint = "latest"
 lefthook = "latest"
 lychee = "latest"
-# Default 3.15 for greenfield apps, CLIs, and services; use 3.14 only for public PyPI libraries needing n-1 consumers.
+# Default 3.15 for greenfield apps, CLIs, and services. Use 3.14 only for public PyPI libraries needing n-1 consumers.
 python = "3.15"
 # Used implicitly by arbitre (check) to lint workflow run: scripts.
 shellcheck = "latest"
 uv = "latest"
 
 [tasks.all]
-description = "Run static checks, offline tests, and build"
-run = [{ task = "check" }, { task = "test" }, { task = "build" }]
+description = "Run static checks and offline tests in parallel, then build"
+depends = ["check", "test"]
+run = [{ task = "build" }]
 
 [tasks.build]
 description = "Build the wheel and source distribution"
@@ -64,11 +66,6 @@ run = [
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
 ]
 
-[tasks.claims]
-description = "Run claim tests and regenerate claims/"
-env.TZ = "UTC"
-run = "{{vars.uv}} pytest tests/claims --claims"
-
 [tasks.clean]
 description = "Remove build artifacts and caches"
 run = "rm -rf .cache .hypothesis .pytest_cache .ruff_cache .ty_cache build dist"
@@ -84,7 +81,7 @@ run = [
 [tasks.install]
 description = "Sync the locked environment, refusing known malware, and install git hooks"
 env = { UV_MALWARE_CHECK = "1" }
-# Preview OSV malware lookup (about 1 s, needs network); routine `uv run` calls skip it.
+# Preview OSV malware lookup (about 1 s, needs network). Routine `uv run` calls skip it.
 run = ["uv sync --all-groups --locked", "lefthook install"]
 
 [tasks.secure]
@@ -92,13 +89,15 @@ description = "Run online security audits (weekly in security.yml)"
 output = "summary"
 run = [
   { task = "vuln" },
+  "mise audit --no-global",
   "arbitre --online=strict --strict-exit",
+  "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 --extensions md .",
 ]
 
 [tasks.test]
 description = "Run the offline test suite with a visible randomly seed"
 env.TZ = "UTC"
-# Keep the pytest header (prints --randomly-seed for flake replay); add --claims-check once tests/claims/ has specs.
+# Keep the pytest header (prints --randomly-seed for flake replay). Add --claims-check once tests/claims/ has specs.
 run = "{{vars.uv}} pytest"
 
 [tasks.upgrade]

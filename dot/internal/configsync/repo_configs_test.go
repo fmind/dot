@@ -377,6 +377,7 @@ func TestHarnessConfigSecurityAndPrivacyInvariants(t *testing.T) {
 			"read_file(" + filepath.Join(home, ".config/gcloud/access_tokens.db") + ")",
 			"read_file(" + filepath.Join(home, ".config/gcloud/application_default_credentials.json") + ")",
 			"read_file(" + filepath.Join(home, ".config/gcloud/credentials.db") + ")",
+			"read_file(" + filepath.Join(home, ".config/gcloud/legacy_credentials") + ")",
 			"read_file(" + filepath.Join(home, ".config/gws") + ")",
 			"read_file(" + filepath.Join(home, ".gemini/antigravity-cli/antigravity-oauth-token") + ")",
 			"read_file(" + filepath.Join(home, ".gemini/antigravity/mcp_oauth_tokens.json") + ")",

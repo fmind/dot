@@ -1,6 +1,6 @@
 # Docs: https://git-scm.com/docs/gitignore
 
-# Machine-local OS and agent state; project rules belong in .gitignore.
+# Machine-local OS and agent state. Project rules belong in .gitignore.
 .DS_Store
 .agents/calibrations/
 .agents/prompts/

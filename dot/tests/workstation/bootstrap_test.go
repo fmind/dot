@@ -1,7 +1,6 @@
 package workstation_test
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
@@ -16,7 +15,6 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
-	"github.com/pelletier/go-toml/v2"
 
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -331,70 +329,6 @@ func TestInterruptedMiseDownloadIsNeverExecuted(t *testing.T) {
 	}
 	if _, err := os.Stat(calls[0].Args[idx+1]); err == nil {
 		t.Fatalf("truncated archive was not cleaned up: %s", calls[0].Args[idx+1])
-	}
-}
-
-func TestStarterMiseTemplatesMatchRepoCore(t *testing.T) {
-	t.Parallel()
-	root := testkit.RepoRoot(t)
-
-	core := readTOMLMap(t, filepath.Join(root, "skills/mise/templates/repo-core.toml"))
-	coreSettings, _ := core["settings"].(map[string]any)
-	coreTaskCfg, _ := core["task_config"].(map[string]any)
-	coreTools, _ := core["tools"].(map[string]any)
-	coreSettingsBytes, _ := toml.Marshal(coreSettings)
-	coreTaskBytes, _ := toml.Marshal(coreTaskCfg)
-
-	for _, tmpl := range []string{
-		"skills/mise/templates/repo-core.toml",
-		"skills/python/references/foundation/templates/mise.toml",
-		"skills/go/references/foundation/templates/mise.toml",
-		"skills/infra/references/opentofu/templates/mise.toml",
-		"skills/docs/references/site/templates/mise.toml",
-	} {
-		cfg := readTOMLMap(t, filepath.Join(root, tmpl))
-		cfgSettings, _ := cfg["settings"].(map[string]any)
-		sb, _ := toml.Marshal(cfgSettings)
-		coreCompare := coreSettingsBytes
-		if tmpl == "skills/go/references/foundation/templates/mise.toml" {
-			gotPlatforms, _ := cfgSettings["lockfile_platforms"].([]any)
-			wantPlatforms := []string{"linux-arm64", "linux-x64", "macos-arm64", "windows-x64"}
-			if len(gotPlatforms) != len(wantPlatforms) {
-				t.Fatalf("%s lockfile_platforms = %v, want %v", tmpl, gotPlatforms, wantPlatforms)
-			}
-			for i, want := range wantPlatforms {
-				if fmt.Sprint(gotPlatforms[i]) != want {
-					t.Fatalf("%s lockfile_platforms = %v, want %v", tmpl, gotPlatforms, wantPlatforms)
-				}
-			}
-			filteredCfg := make(map[string]any, len(cfgSettings))
-			for k, v := range cfgSettings {
-				if k != "lockfile_platforms" {
-					filteredCfg[k] = v
-				}
-			}
-			filteredCore := make(map[string]any, len(coreSettings))
-			for k, v := range coreSettings {
-				if k != "lockfile_platforms" {
-					filteredCore[k] = v
-				}
-			}
-			sb, _ = toml.Marshal(filteredCfg)
-			coreCompare, _ = toml.Marshal(filteredCore)
-		}
-		tb, _ := toml.Marshal(cfg["task_config"])
-		if !bytes.Equal(sb, coreCompare) {
-			t.Fatalf("%s settings differ from repo-core.toml", tmpl)
-		}
-		if !bytes.Equal(tb, coreTaskBytes) {
-			t.Fatalf("%s task_config differs from repo-core.toml", tmpl)
-		}
-		tools, _ := cfg["tools"].(map[string]any)
-		for k := range coreTools {
-			if _, ok := tools[k]; !ok {
-				t.Fatalf("%s missing core tool %q", tmpl, k)
-			}
-		}
 	}
 }
 

@@ -115,7 +115,7 @@ func planShellSpecFile(configDir, resolvedHome, activeOS string, wantDiff bool, 
 	if !exists {
 		return nil, nil, nil
 	}
-	shellEntries, err := loadShellSpecs(shellSpec)
+	shellEntries, err := LoadShellSpecs(shellSpec)
 	if err != nil {
 		return nil, nil, err
 	}

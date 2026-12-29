@@ -1,9 +1,11 @@
 # Docs: https://git-scm.com/docs/gitignore
 
 *.prof
+*.py[cod]
 *.test
 .cache/
 .env*
 !.env.example
+__pycache__/
 coverage.out
 dist/

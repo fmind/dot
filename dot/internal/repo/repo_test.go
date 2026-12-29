@@ -24,7 +24,7 @@ func runGitCmd(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", args...)
 	cmd.Dir = dir
-	cmd.Env = testkit.CleanGitEnv(os.Getenv("HOME"), "")
+	cmd.Env = testkit.CleanGitEnv(dir, "")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v (dir=%s) failed: %v\n%s", args, dir, err, out)
@@ -78,8 +78,8 @@ func commitFile(t *testing.T, dir, name, content, msg string) {
 }
 
 func TestStatusAndPullContracts(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 	r := filepath.Join(home, "fmind", "demo")
 	initTestRepo(t, r)
 
@@ -116,8 +116,8 @@ func TestStatusAndPullContracts(t *testing.T) {
 }
 
 func TestPullFastForwardQuietDirtyAndDiverged(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 	ws := filepath.Join(home, "ws")
 
 	// Clean up-to-date repo.
@@ -231,8 +231,8 @@ func TestPullFastForwardQuietDirtyAndDiverged(t *testing.T) {
 }
 
 func TestStatusFetchNeedsAttentionDetachedMergeAndGitdir(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 
 	clean, _ := initTrackedClone(t, home, "clean")
 	behind, behindPeer := initTrackedClone(t, home, "behind")
@@ -391,8 +391,8 @@ func TestGitRootAndStatusIgnoreInheritedGitDir(t *testing.T) {
 }
 
 func TestRepoEdgeCasesNonGitUpstreamGoneAndEmptyWorkspace(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
@@ -473,8 +473,8 @@ func TestRepoEdgeCasesNonGitUpstreamGoneAndEmptyWorkspace(t *testing.T) {
 }
 
 func TestRepoRelativeGitDirBrokenRemoteAndDiscovery(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 
 	// Repo with relative gitdir: pointer.
 	relRepo := filepath.Join(home, "rel-repo")

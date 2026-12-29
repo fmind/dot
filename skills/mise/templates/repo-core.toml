@@ -6,10 +6,11 @@
 min_version = "2026.12.12"
 
 [settings]
+disable_backends = ["asdf"]
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 locked_require_checksum = true
-# 48h supply-chain cooldown; temporarily set "0d" only when patching a fresh CVE.
+# 48h supply-chain cooldown. Temporarily set "0d" only when patching a fresh CVE.
 minimum_release_age = "2d"
 task.quiet = true
 task.run_auto_install = false
@@ -53,6 +54,7 @@ run = "dprint fmt --allow-no-files"
 description = "Audit workflows and documentation links online (weekly in security.yml)"
 output = "summary"
 run = [
+  "mise audit --no-global",
   "arbitre --online=strict --strict-exit",
   "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 --extensions md .",
 ]

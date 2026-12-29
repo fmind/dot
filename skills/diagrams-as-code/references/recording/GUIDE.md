@@ -55,8 +55,8 @@ mise exec -- sh -eu -c '
   tmp_home="$(mktemp -d)"; trap "rm -rf -- \"$tmp_home\"" EXIT
   font_dir="$tmp_home/.local/share/fonts"
   [ "$(uname -s)" = "Darwin" ] && font_dir="$tmp_home/Library/Fonts"
-  mkdir -p "$font_dir" && cp "$font" "$font_dir/"
-  clean_path="$(dirname "$vhs_bin"):$(dirname "$ffmpeg_bin"):/usr/bin:/bin"
+  mkdir -p "$font_dir" && cp "$(dirname "$font")"/*.ttf "$font_dir/"
+  clean_path="$(dirname "$vhs_bin"):$(dirname "$ffmpeg_bin"):$(dirname "$py_bin"):/usr/bin:/bin"
   lang="C.UTF-8"; [ "$(uname -s)" = "Darwin" ] && lang="en_US.UTF-8"
   run_bounded 15 env -i HOME="$tmp_home" XDG_CONFIG_HOME="$tmp_home/.config" XDG_CACHE_HOME="$tmp_home/.cache" \
     PATH="$clean_path" TERM="xterm-256color" LANG="$lang" TZ="UTC" PS1="$ " HISTFILE=/dev/null \
@@ -79,7 +79,7 @@ mise exec -- sh -eu -c '
 
 - **Tapes execute code**: Audit `Type`, `Source`, `Env`, and `Output` in external tapes (`Hide` suppresses frames, not side effects).
 - **Scrub inherited env**: Pass an explicit `env` dict so `BASH_ENV`, prompt hooks, and secrets stay out.
-- **Pre-resolve mise binaries**: Overriding `HOME` hides `~/.config/mise/config.toml` and breaks mise shims, so resolve real binary paths inside `mise exec -- ...` or prepend `mise which` directories to `PATH`.
+- **Pre-resolve mise binaries**: Overriding `HOME` hides `~/.config/mise/config.toml` and breaks mise shims, so include `$(dirname "$py_bin")` and any target CLI directory in `clean_path`.
 - **Never publish implicitly**: `vhs publish`, `--publish`, and `vhs serve` expose assets or ports and require separate authorization.
 
 ### Rendering and fonts

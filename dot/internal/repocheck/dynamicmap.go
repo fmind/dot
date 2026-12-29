@@ -1,6 +1,7 @@
 package repocheck
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -9,35 +10,34 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
+
+	"github.com/fmind/dot/dot/internal/fsx"
 )
 
 const dynamicMapMarker = "//allow:dynamic-map"
 
 var (
 	skipDynamicMapDirs = map[string]bool{
-		"vendor":   true,
-		"testdata": true,
-		"tools":    true,
-		"dist":     true,
-		"bin":      true,
-		"claims":   true,
+		"vendor":       true,
+		"testdata":     true,
+		"tools":        true,
+		"dist":         true,
+		"bin":          true,
+		"claims":       true,
+		"node_modules": true,
 	}
 	allowDynamicMapRe = regexp.MustCompile(`//allow:dynamic-map\s+\S`)
 )
 
-// DynamicMapViolation records one unannotated map[string]any or map[string]interface{} occurrence.
+// DynamicMapViolation records one unannotated map[K]any or map[K]interface{} occurrence.
 type DynamicMapViolation struct {
 	Path string
 	Line int
 }
 
-func isStringAnyMap(mt *ast.MapType) bool {
-	key, ok := mt.Key.(*ast.Ident)
-	if !ok || key.Name != "string" {
-		return false
-	}
+func isDynamicMap(mt *ast.MapType) bool {
 	switch v := mt.Value.(type) {
 	case *ast.Ident:
 		return v.Name == "any"
@@ -48,42 +48,43 @@ func isStringAnyMap(mt *ast.MapType) bool {
 	}
 }
 
-func hasDynamicMapAnnotation(fset *token.FileSet, comments []*ast.CommentGroup, line int) bool {
+func buildAnnotatedLineSet(fset *token.FileSet, comments []*ast.CommentGroup) map[int]bool {
+	var annotated map[int]bool
 	for _, cg := range comments {
 		for _, c := range cg.List {
-			cLine := fset.Position(c.Pos()).Line
-			if cLine == line || cLine == line-1 {
-				if allowDynamicMapRe.MatchString(c.Text) {
-					return true
-				}
+			if !strings.Contains(c.Text, dynamicMapMarker) || !allowDynamicMapRe.MatchString(c.Text) {
+				continue
 			}
+			if annotated == nil {
+				annotated = make(map[int]bool)
+			}
+			line := fset.Position(c.Pos()).Line
+			annotated[line] = true
+			annotated[line+1] = true
 		}
 	}
-	return false
+	return annotated
 }
 
-func scanDynamicMapsFile(fset *token.FileSet, dir, p string) ([]DynamicMapViolation, error) {
-	src, err := os.ReadFile(p) //nolint:gosec // scans caller-selected repository tree
+func scanDynamicMapsFile(fset *token.FileSet, rootFS *os.Root, p string) ([]DynamicMapViolation, error) {
+	rel := filepath.ToSlash(p)
+	src, err := fsx.ReadRootFileBounded(rootFS, filepath.FromSlash(p), maxRepoCheckFileBytes)
 	if err != nil {
 		return nil, err
 	}
-	file, err := parser.ParseFile(fset, p, src, parser.ParseComments)
+	file, err := parser.ParseFile(fset, rel, src, parser.ParseComments)
 	if err != nil {
 		return nil, nil //nolint:nilerr // syntax errors are reported by go vet/golangci-lint
 	}
-	rel, rerr := filepath.Rel(dir, p)
-	if rerr != nil {
-		rel = p
-	}
-	rel = filepath.ToSlash(rel)
+	annotated := buildAnnotatedLineSet(fset, file.Comments)
 	var found []DynamicMapViolation
 	ast.Inspect(file, func(n ast.Node) bool {
 		mt, ok := n.(*ast.MapType)
-		if !ok || !isStringAnyMap(mt) {
+		if !ok || !isDynamicMap(mt) {
 			return true
 		}
 		line := fset.Position(mt.Pos()).Line
-		if !hasDynamicMapAnnotation(fset, file.Comments, line) {
+		if !annotated[line] {
 			found = append(found, DynamicMapViolation{Path: rel, Line: line})
 		}
 		return true
@@ -91,25 +92,33 @@ func scanDynamicMapsFile(fset *token.FileSet, dir, p string) ([]DynamicMapViolat
 	return found, nil
 }
 
-// CheckDynamicMaps scans production Go files under dir for unannotated map[string]any or map[string]interface{}.
+// CheckDynamicMaps scans production Go files under dir for unannotated map[K]any or map[K]interface{}.
 func CheckDynamicMaps(dir string) ([]DynamicMapViolation, error) {
+	rootFS, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rootFS.Close() }()
 	fset := token.NewFileSet()
 	var violations []DynamicMapViolation
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, werr error) error {
+	err = fs.WalkDir(rootFS.FS(), ".", func(p string, d fs.DirEntry, werr error) error {
 		if werr != nil {
 			return werr
 		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
 		name := d.Name()
 		if d.IsDir() {
-			if p != dir && (strings.HasPrefix(name, ".") || skipDynamicMapDirs[name]) {
-				return filepath.SkipDir
+			if p != "." && (strings.HasPrefix(name, ".") || skipDynamicMapDirs[name]) {
+				return fs.SkipDir
 			}
 			return nil
 		}
 		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			return nil
 		}
-		found, serr := scanDynamicMapsFile(fset, dir, p)
+		found, serr := scanDynamicMapsFile(fset, rootFS, p)
 		if serr != nil {
 			return serr
 		}
@@ -119,21 +128,19 @@ func CheckDynamicMaps(dir string) ([]DynamicMapViolation, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(violations, func(i, j int) bool {
-		if violations[i].Path != violations[j].Path {
-			return violations[i].Path < violations[j].Path
-		}
-		return violations[i].Line < violations[j].Line
+	slices.SortFunc(violations, func(a, b DynamicMapViolation) int {
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
 	})
 	return violations, nil
 }
 
-func formatDynamicMapDrift(violations []DynamicMapViolation) string {
+// FormatDynamicMapViolations renders violations as a concise, actionable error message.
+func FormatDynamicMapViolations(violations []DynamicMapViolation) string {
 	limit := min(len(violations), 3)
 	sites := make([]string, limit)
 	for i := range limit {
 		sites[i] = fmt.Sprintf("%s:%d", violations[i].Path, violations[i].Line)
 	}
-	return fmt.Sprintf("%d unannotated map[string]any/interface{} in production Go (e.g. %s; use typed structs or %s <reason>)",
+	return fmt.Sprintf("%d unannotated map[K]any/interface{} in production Go (e.g. %s; use typed structs or %s <reason>)",
 		len(violations), strings.Join(sites, ", "), dynamicMapMarker)
 }

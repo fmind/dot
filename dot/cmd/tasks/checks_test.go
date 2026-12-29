@@ -95,7 +95,7 @@ func TestFormatTaskFailurePreservesMultilineAndRemapsShellYAML(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	writeSkillFile(t, filepath.Join(root, "configs/shell.yaml"), "- target: \"~/.profile\"\n  blocks:\n    - body: \"echo $A\\n\"\n")
+	writeSkillFile(t, filepath.Join(root, "configs/shell.yaml"), "- target: \"~/.profile\"\n  blocks:\n    - name: demo\n      position: top\n      body: \"echo $A\\n\"\n")
 	yamlRec := &recordingRunner{
 		fn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			tmpPath := args[len(args)-1]

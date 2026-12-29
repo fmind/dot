@@ -137,47 +137,94 @@ func validateModeFlags(mode, base, extract string, allowRepoMCP bool) error {
 	return nil
 }
 
+func isValidAgentName(name string) bool {
+	if name == "" || len(name) > 128 || strings.HasPrefix(name, "-") || strings.ContainsAny(name, `/\`) {
+		return false
+	}
+	for _, r := range name {
+		if r <= 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func validateAgentNames(agents []string) error {
+	for _, name := range agents {
+		if !isValidAgentName(name) {
+			return errs.NewUsage("invalid --agent name: must be 1-128 chars without leading '-', slashes, whitespace, or control characters")
+		}
+	}
+	return nil
+}
+
+func validateOptionsShared(opts Options, requireModel bool) (Options, time.Duration, error) {
+	if opts.Mode == "" {
+		opts.Mode = "code"
+	}
+	if opts.Mode != "code" && opts.Mode != "factcheck" {
+		return opts, 0, errs.NewUsage("invalid --mode: " + opts.Mode + " (expected code or factcheck)")
+	}
+	opts.Model = strings.TrimSpace(opts.Model)
+	if requireModel && opts.Model == "" {
+		opts.Model = config.DefaultReviewModel
+	}
+	if opts.Model != "" && !config.IsValidReviewModel(opts.Model) {
+		return opts, 0, errs.NewUsage("invalid --model value: must be non-empty without leading '-' or control characters")
+	}
+	opts.Effort = strings.TrimSpace(opts.Effort)
+	if opts.Effort != "" {
+		if !config.IsValidReviewEffort(opts.Effort) {
+			return opts, 0, errs.NewUsage("invalid --effort: " + opts.Effort + " (expected none, low, medium, high, xhigh, or max)")
+		}
+		if opts.Model != "" && config.HasModelEffortSuffix(opts.Model) {
+			return opts, 0, errs.NewUsage("cannot combine --effort with effort-suffixed --model " + opts.Model)
+		}
+	} else if requireModel && !config.HasModelEffortSuffix(opts.Model) {
+		opts.Effort = config.DefaultReviewEffort
+	}
+	var timeout time.Duration
+	rawTimeout := strings.TrimSpace(opts.Timeout)
+	if requireModel && rawTimeout == "" {
+		rawTimeout = config.DefaultReviewTimeout
+	}
+	if rawTimeout != "" {
+		canonicalTimeout, d, err := config.ParseReviewTimeout(rawTimeout)
+		if err != nil {
+			return opts, 0, errs.NewUsage(err.Error())
+		}
+		opts.Timeout = canonicalTimeout
+		timeout = d
+	}
+	opts.Base = strings.TrimSpace(opts.Base)
+	if err := validateModeFlags(opts.Mode, opts.Base, opts.Extract, opts.AllowRepoMCP); err != nil {
+		return opts, 0, err
+	}
+	var err error
+	opts.FailOn, err = validateFailOn(opts.FailOn)
+	if err != nil {
+		return opts, 0, err
+	}
+	opts.Agents = resolveAgentList(opts)
+	if err := validateAgentNames(opts.Agents); err != nil {
+		return opts, 0, err
+	}
+	opts.Agent = opts.Agents[0]
+	if err := validateCodeModeAgents(opts); err != nil {
+		return opts, 0, err
+	}
+	if err := validateRepoMCPAgents(opts); err != nil {
+		return opts, 0, err
+	}
+	return opts, timeout, nil
+}
+
 func validateCLIFlags(opts Options) error {
 	if opts.PrintSchema {
 		return validatePrintSchemaFlags(opts)
 	}
-	if _, err := validateFailOn(opts.FailOn); err != nil {
-		return err
-	}
-	mode := opts.Mode
-	if mode == "" {
-		mode = "code"
-	}
-	if mode != "code" && mode != "factcheck" {
-		return errs.NewUsage("invalid --mode: " + mode + " (expected code or factcheck)")
-	}
-	cliModel := strings.TrimSpace(opts.Model)
-	cliEffort := strings.TrimSpace(opts.Effort)
-	if cliModel != "" && !config.IsValidReviewModel(cliModel) {
-		return errs.NewUsage("invalid --model value: must be non-empty without leading '-' or control characters")
-	}
-	if cliEffort != "" {
-		if !config.IsValidReviewEffort(cliEffort) {
-			return errs.NewUsage("invalid --effort: " + cliEffort + " (expected none, low, medium, high, xhigh, or max)")
-		}
-		if cliModel != "" && config.HasModelEffortSuffix(cliModel) {
-			return errs.NewUsage("cannot combine --effort with effort-suffixed --model " + cliModel)
-		}
-	}
-	if rawTimeout := strings.TrimSpace(opts.Timeout); rawTimeout != "" {
-		if _, _, err := config.ParseReviewTimeout(rawTimeout); err != nil {
-			return errs.NewUsage(err.Error())
-		}
-	}
-	if err := validateModeFlags(mode, strings.TrimSpace(opts.Base), opts.Extract, opts.AllowRepoMCP); err != nil {
-		return err
-	}
-	opts.Mode = mode
-	opts.Agents = resolveAgentList(opts)
-	if err := validateCodeModeAgents(opts); err != nil {
-		return err
-	}
-	return validateRepoMCPAgents(opts)
+	_, _, err := validateOptionsShared(opts, false)
+	return err
 }
 
 func applyReviewConfig(opts Options, cfg config.ReviewConfig) Options {
@@ -210,52 +257,7 @@ func applyReviewConfig(opts Options, cfg config.ReviewConfig) Options {
 }
 
 func normalizeOptions(opts Options) (Options, time.Duration, error) {
-	if opts.Mode == "" {
-		opts.Mode = "code"
-	}
-	if opts.Mode != "code" && opts.Mode != "factcheck" {
-		return opts, 0, errs.NewUsage("invalid --mode: " + opts.Mode + " (expected code or factcheck)")
-	}
-	opts.Model = strings.TrimSpace(opts.Model)
-	if opts.Model == "" {
-		opts.Model = config.DefaultReviewModel
-	}
-	opts.Effort = strings.TrimSpace(opts.Effort)
-	if opts.Effort != "" {
-		if !config.IsValidReviewEffort(opts.Effort) {
-			return opts, 0, errs.NewUsage("invalid --effort: " + opts.Effort + " (expected none, low, medium, high, xhigh, or max)")
-		}
-		if config.HasModelEffortSuffix(opts.Model) {
-			return opts, 0, errs.NewUsage("cannot combine --effort with effort-suffixed --model " + opts.Model)
-		}
-	} else if !config.HasModelEffortSuffix(opts.Model) {
-		opts.Effort = config.DefaultReviewEffort
-	}
-	if strings.TrimSpace(opts.Timeout) == "" {
-		opts.Timeout = config.DefaultReviewTimeout
-	}
-	canonicalTimeout, timeout, err := config.ParseReviewTimeout(opts.Timeout)
-	if err != nil {
-		return opts, 0, errs.NewUsage(err.Error())
-	}
-	opts.Timeout = canonicalTimeout
-	opts.Base = strings.TrimSpace(opts.Base)
-	if err := validateModeFlags(opts.Mode, opts.Base, opts.Extract, opts.AllowRepoMCP); err != nil {
-		return opts, 0, err
-	}
-	opts.FailOn, err = validateFailOn(opts.FailOn)
-	if err != nil {
-		return opts, 0, err
-	}
-	opts.Agents = resolveAgentList(opts)
-	opts.Agent = opts.Agents[0]
-	if err := validateCodeModeAgents(opts); err != nil {
-		return opts, 0, err
-	}
-	if err := validateRepoMCPAgents(opts); err != nil {
-		return opts, 0, err
-	}
-	return opts, timeout, nil
+	return validateOptionsShared(opts, true)
 }
 
 func validateCodeModeAgents(opts Options) error {

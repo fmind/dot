@@ -11,10 +11,7 @@ if status is-interactive
     set -g fish_key_bindings fish_hybrid_key_bindings
 
     if test -f "$__fish_config_dir/themes/fmind.theme"; and test -r "$__fish_config_dir/themes/fmind.theme"
-        while read -l key val
-            string match -qr '^(#|$)' -- $key; and continue
-            set -g -- $key (string split --no-empty ' ' -- $val)
-        end <"$__fish_config_dir/themes/fmind.theme"
+        fish_config theme choose fmind
     end
 
     command -q mise; and mise activate fish | source

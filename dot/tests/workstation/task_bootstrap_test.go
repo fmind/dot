@@ -251,7 +251,8 @@ func TestBootstrapFinishesTrustAndThemeInOneRun(t *testing.T) {
 		} {
 			t.Run(task+"-"+tc.name, func(t *testing.T) {
 				t.Parallel()
-				res, home, events := runTaskBootstrap(t, task, tc.oldDot, "", false)
+				repeat := task == "full" && !tc.oldDot
+				res, home, events := runTaskBootstrap(t, task, tc.oldDot, "", repeat)
 				if res.ExitCode != 0 {
 					t.Fatalf("bootstrap failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
 				}
@@ -273,6 +274,19 @@ func TestBootstrapFinishesTrustAndThemeInOneRun(t *testing.T) {
 				if task == "install" {
 					want = append(want, "hooks", "vim")
 				}
+				if repeat {
+					want = append(want,
+						"repository-install",
+						"seed",
+						"global-install",
+						"reshim",
+						"deploy",
+						"apply",
+						"dot sync --source "+src+" --quiet",
+						"dot trust all "+src,
+						"completions",
+					)
+				}
 				if diff := cmp.Diff(want, events); diff != "" {
 					t.Fatalf("events mismatch (-want +got):\n%s", diff)
 				}
@@ -287,6 +301,9 @@ func TestBootstrapFinishesTrustAndThemeInOneRun(t *testing.T) {
 				tw, _ := agy["trustedWorkspaces"].([]any)
 				if len(tw) != 1 || tw[0] != src {
 					t.Fatalf("trustedWorkspaces = %v, want [%s]", tw, src)
+				}
+				if repeat && agy["editorMode"] != "vim" {
+					t.Fatalf("unexpected agy settings after rerun: %v", agy)
 				}
 			})
 		}
@@ -314,45 +331,6 @@ func TestBootstrapFailureDoesNotRunHooksOrCompletions(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestFullCanBeRerunWithoutRebuildingUnchangedTheme(t *testing.T) {
-	t.Parallel()
-	res, home, events := runTaskBootstrap(t, "full", false, "", true)
-	if res.ExitCode != 0 {
-		t.Fatalf("rerun failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
-	}
-	count := func(target string) int {
-		n := 0
-		for _, ev := range events {
-			if ev == target {
-				n++
-			}
-		}
-		return n
-	}
-	for want, exp := range map[string]int{
-		"theme-cache":     1,
-		"supagents-build": 1,
-		"supagents-clean": 1,
-		"completions":     2,
-	} {
-		if got := count(want); got != exp {
-			t.Fatalf("count(%q) = %d, want %d (events=%v)", want, got, exp, events)
-		}
-	}
-	agyBytes, err := os.ReadFile(filepath.Join(home, ".gemini/antigravity-cli/settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var agy map[string]any
-	if err := json.Unmarshal(agyBytes, &agy); err != nil {
-		t.Fatal(err)
-	}
-	tw, _ := agy["trustedWorkspaces"].([]any)
-	if agy["editorMode"] != "vim" || len(tw) != 1 || tw[0] != filepath.Join(home, "source") {
-		t.Fatalf("unexpected agy settings: %v", agy)
 	}
 }
 

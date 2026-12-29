@@ -50,4 +50,3 @@ Classify every study first as exploratory/descriptive, observational/causal, or 
 - [marimo](marimo.md)
 - [polars](polars.md)
 - [sql](../../sql/SKILL.md)
-- [subagent](../../subagent/SKILL.md)

@@ -12,11 +12,11 @@ var (
 	ansiRe          = regexp.MustCompile(`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[\x20-\x2f]*[\x40-\x7e]`)
 	pemBlockRe      = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----`)
 	pemTruncRe      = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[^"]*`)
-	jsonKVSecretRe  = regexp.MustCompile(`(?i)("(?:(?:[a-z0-9]+_)?(?:access_token|refresh_token|id_token|token|client_secret|api_key|apikey|x-api-key|private_key|authorization|proxy[-_]authorization|cookie|set-cookie)|key)"\s*:\s*")((?:\\.|[^"\\\r\n])*)(")`)
-	headerSecretRe  = regexp.MustCompile(`(?im)(^|[^A-Za-z0-9_"'])((?:[a-z0-9]+_)?(?:authorization|proxy[-_]authorization|cookie|set-cookie))(\s*:\s*)([^\r\n]+)`)
+	jsonKVSecretRe  = regexp.MustCompile(`(?i)("(?:(?:[a-z0-9]+_)*(?:access_token|refresh_token|id_token|token|client_secret|secret|password|passwd|passphrase|api_key|apikey|x-api-key|x-goog-api-key|private_key|authorization|proxy[-_]authorization|cookie|set-cookie)|key)"\s*:\s*")((?:\\.|[^"\\\r\n])*)(")`)
+	headerSecretRe  = regexp.MustCompile(`(?im)(^|[^A-Za-z0-9_"'])((?:[a-z0-9]+_)*(?:authorization|proxy[-_]authorization|cookie|set-cookie|x-api-key|x-goog-api-key|x-auth-token))(\s*:\s*)([^\r\n]+)`)
 	bearerRe        = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+`)
 	credentialURLRe = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/\s?#]+@`)
-	tokenKVRe       = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])((?:[a-z0-9]+_)?(?:access_token|refresh_token|id_token|token|client_secret|api_key|apikey|x-api-key|private_key|authorization|proxy[-_]authorization|cookie|set-cookie)|key)((?:\\*["'])?\s*[:=]\s*(?:\\*["'])?)(?:\\+[^"'\\\s]|[^\s"',;&}\\])*[^\s"',;&}\\:]`)
+	tokenKVRe       = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])((?:[a-z0-9]+_)*(?:access_token|refresh_token|id_token|token|client_secret|secret|password|passwd|passphrase|api_key|apikey|x-api-key|x-goog-api-key|private_key|authorization|proxy[-_]authorization|cookie|set-cookie)|key)((?:\\*["'])?\s*[:=]\s*(?:\\*["'])?)(?:\\+[^"'\\\s]|[^\s"',;&}\\])*[^\s"',;&}\\:]`)
 	prefixedTokenRe = regexp.MustCompile(
 		`(^|[^A-Za-z0-9])(?:(?:gh[opsur]_|github_pat_|glpat-|sk-|xai-|pypi-|hf_|npm_)[A-Za-z0-9_+/=-]{20,}` +
 			`|xox[abprs]-[A-Za-z0-9_+/=-]{10,}|AIza[A-Za-z0-9_+/=-]{35,}|ya29\.[A-Za-z0-9._-]{20,}` +
@@ -199,6 +199,20 @@ func DiagnosticTail(text string, limit int) string {
 	return "…" + strings.TrimLeftFunc(string(runes[len(runes)-(limit-1):]), unicode.IsSpace)
 }
 
+func truncateFirstDiagnosticLine(line string, contentBudget int) string {
+	const ellipsis = "…"
+	cut := contentBudget
+	suffix := ""
+	if contentBudget >= len(ellipsis) {
+		cut = contentBudget - len(ellipsis)
+		suffix = ellipsis
+	}
+	for cut > 0 && !utf8.RuneStart(line[cut]) {
+		cut--
+	}
+	return line[:cut] + suffix
+}
+
 // DiagnosticBlock redacts text, strips ANSI/control chars, trims outer blank lines, and caps output to maxLines and maxBytes.
 func DiagnosticBlock(text string, maxLines, maxBytes int) string {
 	if maxLines <= 0 {
@@ -216,28 +230,27 @@ func DiagnosticBlock(text string, maxLines, maxBytes int) string {
 	var kept []string
 	usedBytes := 0
 	truncated := 0
+	// Reserve budget for the truncation marker so the joined block never exceeds maxBytes.
+	maxSuffixBytes := len("\n... (truncated " + strconv.Itoa(len(lines)) + " more lines)")
+	contentBudget := maxBytes
+	if len(lines) > 1 && maxBytes > maxSuffixBytes {
+		contentBudget = maxBytes - maxSuffixBytes
+	}
 	for i, line := range lines {
 		if len(kept) >= maxLines {
 			truncated = len(lines) - i
 			break
 		}
-		lineBytes := len(line) + 1
-		if len(kept) > 0 && usedBytes+lineBytes > maxBytes {
+		lineBytes := len(line)
+		if len(kept) > 0 {
+			lineBytes++
+		}
+		if len(kept) > 0 && usedBytes+lineBytes > contentBudget {
 			truncated = len(lines) - i
 			break
 		}
-		if len(kept) == 0 && len(line) > maxBytes {
-			const ellipsis = "…"
-			cut := maxBytes
-			suffix := ""
-			if maxBytes >= len(ellipsis) {
-				cut = maxBytes - len(ellipsis)
-				suffix = ellipsis
-			}
-			for cut > 0 && !utf8.RuneStart(line[cut]) {
-				cut--
-			}
-			kept = append(kept, line[:cut]+suffix)
+		if len(kept) == 0 && len(line) > contentBudget {
+			kept = append(kept, truncateFirstDiagnosticLine(line, contentBudget))
 			truncated = len(lines) - 1
 			break
 		}
@@ -245,7 +258,29 @@ func DiagnosticBlock(text string, maxLines, maxBytes int) string {
 		usedBytes += lineBytes
 	}
 	if truncated > 0 {
-		kept = append(kept, "... (truncated "+strconv.Itoa(truncated)+" more lines)")
+		marker := "... (truncated " + strconv.Itoa(truncated) + " more lines)"
+		if usedBytes+1+len(marker) <= maxBytes {
+			kept = append(kept, marker)
+		}
 	}
 	return strings.Join(kept, "\n")
+}
+
+// ShellQuote formats arg safely for POSIX shell display using single quotes when needed.
+func ShellQuote(arg string) string {
+	if arg == "" {
+		return "''"
+	}
+	safe := true
+	for i := range len(arg) {
+		c := arg[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && !strings.ContainsRune("_@%+=:,./-", rune(c)) {
+			safe = false
+			break
+		}
+	}
+	if safe {
+		return arg
+	}
+	return "'" + strings.ReplaceAll(arg, "'", `'"'"'`) + "'"
 }

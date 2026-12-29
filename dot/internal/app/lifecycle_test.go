@@ -7,8 +7,6 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/urfave/cli/v3"
-
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 )
@@ -27,47 +25,6 @@ func TestSignalContextAndExitCodeForSignal(t *testing.T) {
 	cancel()
 	if code, msg, ok := app.ExitCodeForSignal(plainCtx); ok || code != 0 || msg != "" {
 		t.Fatalf("non-signal cancel = (%d, %q, %v), want (0, %q, false)", code, msg, ok, "")
-	}
-}
-
-func TestNoArgs(t *testing.T) {
-	t.Parallel()
-
-	runWith := func(args []string, hint string) error {
-		t.Helper()
-		var got error
-		cmd := &cli.Command{
-			Name: "demo",
-			Action: func(_ context.Context, c *cli.Command) error {
-				got = app.NoArgs(c, hint)
-				return nil
-			},
-		}
-		if err := cmd.Run(t.Context(), append([]string{"demo"}, args...)); err != nil {
-			t.Fatalf("cmd.Run: %v", err)
-		}
-		return got
-	}
-
-	if err := runWith(nil, ""); err != nil {
-		t.Fatalf("expected nil for 0 args, got %v", err)
-	}
-	if _, ok := errors.AsType[*errs.UsageError](runWith([]string{"extra"}, "")); !ok {
-		t.Fatal("expected usage error for extra arg")
-	}
-	if u, ok := errors.AsType[*errs.UsageError](runWith([]string{"extra"}, "custom hint")); !ok || u.Error() != "custom hint" {
-		t.Fatalf("expected custom hint usage error, got (%v, %v)", u, ok)
-	}
-}
-
-func TestCaptureCommandNotFound(t *testing.T) {
-	t.Parallel()
-
-	var unknown string
-	cb := app.CaptureCommandNotFound(&unknown)
-	cb(t.Context(), &cli.Command{Name: "demo"}, "missing")
-	if unknown != "missing" {
-		t.Fatalf("unknown = %q, want %q", unknown, "missing")
 	}
 }
 

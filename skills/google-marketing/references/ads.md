@@ -9,9 +9,30 @@ Audit paid acquisition, query **GAQL** reports, and prepare changes safely witho
 
 ## Setup & Project-Scoped MCP
 
-- Register the official `googleads/google-ads-mcp` server strictly in `.agents/mcp_config.json` per [mcp-setup](../../agent-harnesses/references/mcp-setup.md), using local `stdio` with ADC or Streamable HTTP behind an OAuth proxy.
-- Store `developer-token`, OAuth credentials, and `login-customer-id` inside `dot secret` or Secret Manager, never on argv, in chat logs, or in Git.
+- Register `googleads/google-ads-mcp` project-scoped per [mcp-setup](../../agent-harnesses/references/mcp-setup.md), using local `stdio` with isolated `adwords` credentials outside `~/.config/gcloud`.
+- Inject `GOOGLE_ADS_DEVELOPER_TOKEN` and `GOOGLE_ADS_LOGIN_CUSTOMER_ID` via `dot secret`, never on argv, in chat logs, or in Git.
 - Start with read-only **GAQL** queries (`search_stream`) scoped to explicit date ranges and `LIMIT` bounds.
+
+```json
+{
+  "mcpServers": {
+    "google-ads": {
+      "command": "dot",
+      "args": [
+        "secret",
+        "exec",
+        "GOOGLE_ADS_DEVELOPER_TOKEN",
+        "GOOGLE_ADS_LOGIN_CUSTOMER_ID",
+        "--",
+        "uvx",
+        "--from",
+        "google-ads-mcp==<version>",
+        "google-ads-mcp"
+      ]
+    }
+  }
+}
+```
 
 ```sql
 -- Top campaign spend and conversions (read-only GAQL, bounded date window):
@@ -44,7 +65,7 @@ LIMIT 25
 ## Measurement & Unit Economics
 
 - Convert `cost_micros` by dividing by `1_000_000` and state currency explicitly.
-- Enforce consistent UTM parameters (`utm_source`, `utm_medium`, `utm_campaign`) and pair **Enhanced Conversions** or offline CRM conversion imports with **Consent Mode v2** per [tagging-consent](tagging-consent.md).
+- Enforce consistent UTM parameters (`utm_source`, `utm_medium`, `utm_campaign`) and pair **Enhanced Conversions** or offline CRM conversion imports with **Consent Mode v2** per [analytics-gsc](analytics-gsc.md#tag-manager--consent-mode-v2-eu--cnil).
 - Judge ROAS, CAC, and experiment lift with confidence intervals and holdouts per [mlops/analytics](../../mlops/references/analytics.md) and exact decimal math per [finops](../../estimate/references/finops.md).
 
 ## Gotchas
@@ -57,5 +78,5 @@ LIMIT 25
 
 - [google-ads-mcp](https://github.com/googleads/google-ads-mcp)
 - [Google Ads API](https://developers.google.com/google-ads/api/docs/start)
-- [tagging-consent](tagging-consent.md)
+- [analytics-gsc](analytics-gsc.md)
 - [finops](../../estimate/references/finops.md)

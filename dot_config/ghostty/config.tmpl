@@ -33,5 +33,5 @@ gtk-single-instance = true
 linux-cgroup = never
 {{- end }}
 
-# Launch Fish through mise shims (shims.untrusted_config = "skip" keeps startup non-blocking).
-command = {{ joinPath .chezmoi.homeDir ".local/share/mise/shims/fish" | quote }}
+# Launch Fish directly from mise installs (falling back to shims) to skip shim overhead.
+command = {{ joinPath .chezmoi.homeDir ".local/bin/dot-fish" | quote }}

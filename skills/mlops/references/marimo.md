@@ -16,7 +16,7 @@ Install upstream skills only after vetting per [vendor-skills](../../agent-harne
 - Declare `marimo` in `[dependency-groups] dev` or run standalone PEP 723 notebooks.
 - Keep typed business logic in `src/` modules called from thin cells because `ty` cannot type-check untyped `@app.cell` parameters.
 - Prefer a plain script when reactivity is unneeded, and keep loopback binding plus token auth enabled.
-- In foundation repos, add `"notebooks/**/*.py" = ["ANN", "B018", "D100", "PLC0415"]` under `[tool.ruff.lint.per-file-ignores]` for display expressions and cell parameters.
+- In foundation repos, add `"notebooks/**/*.py" = ["ANN", "B018", "D100", "N803", "PLC0415"]` under `[tool.ruff.lint.per-file-ignores]` for display expressions and cell parameters.
 
 ```bash
 marimo edit --watch notebook.py

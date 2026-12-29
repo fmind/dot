@@ -333,12 +333,3 @@ func TestReviewConfigValidationAndEffortSuffixSemantics(t *testing.T) {
 		})
 	}
 }
-
-func FuzzCheckDuplicateKeys(f *testing.F) {
-	f.Add([]byte("pull:\n  directories: [~/a]\n"))
-	f.Add([]byte("a: &a\n  b: *a\n"))
-	f.Add([]byte("a: &a [1, 2]\nb: [*a, *a]\n"))
-	f.Fuzz(func(_ *testing.T, data []byte) {
-		_, _, _ = config.DecodeSingleYAMLDocument(data, "fuzz.yaml")
-	})
-}

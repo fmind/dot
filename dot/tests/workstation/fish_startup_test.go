@@ -206,7 +206,7 @@ func TestThemeFishLoadsFmindColorsWithoutErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	themeFile := filepath.Join(themeDir, "fmind.theme")
-	content := "# comment\n\nfish_color_command 174ea6\nfish_color_keyword 174ea6 --bold\nfish_color_valid_path --underline\nfish_pager_color_background --background=ffffff\n"
+	content := "# comment\n\nfish_color_operator\nfish_color_command 174ea6\nfish_color_keyword 174ea6 --bold\nfish_color_valid_path --underline\nfish_pager_color_background --background=ffffff\n"
 	if err := os.WriteFile(themeFile, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestFzfFishSetsThemeFileOnlyWhenPresent(t *testing.T) {
 				}
 			}
 			env := testkit.EnvWithout(testkit.BaseEnv(t, home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config")), "FZF_DEFAULT_OPTS_FILE")
-			res := runFishNoCfg(t, `source dot_config/fish/conf.d/env.fish; set -q FZF_DEFAULT_OPTS_FILE; and echo "file=$FZF_DEFAULT_OPTS_FILE"; echo "cmd=$FZF_CTRL_T_COMMAND"; echo "t=$FZF_CTRL_T_OPTS"; echo "c=$FZF_ALT_C_OPTS"`, fishOpts{env: env})
+			res := runFishNoCfg(t, `source dot_config/fish/conf.d/env.fish; set -q FZF_DEFAULT_OPTS_FILE; and echo "file=$FZF_DEFAULT_OPTS_FILE"; echo "cmd=$FZF_CTRL_T_COMMAND"; echo "t=$FZF_CTRL_T_OPTS"; echo "c=$FZF_ALT_C_OPTS"`, fishOpts{env: env, interactive: true})
 			if res.ExitCode != 0 || res.Stderr != "" {
 				t.Fatalf("fzf.fish failed: %+v", res)
 			}
@@ -358,5 +358,33 @@ func TestFishEnvRepairsBrokenShellAndPreservesValidLoginShell(t *testing.T) {
 	})
 	if preserved.Stdout != "/bin/sh" {
 		t.Fatalf("preserved SHELL = %q, want /bin/sh", preserved.Stdout)
+	}
+}
+
+func TestDotFishLauncherLayoutsAndFallback(t *testing.T) {
+	t.Parallel()
+	launcher := filepath.Join(testkit.RepoRoot(t), "dot_local/bin/executable_dot-fish")
+	for _, tc := range []struct {
+		name string
+		rel  string
+	}{
+		{"linux_binary", "installs/fish/latest/fish"},
+		{"macos_usr_local", "installs/fish/latest/usr/local/bin/fish"},
+		{"shim_fallback", "shims/fish"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tmp := t.TempDir()
+			dataDir := filepath.Join(tmp, "mise")
+			target := filepath.Join(dataDir, filepath.FromSlash(tc.rel))
+			testkit.WriteExecutable(t, target, "#!/bin/sh\nprintf '%s:%s\\n' "+tc.name+" \"$*\"\n", 0o755)
+			res := testkit.Run(t, testkit.RunOpts{
+				Env:     []string{"HOME=" + tmp, "MISE_DATA_DIR=" + dataDir, "PATH=/usr/bin:/bin"},
+				Timeout: 10 * time.Second,
+			}, launcher, "-c", "true")
+			if res.ExitCode != 0 || strings.TrimSpace(res.Stdout) != tc.name+":-c true" {
+				t.Fatalf("%s launcher = %+v", tc.name, res)
+			}
+		})
 	}
 }

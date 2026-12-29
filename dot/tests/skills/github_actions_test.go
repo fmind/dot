@@ -105,7 +105,7 @@ func TestCITemplateSupportsReusableNonEditableReleaseGating(t *testing.T) {
 				hasModDownload = true
 			}
 			if strings.Contains(run, "mise run vuln") {
-				t.Fatalf("ci-go.yml must stay offline (vuln belongs in security-go.yml): %s", run)
+				t.Fatalf("ci-go.yml must stay offline (vuln belongs in security.yml): %s", run)
 			}
 			if strings.Contains(run, "@latest") {
 				t.Fatalf("ci-go.yml must not use @latest: %s", run)
@@ -132,45 +132,53 @@ func TestCITemplateSupportsReusableNonEditableReleaseGating(t *testing.T) {
 	}
 }
 
-func TestGoSecurityAndGoreleaserTemplatesPinAndAttest(t *testing.T) {
+func TestSecurityAndGoreleaserTemplatesPinAndAttest(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	canonical := testkit.CanonicalMiseVersion(t)
 
-	secGo := readYAMLMap(t, filepath.Join(root, "skills/github/references/ci-cd/templates/security-go.yml"))
-	if env, _ := secGo["env"].(map[string]any); env["GOTOOLCHAIN"] != "local" {
-		t.Fatal("security-go.yml missing GOTOOLCHAIN=local")
+	sec := readYAMLMap(t, filepath.Join(root, "skills/github/references/ci-cd/templates/security.yml"))
+	secEnv, _ := sec["env"].(map[string]any)
+	if secEnv["GOTOOLCHAIN"] != "local" || secEnv["MISE_LOCKED"] != "1" || secEnv["MISE_LOCKED_VERIFY_PROVENANCE"] != "1" || secEnv["UV_LOCKED"] != "1" {
+		t.Fatalf("security.yml unexpected env: %v", secEnv)
 	}
-	secJobs, _ := secGo["jobs"].(map[string]any)
+	secJobs, _ := sec["jobs"].(map[string]any)
 	secScan, _ := secJobs["scan"].(map[string]any)
 	secSteps, _ := secScan["steps"].([]any)
-	foundSetup, foundSecure := false, false
+	foundSetup, foundSecure, foundHistory := false, false, false
 	for _, raw := range secSteps {
 		s, _ := raw.(map[string]any)
 		if uses, ok := s["uses"].(string); ok && strings.HasPrefix(uses, "jdx/mise-action@") {
 			foundSetup = true
 			w, _ := s["with"].(map[string]any)
 			cache, hasCache := w["cache"].(bool)
-			if _, hasVer := w["version"]; hasVer || w["min_version"] != canonical || w["minimum_release_age"] != "2d" || w["install_args"] != "--locked -- arbitre betterleaks go shellcheck" || !hasCache || cache {
-				t.Fatalf("security-go.yml bad mise-action: %v", w)
+			if _, hasVer := w["version"]; hasVer || w["min_version"] != canonical || w["minimum_release_age"] != "2d" || w["install_args"] != "--locked" || !hasCache || cache {
+				t.Fatalf("security.yml bad mise-action: %v", w)
 			}
 		}
 		if run, ok := s["run"].(string); ok {
+			if strings.Contains(run, "--include=history,merges,commit-messages,tag-messages") {
+				foundHistory = true
+			}
 			if run == "mise run secure" {
 				foundSecure = true
+				sEnv, _ := s["env"].(map[string]any)
+				if sEnv["GH_TOKEN"] == nil || sEnv["GITHUB_TOKEN"] == nil {
+					t.Fatalf("security.yml secure step must pass both GH_TOKEN and GITHUB_TOKEN: %v", sEnv)
+				}
 			}
 			if strings.Contains(run, "@latest") {
-				t.Fatalf("security-go.yml must not use @latest: %s", run)
+				t.Fatalf("security.yml must not use @latest: %s", run)
 			}
 		}
 	}
-	if !foundSetup || !foundSecure {
-		t.Fatalf("security-go.yml missing setup=%v secure=%v", foundSetup, foundSecure)
+	if !foundSetup || !foundSecure || !foundHistory {
+		t.Fatalf("security.yml missing setup=%v secure=%v history=%v", foundSetup, foundSecure, foundHistory)
 	}
 
 	cdGo := readYAMLMap(t, filepath.Join(root, "skills/github/references/ci-cd/templates/cd-goreleaser.yml"))
-	if env, _ := cdGo["env"].(map[string]any); env["GOTOOLCHAIN"] != "local" {
-		t.Fatal("cd-goreleaser.yml missing GOTOOLCHAIN=local")
+	if env, _ := cdGo["env"].(map[string]any); env["GOTOOLCHAIN"] != "local" || env["MISE_LOCKED_VERIFY_PROVENANCE"] != "1" {
+		t.Fatalf("cd-goreleaser.yml bad env: %v", env)
 	}
 	relJobs, _ := cdGo["jobs"].(map[string]any)
 	rel, _ := relJobs["release"].(map[string]any)
@@ -187,7 +195,7 @@ func TestGoSecurityAndGoreleaserTemplatesPinAndAttest(t *testing.T) {
 		if strings.HasPrefix(uses, "jdx/mise-action@") {
 			w, _ := s["with"].(map[string]any)
 			cache, hasCache := w["cache"].(bool)
-			if _, hasVer := w["version"]; hasVer || w["min_version"] != canonical || w["minimum_release_age"] != "2d" || w["install_args"] != "--locked -- go goreleaser" || !hasCache || cache {
+			if _, hasVer := w["version"]; hasVer || w["min_version"] != canonical || w["minimum_release_age"] != "2d" || w["install_args"] != "--locked -- gh go goreleaser" || !hasCache || cache {
 				t.Fatalf("cd-goreleaser.yml bad mise-action: %v", w)
 			}
 		}
@@ -211,6 +219,9 @@ func TestGoSecurityAndGoreleaserTemplatesPinAndAttest(t *testing.T) {
 	}
 	if uploadIdx < 0 || attestIdx <= uploadIdx || publishIdx <= attestIdx || proxyIdx <= publishIdx {
 		t.Fatalf("cd-goreleaser.yml bad ordering: upload=%d attest=%d publish=%d proxy=%d", uploadIdx, attestIdx, publishIdx, proxyIdx)
+	}
+	if pubTaps, _ := relJobs["publish-taps"].(map[string]any); pubTaps["if"] != "${{ !contains(github.ref_name, '-') }}" {
+		t.Fatalf("cd-goreleaser.yml publish-taps must skip prereleases: %v", pubTaps["if"])
 	}
 
 	cdLib := readYAMLMap(t, filepath.Join(root, "skills/github/references/ci-cd/templates/cd-go-lib.yml"))
@@ -594,5 +605,55 @@ if name == "gh":
 				t.Fatalf("older release must not move latest: %v", promoted[0])
 			}
 		})
+	}
+}
+
+func TestDocsAndTofuWorkflowContracts(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+
+	docs := readYAMLMap(t, filepath.Join(root, "skills/docs/references/site/templates/docs.yml"))
+	docsEnv, _ := docs["env"].(map[string]any)
+	if docsEnv["MISE_LOCKED"] != "1" || docsEnv["MISE_LOCKED_VERIFY_PROVENANCE"] != "1" || docsEnv["UV_LOCKED"] != "1" {
+		t.Fatalf("docs.yml unexpected env: %v", docsEnv)
+	}
+	docsJobs, _ := docs["jobs"].(map[string]any)
+	docsBuild, _ := docsJobs["build"].(map[string]any)
+	docsDeploy, _ := docsJobs["deploy"].(map[string]any)
+	if docsDeploy["needs"] != "build" {
+		t.Fatalf("docs.yml deploy must need build: %v", docsDeploy)
+	}
+	bSteps, _ := docsBuild["steps"].([]any)
+	var hasClean, hasMalware bool
+	for _, raw := range bSteps {
+		s, _ := raw.(map[string]any)
+		if run, _ := s["run"].(string); strings.Contains(run, "git status --porcelain") {
+			hasClean = true
+		}
+		if sEnv, ok := s["env"].(map[string]any); ok && sEnv["UV_MALWARE_CHECK"] == "1" {
+			hasMalware = true
+		}
+	}
+	if !hasClean || !hasMalware {
+		t.Fatalf("docs.yml missing clean=%v malware=%v", hasClean, hasMalware)
+	}
+
+	tofu := readYAMLMap(t, filepath.Join(root, "skills/infra/references/opentofu/templates/tofu.yml"))
+	tofuEnv, _ := tofu["env"].(map[string]any)
+	if tofuEnv["MISE_LOCKED"] != "1" || tofuEnv["MISE_LOCKED_VERIFY_PROVENANCE"] != "1" {
+		t.Fatalf("tofu.yml unexpected env: %v", tofuEnv)
+	}
+	tofuJobs, _ := tofu["jobs"].(map[string]any)
+	plan, _ := tofuJobs["plan"].(map[string]any)
+	apply, _ := tofuJobs["apply"].(map[string]any)
+	if plan["needs"] != "validate" || apply["needs"] != "plan" {
+		t.Fatalf("tofu.yml job chain broken: plan=%v apply=%v", plan["needs"], apply["needs"])
+	}
+	if apply["environment"] != "production" {
+		t.Fatalf("tofu.yml apply must target production environment: %v", apply["environment"])
+	}
+	applyIf, _ := apply["if"].(string)
+	if !strings.Contains(applyIf, "workflow_dispatch") || !strings.Contains(applyIf, "inputs.apply == true") {
+		t.Fatalf("tofu.yml apply must require manual workflow_dispatch apply=true: %s", applyIf)
 	}
 }

@@ -15,6 +15,7 @@ prefilter = '''
     ".ty_cache/",
     ".venv/",
     "dist/",
+    "site/",
   ])
   || attributes["path"] matches `(?:^|/)__pycache__/`
 )

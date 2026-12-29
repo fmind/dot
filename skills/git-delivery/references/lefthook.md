@@ -17,16 +17,17 @@ Thin Git hooks run fast staged checks on commit and delegate push verification t
 
 ## Principles
 
-- **`pre-commit` (fast, staged)**: Use `glob_matcher: doublestar` with `**/*.{...}` globs (or `file_types` with `exclude` for extensionless scripts).
-- **Staged formatting and scans**: Invoke formatters on `{staged_files}` with `stage_fixed: true`, and scan staged files per [betterleaks](../../code-security/references/betterleaks.md#commands).
-- **`pre-push` (sequential)**: Run offline `mise run check` followed by `mise run test` (or `mise run build` on standalone doc sites).
-- **Direct commands**: Keep every `run:` to one direct tool command or `mise run <task>`, with no inline bash pipes, loops, or hand-picked file lists.
+- **`pre-commit` (fast, staged)**: Use `glob_matcher: doublestar` with parallel `format` and `check` groups, nesting `piped: true` when two jobs share one glob.
+- **Staged formatting and scans**: Set `stage_fixed: true` on each formatter leaf and run direct `betterleaks fs` on `{staged_files}` per [betterleaks](../../code-security/references/betterleaks.md#commands).
+- **`pre-push` (fail-fast sequential)**: Set `piped: true` and run `mise run check` then `mise run test` (or `mise run build` on `docs` sites) so fast checks stop before slower suites start.
+- **Direct commands**: Keep every `run:` to one direct tool command or `mise run <task>`, with no inline bash pipes, loops, `mktemp` wrappers, or hand-picked file lists.
 
 ## Gotchas
 
-- **Use `jobs` instead of `commands`**: `jobs` run sequentially in list order so formatters finish before checks.
+- **Use `jobs` instead of `commands`**: Top-level `jobs` run sequentially so `format` finishes before `check`, while each `group` sets `parallel: true` or `piped: true`.
 - **Partial staging**: Lefthook stashes unstaged hunks during `pre-commit` when `stage_fixed: true` jobs run and restores them afterward.
-- **Extra staged scan**: Pair with `betterleaks stdin --git-diff` if `stage_fixed` is unused or force-staged files under `prefilter`-skipped paths (such as `dist/`) must be scanned pre-commit.
+- **Group-level `stage_fixed` is ignored**: Set `stage_fixed: true` on every leaf formatter job so Lefthook restages fixed files and stashes unstaged hunks before `pre-commit` runs.
+- **`--no-stage-fixed`**: Passing `--no-stage-fixed` disables Lefthook's stash guard so `betterleaks fs` reads the working tree instead of the staged index.
 - **Scrub Git hook env vars**: Unset repo-targeting `GIT_*` env vars in `pre-push` when tests create temp Git repos.
 - **Never pass `--no-verify`**: Fix hook failures per [commit-and-push](commit-and-push.md).
 

@@ -21,16 +21,12 @@ Scan working trees and Git history for secrets using [betterleaks.toml](../templ
 betterleaks config check --config .betterleaks.toml
 # check: working tree incl. untracked:
 betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner
-# security.yml: full history in-process:
-betterleaks git --config .betterleaks.toml --redact=100 --no-banner
-# pre-commit: staged files (matches repo and starter lefthook.yml; Lefthook stashes unstaged hunks when stage_fixed runs):
+# security.yml: full history, merges, commit messages, and tag messages:
+betterleaks git --config .betterleaks.toml --include=history,merges,commit-messages,tag-messages --redact=100 --no-banner
+# pre-commit: staged files (matches repo and starter lefthook.yml, where Lefthook stashes unstaged hunks):
 betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}
-# optional stricter index-only alternative when stage_fixed is unused or force-staged prefilter-skipped paths (e.g. dist/) matter:
-set -o pipefail
-git -c core.quotepath=false diff --cached --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ \
-  | betterleaks stdin --git-diff --config .betterleaks.toml -l warn --redact=100 --no-banner
-# JSONL report (umask 077 to untracked 0600 path outside repo; omit --config only on unguarded fs-only configs or untrusted repos):
-betterleaks git --config .betterleaks.toml --redact=100 --no-banner --silent -o "$REPORT_PATH.jsonl"
+# JSONL report (umask 077 to untracked 0600 path outside repo. Omit --config only on unguarded fs-only configs or untrusted repos):
+betterleaks git --config .betterleaks.toml --include=history,merges,commit-messages,tag-messages --redact=100 --no-banner --silent -o "$REPORT_PATH.jsonl"
 # outgoing text, fail closed:
 betterleaks stdin --redact=100 --no-banner < <file>
 ```

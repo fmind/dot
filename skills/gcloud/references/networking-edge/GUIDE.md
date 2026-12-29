@@ -14,6 +14,7 @@ Pair with [edge-lb.tf](templates/edge-lb.tf), [cloud-run](../cloud-run/GUIDE.md)
 ### 1. Restrict Cloud Run ingress to the load balancer
 
 - Set Cloud Run ingress to `internal-and-cloud-load-balancing` when fronted by a Global External Application Load Balancer (`EXTERNAL_MANAGED`) and Serverless NEG.
+- Note that LB-only ingress blocks direct `*.run.app` candidate probes from public CI runners (`404`), so probe via the LB or internal network instead of [probe-candidate.sh](../cloud-run/templates/probe-candidate.sh).
 - Never leave direct `*.run.app` public ingress open beside **Cloud Armor**, because attackers can bypass WAF and rate limits by hitting the default hostname.
 
 ### 2. Terminate managed TLS and redirect HTTP

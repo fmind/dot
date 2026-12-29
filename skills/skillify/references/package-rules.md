@@ -17,7 +17,10 @@ Keep discovery compact and load procedures on demand.
 
 ## Naming and boundary seams
 
-- **Indexed guides**: Put `name` and double-quoted `description` (`1-180` chars, no parent prefix) in `references/<name>.md` or `references/<name>/GUIDE.md`.
+- **Indexed guides**: Put `name` and `description` (`1-180` chars, no parent prefix, no volatile versions) in `references/<name>.md` or `references/<name>/GUIDE.md`.
+- **Flat multi-file guides**: Flatten single-file dirs to `references/<name>.md` and keep sibling refs at `references/<name>/<file>.md` (never nested `references/<name>/references/`).
+- **Empty dirs and resources**: Keep only `assets/`, `references/`, `scripts/`, and `templates/` with zero empty dirs, symlinks, or executables outside `scripts/`.
+- **Reachability**: Link every resource file from `SKILL.md` directly or transitively, and use `## References` (never `## Task guides`) inside reference guides.
 - **Guide index sync**: Keep indexed guides synced between `<!-- guides:start -->` and `<!-- guides:end -->`.
 - **Plain references**: Keep supporting `references/*.md` free of YAML frontmatter.
 - **Prose vs channel**: [humanize](../../humanize/SKILL.md) owns voice and craft, [write/draft](../../write/references/draft.md) validates story/layout, and [write](../../write/SKILL.md) produces final deliverables.
@@ -34,11 +37,12 @@ Keep discovery compact and load procedures on demand.
 ### Authoring deltas and readability
 
 - **Delta only**: Keep non-obvious flags, quirks, security bounds, scripts, and Fmind defaults, dropping trivia per [vendor-skills](../../agent-harnesses/references/vendor-skills.md).
-- **Durability over churn**: Keep versions in lockfiles and templates, describe current behavior (no release notes, pricing, or live model catalogs), and keep preview flags in one owner.
+- **Durability over churn**: Keep versions in lockfiles and templates, avoiding `vX.Y.Z`, `==X.Y`, `@X.Y`, model IDs, or price units in prose (CI regex gate).
+- **Line density**: Keep prose lines at or below `220` visible characters (CI gate), excluding tables, HTML comments, and fenced code blocks.
 - **Plain readability**: Use `###` subsections of 2-5 one-sentence bullets (zero semicolons, middots, em dashes, or nested parens), fenced commands, and one doc link per bullet.
 
 ## Promotion and portability
 
-- **First-party helpers**: Put reusable stateful helpers with retries, MIME, or read-back checks under `dot tool <domain> <action>` (`github`, `gws`, `mise`).
+- **First-party helpers**: Put reusable stateful helpers with retries, MIME, or read-back checks under `dot tool <domain> <action>` (`github`, `go`, `gws`, `mise`).
 - **Portable scripts**: Keep deterministic math, SVG, and bundling helpers as self-contained `python3 -I` scripts (`3.10+`) or PEP 723 `uv` scripts under `scripts/` or `templates/` without depending on `dot`.
 - **Verify**: Relocate cleanly, update links, wire symlinks via `dot-skills`, and run `mise run check:skills`.

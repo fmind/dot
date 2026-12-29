@@ -2,9 +2,13 @@ package diffcheck
 
 import (
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v4"
+
+	"github.com/fmind/dot/dot/internal/yamlx"
 )
 
 var criticalLinters = []string{
@@ -38,7 +42,9 @@ type golangciConfig struct {
 		SkipFiles []string `yaml:"skip-files"`
 	} `yaml:"run"`
 	Issues struct {
-		ExcludeRules []any `yaml:"exclude-rules"`
+		ExcludeRules       []any `yaml:"exclude-rules"`
+		MaxIssuesPerLinter *int  `yaml:"max-issues-per-linter"`
+		MaxSameIssues      *int  `yaml:"max-same-issues"`
 	} `yaml:"issues"`
 	Linters struct {
 		Default    string   `yaml:"default"`
@@ -59,6 +65,32 @@ type golangciConfig struct {
 				RequireExplanation *bool `yaml:"require-explanation"`
 				RequireSpecific    *bool `yaml:"require-specific"`
 			} `yaml:"nolintlint"`
+			Gosec struct {
+				Excludes []string `yaml:"excludes"`
+				Config   struct {
+					Global struct {
+						Nosec *bool `yaml:"nosec"`
+					} `yaml:"global"`
+				} `yaml:"config"`
+			} `yaml:"gosec"`
+			Depguard struct {
+				Rules map[string]struct {
+					Deny []struct {
+						Pkg string `yaml:"pkg"`
+					} `yaml:"deny"`
+				} `yaml:"rules"`
+			} `yaml:"depguard"`
+			Forbidigo struct {
+				Forbid []any `yaml:"forbid"`
+			} `yaml:"forbidigo"`
+			Govet struct {
+				EnableAll *bool    `yaml:"enable-all"`
+				Enable    []string `yaml:"enable"`
+				Disable   []string `yaml:"disable"`
+			} `yaml:"govet"`
+			Staticcheck struct {
+				Checks []string `yaml:"checks"`
+			} `yaml:"staticcheck"`
 		} `yaml:"settings"`
 	} `yaml:"linters"`
 }
@@ -68,7 +100,14 @@ func parseGolangciYAML(data []byte) (golangciConfig, error) {
 	if len(data) == 0 {
 		return cfg, nil
 	}
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
+	node, ok, err := yamlx.DecodeSingleDocument(data, ".golangci.yml")
+	if err != nil {
+		return cfg, err
+	}
+	if !ok {
+		return cfg, nil
+	}
+	if err := node.Decode(&cfg); err != nil {
 		return cfg, err
 	}
 	return cfg, nil
@@ -173,6 +212,98 @@ func checkNolintlint(base, cur golangciConfig, add func(string)) {
 	}
 }
 
+func rulesRemoved(base, cur []any) bool {
+	counts := make(map[string]int, len(cur))
+	for _, item := range cur {
+		raw, err := yaml.Marshal(item)
+		if err != nil {
+			return true
+		}
+		counts[string(raw)]++
+	}
+	for _, item := range base {
+		raw, err := yaml.Marshal(item)
+		if err != nil {
+			return true
+		}
+		k := string(raw)
+		if counts[k] == 0 {
+			return true
+		}
+		counts[k]--
+	}
+	return false
+}
+
+func checkIssueLimit(label string, base, cur *int, defaultCap int, add func(string)) {
+	if base == nil {
+		return
+	}
+	if cur == nil {
+		if *base == 0 {
+			add(fmt.Sprintf("%s weakened (0 -> default %d)", label, defaultCap))
+		}
+		return
+	}
+	if *base == 0 && *cur > 0 {
+		add(fmt.Sprintf("%s weakened (0 -> %d)", label, *cur))
+	} else if *base > 0 && *cur > 0 && *cur < *base {
+		add(fmt.Sprintf("%s weakened (%d -> %d)", label, *base, *cur))
+	}
+}
+
+func checkRemovedStrings(label string, base, cur []string, add func(string)) {
+	for _, item := range base {
+		if !slices.Contains(cur, item) {
+			add(fmt.Sprintf("removed %s: %s", label, item))
+		}
+	}
+}
+
+func checkLinterSettings(base, cur golangciConfig, add func(string)) {
+	checkIssueLimit("issues.max-issues-per-linter", base.Issues.MaxIssuesPerLinter, cur.Issues.MaxIssuesPerLinter, 50, add)
+	checkIssueLimit("issues.max-same-issues", base.Issues.MaxSameIssues, cur.Issues.MaxSameIssues, 3, add)
+	bs, cs := base.Linters.Settings, cur.Linters.Settings
+	if boolVal(bs.Gosec.Config.Global.Nosec, false) && !boolVal(cs.Gosec.Config.Global.Nosec, false) {
+		add("gosec.config.global.nosec set to false")
+	}
+	compareAddedStrings("linters.settings.gosec.excludes", bs.Gosec.Excludes, cs.Gosec.Excludes, add)
+	for _, ruleName := range slices.Sorted(maps.Keys(bs.Depguard.Rules)) {
+		br := bs.Depguard.Rules[ruleName]
+		cr, exists := cs.Depguard.Rules[ruleName]
+		if !exists {
+			add("removed depguard rule: " + ruleName)
+			continue
+		}
+		var basePkgs, curPkgs []string
+		for _, d := range br.Deny {
+			basePkgs = append(basePkgs, d.Pkg)
+		}
+		for _, d := range cr.Deny {
+			curPkgs = append(curPkgs, d.Pkg)
+		}
+		checkRemovedStrings("depguard."+ruleName+".deny", basePkgs, curPkgs, add)
+	}
+	if len(bs.Forbidigo.Forbid) > 0 && (len(cs.Forbidigo.Forbid) < len(bs.Forbidigo.Forbid) || rulesRemoved(bs.Forbidigo.Forbid, cs.Forbidigo.Forbid)) {
+		add("modified linters.settings.forbidigo.forbid")
+	}
+	if boolVal(bs.Govet.EnableAll, false) && !boolVal(cs.Govet.EnableAll, false) {
+		add("govet.enable-all set to false")
+	}
+	checkRemovedStrings("linters.settings.govet.enable", bs.Govet.Enable, cs.Govet.Enable, add)
+	compareAddedStrings("linters.settings.govet.disable", bs.Govet.Disable, cs.Govet.Disable, add)
+	for _, chk := range bs.Staticcheck.Checks {
+		if !strings.HasPrefix(chk, "-") && !slices.Contains(cs.Staticcheck.Checks, chk) {
+			add("removed linters.settings.staticcheck.checks: " + chk)
+		}
+	}
+	for _, chk := range cs.Staticcheck.Checks {
+		if strings.HasPrefix(chk, "-") && !slices.Contains(bs.Staticcheck.Checks, chk) {
+			add("added linters.settings.staticcheck.checks exclusion: " + chk)
+		}
+	}
+}
+
 // CompareGolangciYAML structurally compares base and working-tree golangci-lint configs for gate weakening.
 func CompareGolangciYAML(path string, baseBytes, curBytes []byte) []Finding {
 	cur, err := parseGolangciYAML(curBytes)
@@ -208,5 +339,6 @@ func CompareGolangciYAML(path string, baseBytes, curBytes []byte) []Finding {
 	compareAddedStrings("run.skip-dirs", base.Run.SkipDirs, cur.Run.SkipDirs, add)
 	compareAddedStrings("run.skip-files", base.Run.SkipFiles, cur.Run.SkipFiles, add)
 	checkNolintlint(base, cur, add)
+	checkLinterSettings(base, cur, add)
 	return out
 }

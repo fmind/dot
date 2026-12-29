@@ -7,7 +7,7 @@ description: "Design CLI contracts (streams, exits, JSON) and build stdlib argpa
 
 Define a stable human and machine CLI contract using stdlib `argparse` (`0` deps, fast cold startup).
 
-Use [external CLI frameworks](references/cli-frameworks.md) only when deeply nested typed command trees outgrow stdlib, while [foundation](../foundation/GUIDE.md) owns packaging.
+Use [external CLI frameworks](cli-frameworks.md) only when deeply nested typed command trees outgrow stdlib, while [foundation](../foundation/GUIDE.md) owns packaging.
 
 ## Defaults for New CLIs
 
@@ -25,9 +25,9 @@ Apply [engineering/cli-contracts](../../../engineering/references/cli-contracts.
 - **Starter code**: Layer onto [foundation](../foundation/GUIDE.md) using [init-cli.py](templates/init-cli.py) at `src/<package>/__init__.py` and [main.py.template](templates/main.py.template) at `src/<package>/__main__.py`.
 - **Default shape**: Keep [init-cli.py](templates/init-cli.py) lean with lazy `--version`, `--color`, `--no-color`, `use_color`/`style`/`write_json`/`write_json_error`, and exit `2` on bare `<slug>`.
 - **No pre-parse scanning**: Stdlib `argparse` owns exit `2` usage errors while `--json` envelopes cover post-parse failures.
-- **Optional helpers**: Drop subparsers for single-command tools, add [completions](references/completions.md) only when needed, and split `formatting.py` past ~200 lines.
+- **Optional helpers**: Drop subparsers for single-command tools, add [completions](completions.md) only when needed, and split `formatting.py` past ~200 lines.
 - **Entry point and tests**: Wire `<slug> = "<package>:main"` under `[project.scripts]`, add `patch = ["subprocess"]` only with `pytest-cov`, and copy [test_smoke.py.template](templates/test_smoke.py.template) and [test_cli.py.template](templates/test_cli.py.template).
-- **Acceptance specs**: Add `pytest-claims` specs under `tests/claims/` per [testing/acceptance](../testing/references/acceptance.md) past tiny utilities.
+- **Acceptance specs**: Add `pytest-claims` specs under `tests/claims/` per [testing/acceptance](../testing/acceptance.md) past tiny utilities.
 - **Qualify**: Document tasks in `AGENTS.md`, pass repo gates, install the wheel in a fresh venv, and check `<slug>`, `python -m <package>`, `--help`, `--version`, and exit `2`.
 
 ```bash
@@ -60,7 +60,7 @@ uv run <slug> greet
 ### Output and startup
 
 - **TTY colors in tests**: Set `NO_COLOR=1` and strip `FORCE_COLOR`, `CLICOLOR_FORCE`, `CLICOLOR`, and `PYTHON_COLORS` in tests.
-- **Tables and completions**: Use [formatting & Fish completions](references/completions.md) without `argcomplete` or `rich`, reserving Rich or Textual with markup disabled on untrusted text for interactive human TUIs.
+- **Tables and completions**: Use [formatting & Fish completions](completions.md) without `argcomplete` or `rich`, reserving Rich or Textual with markup disabled on untrusted text for interactive human TUIs.
 - **Startup latency**: Defer heavy SDKs or cold subcommands with PEP 810 `lazy import`, or `__lazy_modules__` on older minors.
 
 ```bash
@@ -74,5 +74,5 @@ uv run python -X importtime -c 'import <package>'
 - [argparse](https://docs.python.org/3/library/argparse.html)
 - [Command Line Interface Guidelines](https://clig.dev)
 - [NO_COLOR](https://no-color.org/)
-- [External CLI frameworks](references/cli-frameworks.md)
-- [Completions and tables](references/completions.md)
+- [External CLI frameworks](cli-frameworks.md)
+- [Completions and tables](completions.md)

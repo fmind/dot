@@ -11,10 +11,12 @@ Set Height 420
 Set TypingSpeed 35ms
 Set Framerate 15
 Set CursorBlink false
+Set Margin 14
+Set MarginFill "#F1F3F4"
 Source theme.tape
 Type `python3 -c 'print("Hello, Ada!")'`
 Enter
-Sleep 2s
+Wait /Hello, Ada!/
 Screenshot final.png
-# Screenshot captures the next frame; keep recording past the request.
+# Screenshot captures the next frame, so keep recording past the request.
 Sleep 200ms

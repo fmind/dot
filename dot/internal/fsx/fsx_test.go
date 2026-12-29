@@ -418,6 +418,26 @@ func TestWriteAtomicFileExclusiveAndSymlinkParent(t *testing.T) {
 	if err := fsx.WriteAtomicFileExclusive(leafSym, []byte("bad"), 0o600); !errors.Is(err, fsx.ErrSymlink) {
 		t.Fatalf("expected ErrSymlink from exclusive, got %v", err)
 	}
+
+	// WriteRootAtomic creates nested parents, replaces atomically, and rejects leaf symlinks.
+	root, err := os.OpenRoot(realDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	nestedRel := filepath.Join("nested", "cfg.toml")
+	if err := fsx.WriteRootAtomic(root, nestedRel, []byte("a=1\n"), 0o600); err != nil {
+		t.Fatalf("WriteRootAtomic create failed: %v", err)
+	}
+	if err := fsx.WriteRootAtomic(root, nestedRel, []byte("a=2\n"), 0o600); err != nil {
+		t.Fatalf("WriteRootAtomic replace failed: %v", err)
+	}
+	if got, err := root.ReadFile(nestedRel); err != nil || string(got) != "a=2\n" {
+		t.Fatalf("WriteRootAtomic got=(%q, %v), want a=2", got, err)
+	}
+	if err := fsx.WriteRootAtomic(root, "leaf", []byte("bad"), 0o600); !errors.Is(err, fsx.ErrSymlink) {
+		t.Fatalf("WriteRootAtomic expected ErrSymlink, got %v", err)
+	}
 }
 
 func TestRelWithinRejectSymlinkPathHomeAliasAndReadFollowing(t *testing.T) {

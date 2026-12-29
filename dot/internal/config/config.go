@@ -2,10 +2,8 @@
 package config
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -14,19 +12,13 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v4"
-	"go.yaml.in/yaml/v4/plugin/aliasdata"
-	"go.yaml.in/yaml/v4/plugin/loaderlimits"
-	"golang.org/x/sys/unix"
 
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/policy"
+	"github.com/fmind/dot/dot/internal/yamlx"
 )
 
-const (
-	maxYAMLDepth   = 64
-	maxYAMLNodes   = 10000
-	maxConfigBytes = 1024 * 1024
-)
+const maxConfigBytes = 1024 * 1024
 
 var loginProviders = []string{"gcp", "github", "workspace"}
 
@@ -195,24 +187,11 @@ func checkNotExistConfig(resolved string, implicit bool, origErr error) error {
 }
 
 func readConfigFile(resolved string, implicit bool) ([]byte, bool, error) {
-	fd, err := unix.Open(resolved, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	data, err := fsx.ReadRegularFollowingSafe(resolved, "config file", maxConfigBytes)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, false, checkNotExistConfig(resolved, implicit, err)
 		}
-		return nil, false, fmt.Errorf("failed to read config file at %s: %w", resolved, err)
-	}
-	f := os.NewFile(uintptr(fd), resolved)
-	defer func() { _ = f.Close() }()
-	var st unix.Stat_t
-	if err := unix.Fstat(fd, &st); err != nil {
-		return nil, false, fmt.Errorf("failed to read config file at %s: %w", resolved, err)
-	}
-	if st.Mode&unix.S_IFMT != unix.S_IFREG {
-		return nil, false, fmt.Errorf("failed to read config file at %s: not a regular file", resolved)
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxConfigBytes+1))
-	if err != nil {
 		return nil, false, fmt.Errorf("failed to read config file at %s: %w", resolved, err)
 	}
 	if len(data) > maxConfigBytes {
@@ -234,7 +213,7 @@ func LoadInHome(arg, home string) (LoadResult, error) {
 	if !exists {
 		return LoadResult{Path: resolved, Exists: false, Config: Default()}, nil
 	}
-	node, ok, err := DecodeSingleYAMLDocument(data, resolved)
+	node, ok, err := yamlx.DecodeSingleDocument(data, resolved)
 	if err != nil {
 		return LoadResult{}, err
 	}
@@ -246,122 +225,6 @@ func LoadInHome(arg, home string) (LoadResult, error) {
 		return LoadResult{}, fmt.Errorf("invalid config file at %s (validation error): %w; fix %s", resolved, err, resolved)
 	}
 	return LoadResult{Path: resolved, Exists: true, Overrides: overrides, Config: cfg}, nil
-}
-
-var noAliasPlugin = func() *aliasdata.Plugin {
-	p, err := aliasdata.New(aliasdata.WithDisable(true))
-	if err != nil {
-		panic(err)
-	}
-	return p
-}()
-
-// DecodeSingleYAMLDocument parses exactly one YAML document with parse-time depth/alias limits
-// and post-parse duplicate-key, scalar-key, and total node-count enforcement.
-func DecodeSingleYAMLDocument(data []byte, path string) (*yaml.Node, bool, error) {
-	loader, err := yaml.NewLoader(
-		bytes.NewReader(data),
-		yaml.WithPlugin(loaderlimits.New(loaderlimits.DepthValue(maxYAMLDepth))),
-		yaml.WithPlugin(noAliasPlugin),
-	)
-	if err != nil {
-		return nil, false, fmt.Errorf("failed to parse config file at %s: %w", path, err)
-	}
-	var doc yaml.Node
-	if err := loader.Load(&doc); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil, false, nil
-		}
-		return nil, false, formatYAMLLoadError(path, err)
-	}
-	var extra yaml.Node
-	if err := loader.Load(&extra); err == nil {
-		return nil, false, fmt.Errorf("config file at %s must contain exactly one YAML document", path)
-	} else if !errors.Is(err, io.EOF) {
-		return nil, false, formatYAMLLoadError(path, err)
-	}
-	if doc.Kind == yaml.DocumentNode && len(doc.Content) > 0 {
-		root := doc.Content[0]
-		if root.Kind == yaml.ScalarNode && root.Tag == "!!null" {
-			return nil, false, nil
-		}
-		if err := validateYAMLTree(root); err != nil {
-			return nil, false, fmt.Errorf("failed to parse config file at %s: %w", path, err)
-		}
-		return root, true, nil
-	}
-	return nil, false, nil
-}
-
-func formatYAMLLoadError(path string, err error) error {
-	msg := err.Error()
-	if strings.Contains(msg, "exceeded max depth") {
-		return fmt.Errorf("failed to parse config file at %s: exceeds maximum YAML nesting depth (%d)", path, maxYAMLDepth)
-	}
-	if strings.Contains(msg, "aliases are disabled") {
-		return fmt.Errorf("failed to parse config file at %s: YAML aliases are not supported", path)
-	}
-	return fmt.Errorf("failed to parse config file at %s: invalid YAML%s", path, yamlLocation(err))
-}
-
-func yamlLocation(err error) string {
-	if le, ok := errors.AsType[*yaml.LoadError](err); ok && le.Mark.Line > 0 {
-		return fmt.Sprintf(" at line %d, column %d", le.Mark.Line, le.Mark.Column)
-	}
-	return ""
-}
-
-// validateYAMLTree rejects non-string or duplicate mapping keys and excessive node counts recursively.
-func validateYAMLTree(node *yaml.Node) error {
-	nodes := 0
-	return checkYAMLNode(node, nil, &nodes)
-}
-
-func checkYAMLMapping(node *yaml.Node, path []string, nodes *int) error {
-	seen := make(map[string]struct{}, len(node.Content)/2)
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		k, v := node.Content[i], node.Content[i+1]
-		if k.Kind != yaml.ScalarNode || k.Tag != "!!str" {
-			return &ValidationError{Path: path, Reason: "keys must be strings"}
-		}
-		if _, dup := seen[k.Value]; dup {
-			return &ValidationError{Path: appendPath(path, k.Value), Reason: "duplicate YAML key"}
-		}
-		seen[k.Value] = struct{}{}
-		if err := checkYAMLNode(v, appendPath(path, k.Value), nodes); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func checkYAMLNode(node *yaml.Node, path []string, nodes *int) error {
-	if node == nil {
-		return nil
-	}
-	*nodes++
-	if *nodes > maxYAMLNodes {
-		return &ValidationError{Path: path, Reason: fmt.Sprintf("exceeds maximum YAML node count (%d)", maxYAMLNodes)}
-	}
-	switch node.Kind {
-	case yaml.MappingNode:
-		return checkYAMLMapping(node, path, nodes)
-	case yaml.SequenceNode:
-		for i, item := range node.Content {
-			if err := checkYAMLNode(item, appendPath(path, strconv.Itoa(i)), nodes); err != nil {
-				return err
-			}
-		}
-	case yaml.DocumentNode:
-		for _, item := range node.Content {
-			if err := checkYAMLNode(item, path, nodes); err != nil {
-				return err
-			}
-		}
-	default:
-		// Scalar and stream leaf nodes have no mapping keys to check.
-	}
-	return nil
 }
 
 func isYAMLNull(v *yaml.Node) bool {

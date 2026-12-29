@@ -18,7 +18,7 @@ Format selection and brand rules live in [diagrams as code](../../SKILL.md).
 - **Directed verbs, honest topology**: Label only non-obvious edges with short verbs (`read logs`), skip self-evident echoes, and keep real dependencies and failure tiers distinct.
 - **Widescreen first**: Use `flowchart LR` up to 4 horizontal ranks. Switch to `flowchart TB` or two stacked `direction LR` stages at 5+ ranks or past ~3.5x width/height.
 - **Renderer tiers**: Stick to the 5 classic dark-safe types (`flowchart`, `sequenceDiagram`, `classDiagram`, `stateDiagram-v2`, `erDiagram`).
-- Check Zensical dark mode on portable types, and pre-render v13-only types to SVG/PNG (see [features and rendering](references/features-and-rendering.md#diagram-compatibility-v12-vs-v13)).
+- Check Zensical dark mode on portable types, and pre-render v13-only types to SVG/PNG (see [features and rendering](features-and-rendering.md#diagram-compatibility-v12-vs-v13)).
 
 ### 2. Patterns by diagram type
 
@@ -59,8 +59,9 @@ mermaid render diagram.mmd --format svg --warnings > diagram.svg
 
 ### 5. Render in GitHub and Zensical
 
-- **GitHub and Zensical**: Ship inline portable fences. For v13-only types, pair light/dark SVGs via `<picture>` or frame on `#FFFFFF`. Details live in [features and rendering](references/features-and-rendering.md).
-- **Preview and rasterize**: Use `zensical serve` or CLI ASCII, and rasterize SVGs with Typst (`--format png --ppi 192`).
+- **GitHub and Zensical**: Ship inline portable fences. For v13-only types, pair light/dark SVGs via `<picture>` or frame on `#FFFFFF`. Details live in [features and rendering](features-and-rendering.md).
+- **Preview and rasterize**: Use `zensical serve` or CLI ASCII.
+- Rasterize SVGs via Typst with a 1-line wrapper (`#image("diagram.svg")`) and `typst compile --format png --ppi 192`.
 
 ## Gotchas
 
@@ -72,6 +73,6 @@ mermaid render diagram.mmd --format svg --warnings > diagram.svg
 
 ## Documentation
 
-- [Features and rendering](references/features-and-rendering.md)
+- [Features and rendering](features-and-rendering.md)
 - [Mermaid syntax](https://mermaid.js.org/intro/syntax-reference.html)
 - [typst](../typst.md)

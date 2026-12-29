@@ -34,6 +34,9 @@ func TestScanTextEmailsSSHAndTokens(t *testing.T) {
 	if strings.Contains(joined, "secretcorporation") {
 		t.Fatalf("token boundary check failed: %v", hits)
 	}
+	if envHits := scanText("env.txt", "MY_SECRETCORP_TOKEN=1", tokens); !strings.Contains(strings.Join(envHits, "\n"), "SECRETCORP") {
+		t.Fatalf("underscore-delimited token should still trigger: %v", envHits)
+	}
 
 	trailingEmail := "bob@" + "secret.corp"
 	trailing := scanText("dot.txt", "contact: "+trailingEmail+".", tokens)

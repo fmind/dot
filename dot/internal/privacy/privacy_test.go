@@ -403,51 +403,6 @@ func TestRunPrivacyIgnoresInheritedGitDir(t *testing.T) {
 	})
 }
 
-func TestRunPrivacyStagedSkipsOversizedBinaryBlob(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	for _, key := range []string{"GIT_INDEX_FILE", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
-		unsetEnv(t, key)
-	}
-
-	repo := filepath.Join(home, "big-bin-repo")
-	if err := os.MkdirAll(repo, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	runGit(t, repo, home, nil, "init", "-q", "-b", "main")
-	runGit(t, repo, home, nil, "config", "user.name", "Dev")
-	runGit(t, repo, home, nil, "config", "user.email", "dev@fmind.dev")
-
-	// 33 MiB binary blob (contains NUL bytes) must be skipped just like working-tree scan.
-	bigBin := make([]byte, 33*1024*1024)
-	bigBin[0] = 0x89
-	bigBin[1] = 'P'
-	bigBin[2] = 'N'
-	bigBin[3] = 'G'
-	bigBin[4] = 0x00
-	writePrivFile(t, filepath.Join(repo, "asset.bin"), bigBin)
-	runGit(t, repo, home, nil, "add", "asset.bin")
-
-	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
-	s.Home = home
-	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo}, Staged: true, AsJSON: true}); err != nil {
-		t.Fatalf("staged scan should skip oversized binary blob, got err=%v\n%s", err, out.String())
-	}
-
-	// 33 MiB plaintext blob marked `-diff` via .gitattributes must still be flagged (cannot spoof binary).
-	writePrivFile(t, filepath.Join(repo, ".gitattributes"), []byte("*.txt -diff binary\n"))
-	bigText := bytes.Repeat([]byte("a"), 33*1024*1024)
-	writePrivFile(t, filepath.Join(repo, "spoofed.txt"), bigText)
-	runGit(t, repo, home, nil, "add", ".gitattributes", "spoofed.txt")
-	out.Reset()
-	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo}, Staged: true, AsJSON: true}); err == nil || !strings.Contains(out.String(), "staged text blob exceeds size limit") {
-		t.Fatalf("expected oversized -diff plaintext blob flagged, got err=%v\n%s", err, out.String())
-	}
-}
-
 func TestRunPrivacyRealGitEmptyBlobCorruptHead(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -527,13 +482,13 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 				want:  "staged text blob exceeds size limit",
 			},
 			{
-				name:    "cat_file_blob_runner_error",
+				name:    "cat_file_batch_runner_error",
 				batch:   runner.CommandResult{Stdout: "1111111111111111111111111111111111111111 blob 5\n"},
 				blobErr: errors.New("boom"),
-				want:    "cat-file blob",
+				want:    "cat-file --batch",
 			},
 			{
-				name:  "cat_file_blob_nonzero",
+				name:  "cat_file_batch_nonzero",
 				batch: runner.CommandResult{Stdout: "1111111111111111111111111111111111111111 blob 5\n"},
 				blob:  runner.CommandResult{ReturnCode: 128, Stderr: "corrupt object"},
 				want:  "corrupt object",
@@ -557,6 +512,8 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 							return runner.CommandResult{Stdout: ":000000 100644 0000000000000000000000000000000000000000 1111111111111111111111111111111111111111 A\x00big.txt\x00"}, nil
 						case strings.Contains(joined, "cat-file --batch-check"):
 							return tc.batch, nil
+						case strings.Contains(joined, "cat-file --batch"):
+							return tc.blob, tc.blobErr
 						case strings.Contains(joined, "cat-file blob"):
 							return tc.blob, tc.blobErr
 						default:

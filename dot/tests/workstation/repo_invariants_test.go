@@ -12,6 +12,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/buildinfo"
+	"github.com/fmind/dot/dot/internal/repocheck"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -200,24 +201,52 @@ func TestCDWorkflowAndPrivacyRootInvariants(t *testing.T) {
 	lh := readYAMLMap(t, filepath.Join(root, "lefthook.yml"))
 	preCommit, _ := lh["pre-commit"].(map[string]any)
 	lhJobs, _ := preCommit["jobs"].([]any)
-	var foundPrivacy bool
+	var foundPrivacy, checksParallel bool
 	for _, raw := range lhJobs {
 		j, _ := raw.(map[string]any)
-		if j["name"] != "safety checks" {
+		if j["name"] == "format" {
+			grp, _ := j["group"].(map[string]any)
+			subJobs, _ := grp["jobs"].([]any)
+			for _, subRaw := range subJobs {
+				sj, _ := subRaw.(map[string]any)
+				if sj["name"] == "Go templates" {
+					t.Fatal("lefthook.yml must not carry dead Go templates job")
+				}
+			}
+			continue
+		}
+		if j["name"] != "check" {
 			continue
 		}
 		grp, _ := j["group"].(map[string]any)
+		checksParallel, _ = grp["parallel"].(bool)
 		subJobs, _ := grp["jobs"].([]any)
 		for _, subRaw := range subJobs {
 			sj, _ := subRaw.(map[string]any)
-			if sj["name"] == "check privacy" {
+			if sj["name"] == "privacy" {
 				run, _ := sj["run"].(string)
 				foundPrivacy = strings.Contains(run, "privacy --staged -q ..")
 			}
 		}
 	}
+	if !checksParallel {
+		t.Fatal("lefthook.yml check group must set parallel: true")
+	}
 	if !foundPrivacy {
-		t.Fatal("lefthook.yml missing check privacy job with --staged -q ..")
+		t.Fatal("lefthook.yml missing privacy job with --staged -q ..")
+	}
+	prePush, _ := lh["pre-push"].(map[string]any)
+	if piped, _ := prePush["piped"].(bool); !piped {
+		t.Fatalf("lefthook.yml pre-push must set piped: true: %v", prePush)
+	}
+	ppJobs, _ := prePush["jobs"].([]any)
+	if len(ppJobs) != 2 {
+		t.Fatalf("lefthook.yml pre-push jobs len = %d, want 2: %v", len(ppJobs), ppJobs)
+	}
+	pp0, _ := ppJobs[0].(map[string]any)
+	pp1, _ := ppJobs[1].(map[string]any)
+	if pp0["name"] != "check" || pp0["run"] != "mise run check" || pp1["name"] != "test" || pp1["run"] != "mise run test" {
+		t.Fatalf("lefthook.yml bad pre-push jobs: %v", ppJobs)
 	}
 }
 
@@ -351,13 +380,47 @@ func taskRunStrings(tb testing.TB, mise map[string]any, task string) []string {
 	return out
 }
 
-func TestGoStarterTemplatePinsCapslockVersion(t *testing.T) {
+func TestGoStarterTemplateIsolatesAuditTools(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	goTmplMise := readTOMLMap(t, filepath.Join(root, "skills/go/references/foundation/templates/mise.toml"))
-	goTmplVars, _ := goTmplMise["vars"].(map[string]any)
-	if capslockVer, _ := goTmplVars["capslock_version"].(string); capslockVer == "" {
-		t.Fatal("skills/go/references/foundation/templates/mise.toml missing vars.capslock_version")
+	if vars, hasVars := goTmplMise["vars"].(map[string]any); hasVars {
+		for _, dead := range []string{"capslock_version", "govulncheck_version"} {
+			if _, ok := vars[dead]; ok {
+				t.Fatalf("skills/go/references/foundation/templates/mise.toml must not carry unused vars.%s", dead)
+			}
+		}
+	}
+	tasks, _ := goTmplMise["tasks"].(map[string]any)
+	for name, want := range map[string]string{
+		"caps": "go tool -modfile=tools/capslock.mod capslock -packages=./...",
+		"vuln": "go tool -modfile=tools/govulncheck.mod govulncheck ./...",
+	} {
+		entry, _ := tasks[name].(map[string]any)
+		if got, _ := entry["run"].(string); got != want {
+			t.Fatalf("go starter tasks.%s.run = %q, want %q", name, got, want)
+		}
+	}
+	upgradeRuns := taskRunStrings(t, goTmplMise, "upgrade")
+	for _, want := range []string{
+		"go get -modfile=tools/capslock.mod -u tool",
+		"go get -modfile=tools/govulncheck.mod -u tool",
+	} {
+		if !slices.Contains(upgradeRuns, want) {
+			t.Fatalf("go starter tasks.upgrade missing %q: %v", want, upgradeRuns)
+		}
+	}
+}
+
+func TestDotProductionGoHasNoUnannotatedDynamicMaps(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	violations, err := repocheck.CheckDynamicMaps(filepath.Join(root, "dot"))
+	if err != nil {
+		t.Fatalf("CheckDynamicMaps(dot): %v", err)
+	}
+	if len(violations) > 0 {
+		t.Fatalf("found %d unannotated dynamic map(s): %+v", len(violations), violations)
 	}
 }
 

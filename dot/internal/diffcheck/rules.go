@@ -8,12 +8,12 @@ import (
 
 var (
 	hunkHeaderRe = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@`)
-	goTestBadRe  = regexp.MustCompile(`\bt\.Skip(?:f|Now)?\s*\(|//\s*nolint\b`)
-	goNolintRe   = regexp.MustCompile(`//\s*nolint\b`)
+	goTestBadRe  = regexp.MustCompile(`\bt\.Skip(?:f|Now)?\s*\(|//\s*(?:nolint|#nosec)\b`)
+	goNolintRe   = regexp.MustCompile(`//\s*(?:nolint|#nosec)\b`)
 	goAssertRe   = regexp.MustCompile(`\b(?:t\.(?:Error|Errorf|Fatal|Fatalf)|cmp\.Diff|assert\.|require\.)\s*\(?`)
 
-	pyTestBadRe = regexp.MustCompile(`\bpytest\.(?:skip|mark\.skip|mark\.xfail)\b|#\s*(?:noqa|type:\s*ignore|pragma:\s*no\s*cover)\b`)
-	pyProdBadRe = regexp.MustCompile(`#\s*(?:noqa|type:\s*ignore|pragma:\s*no\s*cover)\b`)
+	pyTestBadRe = regexp.MustCompile(`\bpytest\.(?:skip|mark\.skip(?:if)?|mark\.xfail)\b|#\s*(?:(?:ruff:\s*)?noqa|(?:type|ty):\s*ignore|pragma:\s*no\s*cover)\b`)
+	pyProdBadRe = regexp.MustCompile(`#\s*(?:(?:ruff:\s*)?noqa|(?:type|ty):\s*ignore|pragma:\s*no\s*cover)\b`)
 	pyAssertRe  = regexp.MustCompile(`^\s*assert\s+`)
 
 	pyLintCfgBadRe  = regexp.MustCompile(`\b(?:ignore|per-file-ignores)\s*=`)

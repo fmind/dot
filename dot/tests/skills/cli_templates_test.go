@@ -104,6 +104,14 @@ assert not extra, f'third-party imports: {extra}'
 	if forcedColor.ExitCode != 0 || !strings.Contains(forcedColor.Stdout, "\x1b[1mAda\x1b[0m") {
 		t.Fatalf("expected --color=always ANSI output under NO_COLOR=1, got %+v", forcedColor)
 	}
+	lastWinsAlways := invokeCLITemplate(t, script, extraEnv, "--no-color", "greet", "--color=always", "--name", "Ada")
+	if lastWinsAlways.ExitCode != 0 || !strings.Contains(lastWinsAlways.Stdout, "\x1b[1mAda\x1b[0m") {
+		t.Fatalf("expected last flag --color=always to override --no-color, got %+v", lastWinsAlways)
+	}
+	lastWinsNever := invokeCLITemplate(t, script, extraEnv, "--color=always", "greet", "--no-color", "--name", "Ada")
+	if lastWinsNever.ExitCode != 0 || lastWinsNever.Stdout != "Hello, Ada!\n" || lastWinsNever.Stderr != "" {
+		t.Fatalf("expected last flag --no-color to override --color=always, got %+v", lastWinsNever)
+	}
 	badColor := invokeCLITemplate(t, script, extraEnv, "greet", "--json", "--color=bogus")
 	if badColor.ExitCode != 2 || badColor.Stdout != "" || !strings.HasPrefix(badColor.Stderr, "usage:") {
 		t.Fatalf("expected exit 2 usage error for --color=bogus, got %+v", badColor)

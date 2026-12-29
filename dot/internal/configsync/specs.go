@@ -1,6 +1,8 @@
 package configsync
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -21,10 +23,29 @@ import (
 )
 
 var (
-	allowedSpecKeys = []string{"target", "mode", "format", "os", "defaults", "managed", "remove"}
-	tokenRe         = regexp.MustCompile(`\$\{([^{}]+)\}`)
-	modeRe          = regexp.MustCompile(`^0?[0-7]{3}$`)
+	tokenRe = regexp.MustCompile(`\$\{([^{}]+)\}`)
+	modeRe  = regexp.MustCompile(`^0?[0-7]{3}$`)
 )
+
+type configSpec struct {
+	Target   string         `json:"target"`
+	Mode     string         `json:"mode"`
+	Format   string         `json:"format"`
+	OS       string         `json:"os"`
+	Defaults jsontext.Value `json:"defaults"`
+	Managed  jsontext.Value `json:"managed"`
+	Remove   []string       `json:"remove"`
+}
+
+type rawConfigSpec struct {
+	Target   jsontext.Value `json:"target"`
+	Mode     jsontext.Value `json:"mode"`
+	Format   jsontext.Value `json:"format"`
+	OS       jsontext.Value `json:"os"`
+	Defaults jsontext.Value `json:"defaults"`
+	Managed  jsontext.Value `json:"managed"`
+	Remove   jsontext.Value `json:"remove"`
+}
 
 func resolveHomeRel(raw, home, specPath string) (string, error) {
 	if !strings.HasPrefix(raw, "~/") || len(raw) <= 2 {
@@ -105,129 +126,156 @@ func expandValue(val any, home, specPath string) (any, error) {
 	}
 }
 
-func validateSpecObject(specPath string, obj map[string]any) error { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
-	var unknown []string
-	for k := range obj {
-		if !slices.Contains(allowedSpecKeys, k) {
-			unknown = append(unknown, k)
-		}
+func decodeOptionalString(raw jsontext.Value, errMsg string) (string, bool, error) {
+	if len(raw) == 0 || raw.Kind() == 'n' {
+		return "", false, nil
 	}
-	if len(unknown) > 0 {
-		slices.Sort(unknown)
-		return errors.New(specPath + ": unknown spec keys: " + strings.Join(unknown, ", "))
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", false, errors.New(errMsg)
 	}
-	if _, ok := obj["target"].(string); !ok {
-		return errors.New(specPath + ": target must be a string")
-	}
-	if err := validateSpecEnum(specPath, obj, "format", "unsupported config format", "json", "jsonc"); err != nil {
-		return err
-	}
-	if osVal, ok := obj["os"]; ok && osVal != nil {
-		if err := validateSpecEnum(specPath, obj, "os", "unsupported os filter", "linux", "darwin"); err != nil {
-			return err
-		}
-	}
-	if modeVal, ok := obj["mode"]; ok {
-		ms, ok := modeVal.(string)
-		if !ok || !modeRe.MatchString(ms) {
-			return errors.New(specPath + ": mode must be an octal string like '0600'")
-		}
-	}
-	for _, field := range []string{"defaults", "managed"} {
-		if fv, ok := obj[field]; ok && fv != nil {
-			if _, ok := fv.(map[string]any); !ok { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
-				return errors.New(specPath + ": " + field + " must be an object")
-			}
-		}
-	}
-	return validateSpecRemove(specPath, obj)
+	return s, true, nil
 }
 
-func validateSpecEnum(specPath string, obj map[string]any, key, errPrefix string, allowed ...string) error { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
-	val, ok := obj[key]
-	if !ok {
-		return nil
+func validateSpecRemove(specPath string, rawRemove jsontext.Value) ([]string, error) {
+	if len(rawRemove) == 0 || rawRemove.Kind() == 'n' {
+		return nil, nil
 	}
-	s, ok := val.(string)
-	if !ok || !slices.Contains(allowed, s) {
-		return fmt.Errorf("%s: %s %v", specPath, errPrefix, val)
+	if rawRemove.Kind() != '[' {
+		return nil, errors.New(specPath + ": remove must be a list of strings")
 	}
-	return nil
-}
-
-func validateSpecRemove(specPath string, obj map[string]any) error { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
-	rv, ok := obj["remove"]
-	if !ok || rv == nil {
-		return nil
+	var items []jsontext.Value
+	if err := json.Unmarshal(rawRemove, &items); err != nil {
+		return nil, errors.New(specPath + ": remove must be a list of strings")
 	}
-	arr, ok := rv.([]any)
-	if !ok {
-		return errors.New(specPath + ": remove must be a list of strings")
-	}
-	for _, item := range arr {
-		if _, ok := item.(string); !ok {
-			return errors.New(specPath + ": remove must be a list of strings")
+	out := make([]string, len(items))
+	for i, item := range items {
+		if item.Kind() != '"' {
+			return nil, errors.New(specPath + ": remove must be a list of strings")
+		}
+		if err := json.Unmarshal(item, &out[i]); err != nil {
+			return nil, errors.New(specPath + ": remove must be a list of strings")
 		}
 	}
-	return nil
+	return out, nil
 }
 
-func loadSpec(specPath string) (map[string]any, error) { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
+func validateSpecObjectField(specPath, name string, val jsontext.Value) (jsontext.Value, error) {
+	if len(val) == 0 || val.Kind() == 'n' {
+		return nil, nil
+	}
+	if val.Kind() != '{' {
+		return nil, errors.New(specPath + ": " + name + " must be an object")
+	}
+	return val, nil
+}
+
+func validateRawSpec(specPath string, raw rawConfigSpec) (configSpec, error) {
+	var spec configSpec
+	target, hasTarget, err := decodeOptionalString(raw.Target, specPath+": target must be a string")
+	if err != nil || !hasTarget {
+		return configSpec{}, errors.New(specPath + ": target must be a string")
+	}
+	spec.Target = target
+	spec.Format = "json"
+	if format, hasFormat, ferr := decodeOptionalString(raw.Format, specPath+": unsupported config format"); ferr != nil {
+		return configSpec{}, ferr
+	} else if hasFormat {
+		if format != "json" && format != "jsonc" {
+			return configSpec{}, fmt.Errorf("%s: unsupported config format %v", specPath, format)
+		}
+		spec.Format = format
+	}
+	if osVal, hasOS, oerr := decodeOptionalString(raw.OS, specPath+": unsupported os filter"); oerr != nil {
+		return configSpec{}, oerr
+	} else if hasOS {
+		if osVal != "linux" && osVal != "darwin" {
+			return configSpec{}, fmt.Errorf("%s: unsupported os filter %v", specPath, osVal)
+		}
+		spec.OS = osVal
+	}
+	if mode, hasMode, merr := decodeOptionalString(raw.Mode, specPath+": mode must be an octal string like '0600'"); merr != nil {
+		return configSpec{}, merr
+	} else if hasMode {
+		if !modeRe.MatchString(mode) {
+			return configSpec{}, errors.New(specPath + ": mode must be an octal string like '0600'")
+		}
+		spec.Mode = mode
+	}
+	if spec.Defaults, err = validateSpecObjectField(specPath, "defaults", raw.Defaults); err != nil {
+		return configSpec{}, err
+	}
+	if spec.Managed, err = validateSpecObjectField(specPath, "managed", raw.Managed); err != nil {
+		return configSpec{}, err
+	}
+	if spec.Remove, err = validateSpecRemove(specPath, raw.Remove); err != nil {
+		return configSpec{}, err
+	}
+	return spec, nil
+}
+
+func loadSpec(specPath string) (configSpec, error) {
 	data, err := fsx.ReadRootFile(filepath.Dir(specPath), filepath.Base(specPath))
 	if err != nil {
-		return nil, err
+		return configSpec{}, err
 	}
-	obj, err := jsonc.ParseObject(string(data), specPath, "json")
+	val := jsontext.Value(data)
+	if !val.IsValid() || val.Kind() != '{' {
+		return configSpec{}, fmt.Errorf("%s: invalid JSON configuration", specPath)
+	}
+	var raw rawConfigSpec
+	if err := json.Unmarshal(data, &raw, json.RejectUnknownMembers(true)); err != nil {
+		if strings.Contains(err.Error(), "unknown object member") {
+			return configSpec{}, fmt.Errorf("%s: unknown spec keys: %w", specPath, err)
+		}
+		return configSpec{}, fmt.Errorf("%s: invalid JSON: %w", specPath, err)
+	}
+	return validateRawSpec(specPath, raw)
+}
+
+func expandSpecObject(raw jsontext.Value, home, specPath string) (map[string]any, error) { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
+	if len(raw) == 0 {
+		return map[string]any{}, nil //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
+	}
+	parsed, err := jsonc.ParseObject(string(raw), specPath, "json")
 	if err != nil {
 		return nil, err
 	}
-	if err := validateSpecObject(specPath, obj); err != nil {
+	exp, err := expandValue(parsed, home, specPath)
+	if err != nil {
 		return nil, err
 	}
-	return obj, nil
+	if obj, ok := exp.(map[string]any); ok { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
+		return obj, nil
+	}
+	return map[string]any{}, nil //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
 }
 
-func mergeLoadedSpec(specPath, target string, spec map[string]any, existingText, home string) (rendered, status string, err error) { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
-	format := "json"
-	if fv, ok := spec["format"].(string); ok {
-		format = fv
-	}
-	current, err := jsonc.ParseObject(existingText, target, format)
+func mergeLoadedSpec(specPath, target string, spec configSpec, existingText, home string) (rendered, status string, err error) {
+	current, err := jsonc.ParseObject(existingText, target, spec.Format)
 	if err != nil {
 		return "", "", err
 	}
-	defaults := map[string]any{}                         //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
-	if dv, ok := spec["defaults"].(map[string]any); ok { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
-		exp, err := expandValue(dv, home, specPath)
-		if err != nil {
-			return "", "", err
-		}
-		if obj, ok := exp.(map[string]any); ok { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
-			defaults = obj
-		}
+	defaults, err := expandSpecObject(spec.Defaults, home, specPath)
+	if err != nil {
+		return "", "", err
 	}
-	managed := map[string]any{}                         //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
-	if mv, ok := spec["managed"].(map[string]any); ok { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
-		exp, err := expandValue(mv, home, specPath)
-		if err != nil {
-			return "", "", err
-		}
-		if obj, ok := exp.(map[string]any); ok { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
-			managed = obj
-		}
+	managed, err := expandSpecObject(spec.Managed, home, specPath)
+	if err != nil {
+		return "", "", err
 	}
 	desired := jsonc.DeepMerge(jsonc.DeepMerge(defaults, current), managed)
-	if rv, ok := spec["remove"].([]any); ok {
-		for _, item := range rv {
-			if k, ok := item.(string); ok {
-				delete(desired, k)
-			}
-		}
+	for _, k := range spec.Remove {
+		delete(desired, k)
 	}
 	if strings.TrimSpace(existingText) != "" && reflect.DeepEqual(current, desired) {
 		return "", "ok", nil
 	}
-	return jsonc.FormatObject(desired), "changed", nil
+	out, err := jsonc.FormatObject(desired)
+	if err != nil {
+		return "", "", err
+	}
+	return out, "changed", nil
 }
 
 const maxSpecFileBytes = 4 << 20
@@ -287,10 +335,10 @@ func displayTargetLabel(target, home string) string {
 	return filepath.ToSlash(report.DisplayPathInHome(target, home))
 }
 
-func parseSpecMode(specPath string, spec map[string]any) (os.FileMode, error) { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
+func parseSpecMode(specPath string, spec configSpec) (os.FileMode, error) {
 	modeStr := "0600"
-	if ms, ok := spec["mode"].(string); ok {
-		modeStr = ms
+	if spec.Mode != "" {
+		modeStr = spec.Mode
 	}
 	modeVal, err := strconv.ParseUint(modeStr, 8, 32)
 	if err != nil {
@@ -379,8 +427,7 @@ func planOneSpec(specPath, home, activeOS string, wantDiff bool) (Result, planne
 	if err != nil {
 		return Result{}, plannedWrite{}, err
 	}
-	rawTarget, _ := spec["target"].(string)
-	target, err := resolveHomeRel(rawTarget, home, specPath)
+	target, err := resolveHomeRel(spec.Target, home, specPath)
 	if err != nil {
 		return Result{}, plannedWrite{}, err
 	}
@@ -388,8 +435,8 @@ func planOneSpec(specPath, home, activeOS string, wantDiff bool) (Result, planne
 	if err != nil {
 		return Result{}, plannedWrite{}, err
 	}
-	if osVal, ok := spec["os"].(string); ok && osVal != activeOS {
-		return Result{Spec: filepath.Base(specPath), Target: target, Status: "skipped", Reason: osVal + " only"}, plannedWrite{}, nil
+	if spec.OS != "" && spec.OS != activeOS {
+		return Result{Spec: filepath.Base(specPath), Target: target, Status: "skipped", Reason: spec.OS + " only"}, plannedWrite{}, nil
 	}
 	existing, info, _, err := readExistingConfig(target, home)
 	if err != nil {

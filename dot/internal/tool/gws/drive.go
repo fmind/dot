@@ -4,11 +4,11 @@ import (
 	"context"
 	"crypto/md5" //nolint:gosec // G501: Drive API exposes md5Checksum for read-back integrity verification.
 	"encoding/hex"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,19 +27,9 @@ const (
 )
 
 var (
-	driveIDRE     = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
-	mimeTypeRE    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}$`)
-	controlCharRE = regexp.MustCompile(`[\x00-\x1f\x7f]`)
-	safeSuffixRE  = regexp.MustCompile(`^\.[A-Za-z0-9]{1,10}$`)
-	mimeOverrides = map[string]string{
-		".md":   "text/markdown",
-		".html": "text/html",
-		".htm":  "text/html",
-		".pdf":  "application/pdf",
-		".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-		".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-		".csv":  "text/csv",
-	}
+	driveIDRE    = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
+	mimeTypeRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}$`)
+	safeSuffixRE = regexp.MustCompile(`^\.[A-Za-z0-9]{1,10}$`)
 )
 
 // DriveUploadOptions configures `dot tool gws drive-upload`.
@@ -66,9 +56,9 @@ type DriveUploadReport struct {
 	DryRun            bool    `json:"dry_run,omitempty"`
 	Action            string  `json:"action,omitempty"`
 	ID                string  `json:"id,omitempty"`
-	Name              any     `json:"name,omitempty"`
-	MIMEType          any     `json:"mimeType,omitempty"`
-	WebViewLink       any     `json:"webViewLink,omitempty"`
+	Name              string  `json:"name,omitempty"`
+	MIMEType          string  `json:"mimeType,omitempty"`
+	WebViewLink       string  `json:"webViewLink,omitempty"`
 	Source            string  `json:"source,omitempty"`
 	RemoteName        string  `json:"remote_name,omitempty"`
 	UploadContentType string  `json:"upload_content_type,omitempty"`
@@ -77,6 +67,23 @@ type DriveUploadReport struct {
 	FileID            *string `json:"file_id,omitempty"`
 	Size              int64   `json:"size,omitempty"`
 	ProtectCopy       bool    `json:"protect_copy,omitempty"`
+}
+
+type driveFile struct {
+	ID                           string         `json:"id"`
+	Name                         string         `json:"name"`
+	MIMEType                     string         `json:"mimeType"`
+	WebViewLink                  string         `json:"webViewLink"`
+	Trashed                      bool           `json:"trashed"`
+	MD5Checksum                  string         `json:"md5Checksum"`
+	Size                         jsontext.Value `json:"size"`
+	CopyRequiresWriterPermission bool           `json:"copyRequiresWriterPermission"`
+}
+
+type driveListResponse struct {
+	Files            []driveFile    `json:"files"`
+	IncompleteSearch bool           `json:"incompleteSearch"`
+	NextPageToken    jsontext.Value `json:"nextPageToken"`
 }
 
 func validateDriveID(val, label string) (string, error) {
@@ -97,7 +104,7 @@ func validateMIMEType(val, label string) (string, error) {
 
 func validateDriveName(val, label string) (string, error) {
 	cleaned := strings.TrimSpace(val)
-	if cleaned == "" || cleaned == "." || cleaned == ".." || strings.ContainsAny(cleaned, `/\`) || controlCharRE.MatchString(cleaned) {
+	if cleaned == "" || cleaned == "." || cleaned == ".." || strings.ContainsAny(cleaned, `/\`) || HasControlChar(cleaned) {
 		return "", errs.NewUsage(fmt.Sprintf("invalid %s: must be a single filename without slashes or control characters", label))
 	}
 	return cleaned, nil
@@ -107,15 +114,37 @@ func escapeDriveQuery(val string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(val, `\`, `\\`), `'`, `\'`)
 }
 
-func mustParamsJSON(m map[string]any) (string, error) { //allow:dynamic-map passes dynamic Google Drive API JSON params and metadata
-	b, err := json.Marshal(m)
+type driveListParams struct {
+	Q                         string `json:"q"`
+	Fields                    string `json:"fields"`
+	PageSize                  int    `json:"pageSize"`
+	SupportsAllDrives         bool   `json:"supportsAllDrives"`
+	IncludeItemsFromAllDrives bool   `json:"includeItemsFromAllDrives"`
+	PageToken                 string `json:"pageToken,omitempty"`
+}
+
+type driveGetParams struct {
+	FileID            string `json:"fileId,omitempty"`
+	SupportsAllDrives bool   `json:"supportsAllDrives"`
+	Fields            string `json:"fields"`
+}
+
+type driveFileMeta struct {
+	Name                         string   `json:"name,omitempty"`
+	Parents                      []string `json:"parents,omitempty"`
+	MIMEType                     string   `json:"mimeType,omitempty"`
+	CopyRequiresWriterPermission bool     `json:"copyRequiresWriterPermission,omitempty"`
+}
+
+func marshalJSONString(v any) (string, error) {
+	b, err := json.Marshal(v)
 	if err != nil {
 		return "", err
 	}
 	return string(b), nil
 }
 
-func findExistingDriveFile(ctx context.Context, state *app.State, cwd string, env map[string]string, folderID, name, targetMIME string) (map[string]any, bool, error) { //allow:dynamic-map passes dynamic Google Drive API JSON params and metadata
+func findExistingDriveFile(ctx context.Context, state *app.State, cwd string, env map[string]string, folderID, name, targetMIME string) (driveFile, bool, error) {
 	clauses := []string{
 		"'" + folderID + "' in parents",
 		"name = '" + escapeDriveQuery(name) + "'",
@@ -125,67 +154,61 @@ func findExistingDriveFile(ctx context.Context, state *app.State, cwd string, en
 		clauses = append(clauses, "mimeType = '"+escapeDriveQuery(targetMIME)+"'")
 	}
 	query := strings.Join(clauses, " and ")
-	var matches []map[string]any //allow:dynamic-map passes dynamic Google Drive API JSON params and metadata
+	var matches []driveFile
 	seenTokens := make(map[string]bool)
 	pageToken := ""
 	for range maxListPages {
-		params := map[string]any{ //allow:dynamic-map passes dynamic Google Drive API JSON params and metadata
-			"q":                         query,
-			"fields":                    "nextPageToken,incompleteSearch,files(id,name,mimeType,webViewLink)",
-			"pageSize":                  20,
-			"supportsAllDrives":         true,
-			"includeItemsFromAllDrives": true,
+		params := driveListParams{
+			Q:                         query,
+			Fields:                    "nextPageToken,incompleteSearch,files(id,name,mimeType,webViewLink)",
+			PageSize:                  20,
+			SupportsAllDrives:         true,
+			IncludeItemsFromAllDrives: true,
+			PageToken:                 pageToken,
 		}
-		if pageToken != "" {
-			params["pageToken"] = pageToken
-		}
-		paramStr, perr := mustParamsJSON(params)
+		paramStr, perr := marshalJSONString(params)
 		if perr != nil {
-			return nil, false, perr
+			return driveFile{}, false, perr
 		}
-		data, err := Run(ctx, state.Runner, []string{"drive", "files", "list", "--params", paramStr}, RunOptions{
+		data, err := RunJSON[driveListResponse](ctx, state.Runner, []string{"drive", "files", "list", "--params", paramStr}, RunOptions{
 			Dir:            cwd,
 			Env:            env,
+			Timeout:        state.Timeout,
 			RetryTransient: true,
 		})
 		if err != nil {
-			return nil, false, err
+			return driveFile{}, false, err
 		}
-		if inc, _ := data["incompleteSearch"].(bool); inc {
-			return nil, false, fmt.Errorf("drive search for '%s' in folder %s was incomplete; specify --file-id", name, folderID)
+		if data.IncompleteSearch {
+			return driveFile{}, false, fmt.Errorf("drive search for '%s' in folder %s was incomplete; specify --file-id", name, folderID)
 		}
-		matches = appendDriveMatches(matches, data["files"])
+		matches = append(matches, data.Files...)
 		if len(matches) > 1 {
-			return nil, false, fmt.Errorf("multiple Drive files (%d+) match '%s' in folder %s; specify --file-id", len(matches), name, folderID)
+			return driveFile{}, false, fmt.Errorf("multiple Drive files (%d+) match '%s' in folder %s; specify --file-id", len(matches), name, folderID)
 		}
-		rawNext, hasNext := data["nextPageToken"]
-		if !hasNext || rawNext == nil || rawNext == "" {
+		if len(data.NextPageToken) == 0 || data.NextPageToken.Kind() == 'n' {
 			if len(matches) == 1 {
 				return matches[0], true, nil
 			}
-			return nil, false, nil
+			return driveFile{}, false, nil
 		}
-		nextTok, ok := rawNext.(string)
-		if !ok || seenTokens[nextTok] {
-			return nil, false, fmt.Errorf("drive pagination failed for '%s' in folder %s; specify --file-id", name, folderID)
+		var nextTok string
+		if err := json.Unmarshal(data.NextPageToken, &nextTok); err != nil {
+			return driveFile{}, false, fmt.Errorf("drive pagination failed for '%s' in folder %s; specify --file-id", name, folderID)
+		}
+		if nextTok == "" {
+			if len(matches) == 1 {
+				return matches[0], true, nil
+			}
+			return driveFile{}, false, nil
+		}
+		if seenTokens[nextTok] {
+			return driveFile{}, false, fmt.Errorf("drive pagination failed for '%s' in folder %s; specify --file-id", name, folderID)
 		}
 		seenTokens[nextTok] = true
 		pageToken = nextTok
 	}
-	return nil, false, fmt.Errorf("drive pagination exceeded %d pages for '%s' in folder %s; specify --file-id", maxListPages, name, folderID)
-}
-
-func appendDriveMatches(matches []map[string]any, rawFiles any) []map[string]any { //allow:dynamic-map passes dynamic Google Drive API JSON params and metadata
-	files, ok := rawFiles.([]any)
-	if !ok {
-		return matches
-	}
-	for _, f := range files {
-		if m, okM := f.(map[string]any); okM { //allow:dynamic-map passes dynamic Google Drive API JSON params and metadata
-			matches = append(matches, m)
-		}
-	}
-	return matches
+	return driveFile{}, false, fmt.Errorf("drive pagination exceeded %d pages for '%s' in folder %s; specify --file-id", maxListPages, name, folderID)
 }
 
 func stageAndHashFile(src string, dstRoot *os.Root, dstName string) (md5Hex string, size int64, err error) {
@@ -211,33 +234,33 @@ func stageAndHashFile(src string, dstRoot *os.Root, dstName string) (md5Hex stri
 }
 
 func resolveExistingByID(ctx context.Context, state *app.State, cwd string, env map[string]string, existingID, finalMIME, targetMIME string) (string, error) {
-	paramStr, err := mustParamsJSON(map[string]any{"fileId": existingID, "supportsAllDrives": true, "fields": "id,mimeType,trashed"}) //allow:dynamic-map passes dynamic Google Drive API JSON params and metadata
+	paramStr, err := marshalJSONString(driveGetParams{FileID: existingID, SupportsAllDrives: true, Fields: "id,mimeType,trashed"})
 	if err != nil {
 		return "", err
 	}
-	cur, err := Run(ctx, state.Runner, []string{"drive", "files", "get", "--params", paramStr}, RunOptions{
+	cur, err := RunJSON[driveFile](ctx, state.Runner, []string{"drive", "files", "get", "--params", paramStr}, RunOptions{
 		Dir:            cwd,
 		Env:            env,
+		Timeout:        state.Timeout,
 		RetryTransient: true,
 	})
 	if err != nil {
 		return "", err
 	}
-	if trashed, _ := cur["trashed"].(bool); trashed {
+	if cur.Trashed {
 		return "", fmt.Errorf("refusing drive.files.update on trashed file %s", existingID)
 	}
-	curMIME, _ := cur["mimeType"].(string)
-	if curMIME == "" {
+	if cur.MIMEType == "" {
 		return "", fmt.Errorf("existing file %s metadata missing mimeType", existingID)
 	}
-	if curMIME == googleDocMIME {
+	if cur.MIMEType == googleDocMIME {
 		return "", fmt.Errorf("refusing drive.files.update on existing Google Doc %s (drops comments/suggestions); patch via documents.batchUpdate or create a new sibling file", existingID)
 	}
-	if targetMIME == "" && strings.HasPrefix(curMIME, "application/vnd.google-apps.") {
-		return "", fmt.Errorf("existing file %s is Google-native ('%s'); pass matching --target-mime", existingID, curMIME)
+	if targetMIME == "" && strings.HasPrefix(cur.MIMEType, "application/vnd.google-apps.") {
+		return "", fmt.Errorf("existing file %s is Google-native ('%s'); pass matching --target-mime", existingID, cur.MIMEType)
 	}
-	if curMIME != finalMIME {
-		return "", fmt.Errorf("existing file %s has mimeType '%s', expected '%s'", existingID, curMIME, finalMIME)
+	if cur.MIMEType != finalMIME {
+		return "", fmt.Errorf("existing file %s has mimeType '%s', expected '%s'", existingID, cur.MIMEType, finalMIME)
 	}
 	return existingID, nil
 }
@@ -253,43 +276,42 @@ func resolveUploadTarget(ctx context.Context, state *app.State, cwd string, env 
 	if err != nil || !ok {
 		return "", err
 	}
-	foundID, _ := found["id"].(string)
-	if foundID == "" {
+	if found.ID == "" {
 		return "", fmt.Errorf("existing Drive match for '%s' is missing a valid file id", derivedName)
 	}
 	if finalMIME == googleDocMIME {
-		return "", fmt.Errorf("google Doc '%s' already exists (id=%s); refusing drive.files.update (drops comments/suggestions): patch via documents.batchUpdate or choose a distinct --name", derivedName, foundID)
+		return "", fmt.Errorf("google Doc '%s' already exists (id=%s); refusing drive.files.update (drops comments/suggestions): patch via documents.batchUpdate or choose a distinct --name", derivedName, found.ID)
 	}
-	return foundID, nil
+	return found.ID, nil
 }
 
-func guessMIME(path string) string {
-	ext := strings.ToLower(filepath.Ext(path))
-	if m, ok := mimeOverrides[ext]; ok {
-		return m
+func parseRemoteSize(raw jsontext.Value) int64 {
+	if len(raw) == 0 || raw.Kind() == 'n' {
+		return -1
 	}
-	if m := mime.TypeByExtension(ext); m != "" {
-		if media, _, err := mime.ParseMediaType(m); err == nil && media != "" {
-			return media
+	if raw.Kind() == '0' {
+		var n int64
+		if err := json.Unmarshal(raw, &n); err == nil {
+			return n
 		}
-		return m
+		var f float64
+		if err := json.Unmarshal(raw, &f); err == nil {
+			return int64(f)
+		}
+		return -1
 	}
-	return "application/octet-stream"
-}
-
-func parseRemoteSize(raw any) int64 {
-	switch v := raw.(type) {
-	case float64:
-		return int64(v)
-	case string:
-		n, err := strconv.ParseInt(v, 10, 64)
+	if raw.Kind() == '"' {
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return -1
+		}
+		n, err := strconv.ParseInt(s, 10, 64)
 		if err != nil {
 			return -1
 		}
 		return n
-	default:
-		return -1
 	}
+	return -1
 }
 
 type uploadPlan struct {
@@ -348,7 +370,7 @@ func buildUploadPlan(opts DriveUploadOptions) (uploadPlan, error) {
 	}
 	p.uploadMIME = valCT
 	if p.uploadMIME == "" {
-		p.uploadMIME = guessMIME(src)
+		p.uploadMIME = GuessMIME(src)
 	}
 	p.finalMIME = p.valTM
 	if p.finalMIME == "" {
@@ -431,25 +453,23 @@ func runUpload(ctx context.Context, state *app.State, opts DriveUploadOptions) (
 	return executeAndVerifyUpload(ctx, state, sess.Dir, sessEnv, staged, targetID, localMD5, localSize, p, opts)
 }
 
-func verifyUploadedReadback(verified map[string]any, uploadedID, localMD5 string, localSize int64, p uploadPlan, protectCopy bool) error { //allow:dynamic-map passes dynamic Google Drive API JSON params and metadata
-	if trashed, _ := verified["trashed"].(bool); trashed {
+func verifyUploadedReadback(verified driveFile, uploadedID, localMD5 string, localSize int64, p uploadPlan, protectCopy bool) error {
+	if verified.Trashed {
 		return fmt.Errorf("read-back failed: file %s is trashed", uploadedID)
 	}
-	if gotMIME, _ := verified["mimeType"].(string); gotMIME != p.finalMIME {
-		return fmt.Errorf("read-back mimeType mismatch: expected %s, got %s", p.finalMIME, gotMIME)
+	if verified.MIMEType != p.finalMIME {
+		return fmt.Errorf("read-back mimeType mismatch: expected %s, got %s", p.finalMIME, verified.MIMEType)
 	}
-	if protectCopy {
-		if ok, _ := verified["copyRequiresWriterPermission"].(bool); !ok {
-			return fmt.Errorf("read-back failed: copyRequiresWriterPermission not enabled for %s", uploadedID)
-		}
+	if protectCopy && !verified.CopyRequiresWriterPermission {
+		return fmt.Errorf("read-back failed: copyRequiresWriterPermission not enabled for %s", uploadedID)
 	}
 	if p.isNative {
 		return nil
 	}
-	if gotMD5, _ := verified["md5Checksum"].(string); gotMD5 != localMD5 {
+	if verified.MD5Checksum != localMD5 {
 		return fmt.Errorf("read-back MD5 missing or mismatch for %s", uploadedID)
 	}
-	if parseRemoteSize(verified["size"]) != localSize {
+	if parseRemoteSize(verified.Size) != localSize {
 		return fmt.Errorf("read-back size missing or mismatch for %s", uploadedID)
 	}
 	return nil
@@ -460,68 +480,69 @@ func executeAndVerifyUpload(ctx context.Context, state *app.State, cwd string, e
 	if opts.ProtectCopy {
 		fields += ",copyRequiresWriterPermission"
 	}
-	meta := make(map[string]any) //allow:dynamic-map passes dynamic Google Drive API JSON params and metadata
+	var meta driveFileMeta
+	hasMeta := false
 	if targetID == "" {
-		meta["name"] = p.derivedName
-		meta["parents"] = []string{p.folderID}
-		if p.valTM != "" {
-			meta["mimeType"] = p.valTM
-		}
+		meta.Name = p.derivedName
+		meta.Parents = []string{p.folderID}
+		meta.MIMEType = p.valTM
+		hasMeta = true
 	} else if opts.HasName {
-		meta["name"] = p.explicitName
+		meta.Name = p.explicitName
+		hasMeta = true
 	}
 	if opts.ProtectCopy {
-		meta["copyRequiresWriterPermission"] = true
+		meta.CopyRequiresWriterPermission = true
+		hasMeta = true
 	}
-	params := map[string]any{"supportsAllDrives": true, "fields": fields} //allow:dynamic-map passes dynamic Google Drive API JSON params and metadata
+	params := driveGetParams{SupportsAllDrives: true, Fields: fields}
 	op := "create"
 	if targetID != "" {
 		op = "update"
-		params["fileId"] = targetID
+		params.FileID = targetID
 	}
-	paramStr, err := mustParamsJSON(params)
+	paramStr, err := marshalJSONString(params)
 	if err != nil {
 		return DriveUploadReport{}, err
 	}
 	cmd := []string{"drive", "files", op, "--params", paramStr}
-	if len(meta) > 0 {
-		metaStr, merr := mustParamsJSON(meta)
+	if hasMeta {
+		metaStr, merr := marshalJSONString(meta)
 		if merr != nil {
 			return DriveUploadReport{}, merr
 		}
 		cmd = append(cmd, "--json", metaStr)
 	}
 	cmd = append(cmd, "--upload", filepath.Base(staged), "--upload-content-type", p.uploadMIME)
-	uploaded, err := Run(ctx, state.Runner, cmd, RunOptions{Dir: cwd, Env: env})
+	uploaded, err := RunJSON[driveFile](ctx, state.Runner, cmd, RunOptions{Dir: cwd, Env: env, Timeout: state.Timeout})
 	if err != nil {
 		return DriveUploadReport{}, err
 	}
-	uploadedID, _ := uploaded["id"].(string)
-	if uploadedID == "" {
+	if uploaded.ID == "" {
 		return DriveUploadReport{}, errors.New("drive upload response missing file id")
 	}
 	action := "created"
 	if targetID != "" {
 		action = "updated"
 	}
-	getParams, err := mustParamsJSON(map[string]any{"fileId": uploadedID, "supportsAllDrives": true, "fields": fields}) //allow:dynamic-map passes dynamic Google Drive API JSON params and metadata
+	getParams, err := marshalJSONString(driveGetParams{FileID: uploaded.ID, SupportsAllDrives: true, Fields: fields})
 	if err != nil {
 		return DriveUploadReport{}, err
 	}
-	verified, err := Run(ctx, state.Runner, []string{"drive", "files", "get", "--params", getParams}, RunOptions{Dir: cwd, Env: env, RetryTransient: true})
+	verified, err := RunJSON[driveFile](ctx, state.Runner, []string{"drive", "files", "get", "--params", getParams}, RunOptions{Dir: cwd, Env: env, Timeout: state.Timeout, RetryTransient: true})
 	if err != nil {
-		return DriveUploadReport{}, fmt.Errorf("drive file %s was %s, but read-back failed: %w", uploadedID, action, err)
+		return DriveUploadReport{}, fmt.Errorf("drive file %s was %s, but read-back failed: %w", uploaded.ID, action, err)
 	}
-	if err := verifyUploadedReadback(verified, uploadedID, localMD5, localSize, p, opts.ProtectCopy); err != nil {
-		return DriveUploadReport{}, fmt.Errorf("drive file %s was %s, but read-back verification failed: %w", uploadedID, action, err)
+	if err := verifyUploadedReadback(verified, uploaded.ID, localMD5, localSize, p, opts.ProtectCopy); err != nil {
+		return DriveUploadReport{}, fmt.Errorf("drive file %s was %s, but read-back verification failed: %w", uploaded.ID, action, err)
 	}
 	return DriveUploadReport{
 		OK:          true,
 		Action:      action,
-		ID:          uploadedID,
-		Name:        verified["name"],
-		MIMEType:    verified["mimeType"],
-		WebViewLink: verified["webViewLink"],
+		ID:          uploaded.ID,
+		Name:        verified.Name,
+		MIMEType:    verified.MIMEType,
+		WebViewLink: verified.WebViewLink,
 	}, nil
 }
 
@@ -535,11 +556,20 @@ func RunDriveUpload(ctx context.Context, state *app.State, opts DriveUploadOptio
 		return report.WriteJSON(state.Stdout, rep)
 	}
 	if rep.DryRun {
-		_, err = fmt.Fprintf(state.Stdout, "ok: true\ndry_run: true\nsource: %s\nremote_name: %s\nupload_content_type: %s\ntarget_mime: %s\nsize: %d\nprotect_copy: %t\n",
-			rep.Source, rep.RemoteName, rep.UploadContentType, rep.TargetMIME, rep.Size, rep.ProtectCopy)
+		var b strings.Builder
+		fmt.Fprintf(&b, "ok: true\ndry_run: true\nsource: %s\nremote_name: %s\nupload_content_type: %s\ntarget_mime: %s\n",
+			rep.Source, rep.RemoteName, rep.UploadContentType, rep.TargetMIME)
+		if rep.DriveFolder != nil {
+			fmt.Fprintf(&b, "drive_folder: %s\n", *rep.DriveFolder)
+		}
+		if rep.FileID != nil {
+			fmt.Fprintf(&b, "file_id: %s\n", *rep.FileID)
+		}
+		fmt.Fprintf(&b, "size: %d\nprotect_copy: %t\n", rep.Size, rep.ProtectCopy)
+		_, err = io.WriteString(state.Stdout, b.String())
 		return err
 	}
-	_, err = fmt.Fprintf(state.Stdout, "ok: true\naction: %s\nid: %s\nname: %v\nmimeType: %v\nwebViewLink: %v\n",
+	_, err = fmt.Fprintf(state.Stdout, "ok: true\naction: %s\nid: %s\nname: %s\nmimeType: %s\nwebViewLink: %s\n",
 		rep.Action, rep.ID, rep.Name, rep.MIMEType, rep.WebViewLink)
 	return err
 }

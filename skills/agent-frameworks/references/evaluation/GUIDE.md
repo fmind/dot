@@ -7,13 +7,13 @@ description: "Evaluate prompts, retrieval, and agents with graded multi-trial ru
 
 Test whether a stochastic candidate improves observable outcomes under comparable conditions.
 
-[system-prompts](../system-prompts.md) owns prompt layering, [python/testing](../../../python/references/testing/GUIDE.md) owns deterministic proof, and you should reuse existing project evaluation workflows.
+[system-prompts](../system-prompts.md) owns prompt layering, [python/testing](../../../python/references/testing/GUIDE.md) and [go/testing](../../../go/references/testing/GUIDE.md) own deterministic proof, and you should reuse existing project evaluation workflows.
 
 ## Workflow
 
 ### 1. Declare the decision first
 
-- Record baseline, candidate, criteria, blocking regressions, trial budget, and stopping rule in an [evaluation brief](references/evaluation-brief.md).
+- Record baseline, candidate, criteria, blocking regressions, trial budget, and stopping rule in an [evaluation brief](evaluation-brief.md).
 - Separate capability evals (low starting pass rates) from regression evals (near 100% in CI), since small probes guide iteration rather than reliability claims.
 
 ### 2. Freeze every non-target factor
@@ -72,7 +72,7 @@ Use an autonomous experiment loop only with a fast, deterministic metric (prompt
 
 - [Anthropic agent evaluation](https://www.anthropic.com/research/demystifying-evals-for-ai-agents)
 - [mlflow/skills](https://github.com/mlflow/skills) (`mlflow-evaluation`, vetted per [vendor-skill policy](../../../agent-harnesses/references/vendor-skills.md))
-- [agents-cli](../agents-cli.md)
 - [observability](../../../python/references/observability.md)
+- [go/observability](../../../go/references/observability.md)
 - [skillify](../../../skillify/SKILL.md)
 - [AI red team](../../../code-security/references/ai-red-team/GUIDE.md)

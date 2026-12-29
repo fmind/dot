@@ -18,12 +18,13 @@ import (
 // Options configures an interactive TUI session.
 type Options struct {
 	Title string
-	// Items holds plain display labels; escape untrusted terminal text before passing it here.
+	// Items holds plain display labels. Escape untrusted terminal text before passing it here.
 	Items     []string
-	AltScreen bool
-	Dark      bool
-	NoColor   bool
-	FPS       int
+	AltScreen  bool
+	Dark       bool
+	NoColor    bool
+	ForceColor bool
+	FPS        int
 	Input     io.Reader
 	Output    io.Writer
 	Env       []string
@@ -255,8 +256,8 @@ func Run(ctx context.Context, opts Options) (string, error) {
 		tea.WithEnvironment(opts.Env),
 		tea.WithoutSignalHandler(),
 	}
-	// Force ASCII when NO_COLOR is set (colorprofile v0.4.3 lets CLICOLOR_FORCE override it on non-TTYs).
-	if opts.NoColor || noColorEnv(opts.Env) {
+	// Force ASCII when NO_COLOR is set unless explicit --color=always overrides it.
+	if opts.NoColor || (noColorEnv(opts.Env) && !opts.ForceColor) {
 		progOpts = append(progOpts, tea.WithColorProfile(colorprofile.ASCII))
 	}
 	if opts.FPS > 0 {

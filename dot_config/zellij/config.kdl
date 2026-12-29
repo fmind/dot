@@ -5,19 +5,12 @@ default_shell "fish"
 env {
     TERM "xterm-256color"
 }
-theme "fmind"
-scroll_buffer_size 50000
 nested_session_handling "descend"
+on_quit "ask_detach"
+scroll_buffer_size 50000
+show_setup_screen false
 show_startup_tips false
-
-session_suggestions {
-    match "directory" "git_branch"
-    match "git_worktree" "git_branch"
-    match "git_repo" "git_branch"
-    match "directory"
-    match "git_repo"
-    then "recent"
-}
+theme "fmind"
 
 attention {
     idle_rule "watched"
@@ -26,23 +19,28 @@ attention {
 
 keybinds {
     // Alt bindings also work in Locked mode (Ctrl g) when an app needs the Ctrl keys.
-    shared {
+    shared_among "normal" "locked" {
         // Through dot-harness so agy gets mise shims first and non-interactive agent defaults.
         bind "Alt a" { Run "dot-harness" "agy" { close_on_exit true; }; }
         bind "Alt y" { Run "yazi" { floating true; close_on_exit true; x "10%"; y "10%"; width "80%"; height "80%"; }; }
         bind "Alt g" { Run "lazygit" { floating true; close_on_exit true; x "1%"; y "1%"; width "98%"; height "98%"; }; }
         bind "Alt /" { LaunchOrFocusPlugin "session-manager" { floating true; move_to_focused_tab true; }; }
         bind "Alt Shift /" "Alt ?" { ToggleSession; }
-        bind "Alt z" { ToggleFocusFullscreen; }
-        bind "Alt Shift z" { ToggleFocusNoUiFullscreen; }
         bind "Alt i" { GoToNextAttention; }
         bind "Alt Shift i" { ToggleSessionCard; }
     }
+    shared_among "normal" "locked" "scroll" "search" {
+        bind "Alt z" { ToggleFocusFullscreen; }
+        bind "Alt Shift z" { ToggleFocusNoUiFullscreen; }
+    }
     shared_except "locked" {
         unbind "Ctrl h" // Conflicts with nvim
-        unbind "Alt o" // Symmetric with Alt i (GoToNextAttention); frees Alt o from MoveTab Right and leaves Alt+O for agy/pi
+        unbind "Alt o" // Symmetric with Alt i (GoToNextAttention). Frees Alt o from MoveTab Right and leaves Alt+O for agy/pi
     }
-    shared_except "locked" "move" "renametab" "renamepane" "entersearch" {
+    shared_except "normal" "locked" {
+        unbind "Alt i" // Prevent default MoveTab Left from reappearing outside Normal and Locked modes
+    }
+    shared_except "locked" "move" "renametab" "renamepane" "renamesession" "entersearch" {
         bind "Alt m" { SwitchToMode "Move"; }
     }
     move {

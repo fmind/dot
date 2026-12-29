@@ -37,14 +37,13 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/fmind/dot/dot/internal/app"
+	"github.com/fmind/dot/dot/internal/clix"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
 func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *cli.Command {
-	onUsage := func(_ context.Context, _ *cli.Command, err error, _ bool) error {
-		return cli.Exit(errs.NewUsage(err.Error()), 2)
-	}
+	onUsage := clix.OnUsageError
 	return &cli.Command{
 		Name:            "tasks",
 		Usage:           "Repository maintenance tasks for fmind/dot",
@@ -53,7 +52,7 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string) *
 		ErrWriter:       stderr,
 		ExitErrHandler:  func(context.Context, *cli.Command, error) {},
 		OnUsageError:    onUsage,
-		CommandNotFound: app.CaptureCommandNotFound(unknownCmd),
+		CommandNotFound: clix.CaptureCommandNotFound(unknownCmd),
 		Commands: []*cli.Command{
 			buildCmd(onUsage),
 			checkCmd(onUsage, stdin, stdout, stderr),
@@ -74,7 +73,7 @@ func buildCmd(onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Usage:        "Build static, stamped dot binary under dot/dist/",
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := app.NoArgs(c, ""); err != nil {
+			if err := clix.NoArgs(c, ""); err != nil {
 				return err
 			}
 			root, err := findRoot()
@@ -93,7 +92,7 @@ func checkCmd(onUsage cli.OnUsageErrorFunc, stdin io.Reader, stdout, stderr io.W
 			Usage:        usage,
 			OnUsageError: onUsage,
 			Action: func(ctx context.Context, c *cli.Command) error {
-				if err := app.NoArgs(c, ""); err != nil {
+				if err := clix.NoArgs(c, ""); err != nil {
 					return err
 				}
 				root, err := findRoot()
@@ -108,13 +107,7 @@ func checkCmd(onUsage cli.OnUsageErrorFunc, stdin io.Reader, stdout, stderr io.W
 		Name:         "check",
 		Usage:        "Run one static repository check",
 		OnUsageError: onUsage,
-		Action: func(_ context.Context, c *cli.Command) error {
-			const expected = "expected chezmoi-render, fish, mise-audit, privacy, shell, shell-yaml, or tofu-validate"
-			if c.Args().Len() > 0 {
-				return errs.NewUsage("unknown check target: " + c.Args().First() + " (" + expected + ")")
-			}
-			return errs.NewUsage("missing check target (" + expected + ")")
-		},
+		Action:       clix.MissingSubcommandAction("check", []string{"chezmoi-render", "fish", "mise-audit", "privacy", "shell", "shell-yaml", "tofu-validate"}),
 		Commands: []*cli.Command{
 			sub("chezmoi-render", "Validate chezmoi init and dry-run apply", checkChezmoiRender),
 			sub("fish", "Syntax-check every Fish script under dot_config/fish", checkFish),
@@ -138,7 +131,7 @@ func completionsCmd(onUsage cli.OnUsageErrorFunc, stdout io.Writer) *cli.Command
 		Flags:        []cli.Flag{&cli.BoolFlag{Name: "check", Usage: "Validate generators in a temp directory without writing ~/.config/fish/completions"}},
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := app.NoArgs(c, ""); err != nil {
+			if err := clix.NoArgs(c, ""); err != nil {
 				return err
 			}
 			return runCompletions(ctx, runner.NewOSRunner(), "", c.Bool("check"), stdout)
@@ -156,7 +149,7 @@ func coverageCmd(onUsage cli.OnUsageErrorFunc, stdout, stderr io.Writer) *cli.Co
 		},
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := app.NoArgs(c, ""); err != nil {
+			if err := clix.NoArgs(c, ""); err != nil {
 				return err
 			}
 			root, err := findRoot()
@@ -177,7 +170,7 @@ func deployCmd(onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Usage:        "Atomically install the built dot binary into ~/.local/bin",
 		OnUsageError: onUsage,
 		Action: func(_ context.Context, c *cli.Command) error {
-			if err := app.NoArgs(c, ""); err != nil {
+			if err := clix.NoArgs(c, ""); err != nil {
 				return err
 			}
 			root, err := findRoot()
@@ -228,7 +221,7 @@ func skillContractsCmd(onUsage cli.OnUsageErrorFunc, stdout, stderr io.Writer) *
 		Flags:        []cli.Flag{&cli.BoolFlag{Name: "sync", Usage: "Refresh marked guide indexes"}},
 		OnUsageError: onUsage,
 		Action: func(_ context.Context, c *cli.Command) error {
-			if err := app.NoArgs(c, ""); err != nil {
+			if err := clix.NoArgs(c, ""); err != nil {
 				return err
 			}
 			root, err := findRoot()
@@ -250,7 +243,7 @@ func templatePinsCmd(onUsage cli.OnUsageErrorFunc, stdout, stderr io.Writer) *cl
 		},
 		OnUsageError: onUsage,
 		Action: func(_ context.Context, c *cli.Command) error {
-			if err := app.NoArgs(c, ""); err != nil {
+			if err := clix.NoArgs(c, ""); err != nil {
 				return err
 			}
 			if c.Bool("check") && c.Bool("sync") {
@@ -272,7 +265,7 @@ func themePinCmd(onUsage cli.OnUsageErrorFunc, stdout, stderr io.Writer) *cli.Co
 		Flags:        []cli.Flag{&cli.StringFlag{Name: "revision", Usage: "Commit SHA or release tag to pin instead of the latest vX.Y.Z tag"}},
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := app.NoArgs(c, ""); err != nil {
+			if err := clix.NoArgs(c, ""); err != nil {
 				return err
 			}
 			root, err := findRoot()

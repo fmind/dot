@@ -11,13 +11,13 @@ import (
 )
 
 // ReadTOMLMap reads and unmarshals a TOML file into a map, failing the test on error.
-func ReadTOMLMap(tb testing.TB, path string) map[string]any {
+func ReadTOMLMap(tb testing.TB, path string) map[string]any { //allow:dynamic-map generic test fixture TOML reader
 	tb.Helper()
 	data, err := os.ReadFile(path) //nolint:gosec // G304: test helper reads explicit fixture path.
 	if err != nil {
 		tb.Fatalf("read %s: %v", path, err)
 	}
-	var out map[string]any
+	var out map[string]any //allow:dynamic-map generic test fixture TOML reader
 	if err := toml.Unmarshal(data, &out); err != nil {
 		tb.Fatalf("parse TOML %s: %v", path, err)
 	}
@@ -25,13 +25,13 @@ func ReadTOMLMap(tb testing.TB, path string) map[string]any {
 }
 
 // ReadYAMLMap reads and unmarshals a YAML file into a map, failing the test on error.
-func ReadYAMLMap(tb testing.TB, path string) map[string]any {
+func ReadYAMLMap(tb testing.TB, path string) map[string]any { //allow:dynamic-map generic test fixture YAML reader
 	tb.Helper()
 	data, err := os.ReadFile(path) //nolint:gosec // G304: test helper reads explicit fixture path.
 	if err != nil {
 		tb.Fatalf("read %s: %v", path, err)
 	}
-	var out map[string]any
+	var out map[string]any //allow:dynamic-map generic test fixture YAML reader
 	if err := yaml.Unmarshal(data, &out); err != nil {
 		tb.Fatalf("parse YAML %s: %v", path, err)
 	}

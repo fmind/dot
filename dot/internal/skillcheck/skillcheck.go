@@ -23,6 +23,7 @@ import (
 type Options struct {
 	Root   string
 	AsJSON bool
+	Quiet  bool
 }
 
 // SymlinkFinding records a symbolic link inside the audited directory.
@@ -600,10 +601,81 @@ func (s *scanner) scanTextFile(rel, text string, extra []lineRule) {
 			}
 		}
 	}
-	s.scanMultilineRisks(rel, normLines, isPython, pyTokens, docLines, rules, seen)
+	s.scanMultilineRemoteImages(rel, normLines, seen)
+	s.scanMultilineRisks(rel, normLines, isPython, pyTruncated, pyTokens, docLines, rules, seen)
 }
 
-func (s *scanner) scanMultilineRisks(rel string, lines []string, isPython bool, pyTokens []pyToken, docLines map[int]bool, rules []lineRule, seen map[ruleKey]bool) {
+func collectRemoteImageRefs(lines []string) map[string]bool {
+	remoteRefs := make(map[string]bool)
+	for _, line := range lines {
+		if m := mdRefImgDefRE.FindStringSubmatch(line); m != nil {
+			remoteRefs[strings.ToLower(strings.TrimSpace(m[1]))] = true
+		}
+	}
+	return remoteRefs
+}
+
+func joinMultilineImgTag(lines []string, start int) string {
+	var b strings.Builder
+	b.WriteString(lines[start])
+	for j := start + 1; j < len(lines) && j <= start+10; j++ {
+		b.WriteByte(' ')
+		b.WriteString(lines[j])
+		if strings.Contains(lines[j], ">") {
+			break
+		}
+	}
+	return b.String()
+}
+
+func (s *scanner) addUniqueRisky(rel string, lineNo int, rule, snippet string, seen map[ruleKey]bool) {
+	k := ruleKey{lineNo, rule}
+	if !seen[k] {
+		seen[k] = true
+		s.addRisky(rel, lineNo, rule, snippet)
+	}
+}
+
+func (s *scanner) scanMultilineRemoteImages(rel string, lines []string, seen map[ruleKey]bool) {
+	remoteRefs := collectRemoteImageRefs(lines)
+	for i, line := range lines {
+		lineNo := i + 1
+		if len(remoteRefs) > 0 {
+			for _, m := range mdRefImgUseRE.FindAllStringSubmatch(line, -1) {
+				if remoteRefs[strings.ToLower(strings.TrimSpace(m[1]))] {
+					s.addUniqueRisky(rel, lineNo, "remote_image_exfil", line, seen)
+				}
+			}
+		}
+		if imgTagStartRE.MatchString(line) && !strings.Contains(line, ">") {
+			joined := joinMultilineImgTag(lines, i)
+			if imgTagSrcRE.MatchString(joined) {
+				s.addUniqueRisky(rel, lineNo, "remote_image_exfil", joined, seen)
+			}
+		}
+	}
+}
+
+func allLinesInDoc(docLines map[int]bool, startLine, endLine int) bool {
+	for ln := startLine; ln <= endLine; ln++ {
+		if !docLines[ln] {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *scanner) recordPythonHits(rel string, pyTokens []pyToken, seen map[ruleKey]bool) {
+	evalHits, b64Hits := findRiskyPythonCalls(pyTokens)
+	for _, hit := range slices.Concat(findMultilineShellTrueCalls(pyTokens), findUnsafeYAMLLoadCalls(pyTokens), evalHits) {
+		s.addUniqueRisky(rel, hit.line, "eval_or_exec", hit.snippet, seen)
+	}
+	for _, hit := range b64Hits {
+		s.addUniqueRisky(rel, hit.line, "base64_decode", hit.snippet, seen)
+	}
+}
+
+func (s *scanner) scanMultilineRisks(rel string, lines []string, isPython, pyTruncated bool, pyTokens []pyToken, docLines map[int]bool, rules []lineRule, seen map[ruleKey]bool) {
 	for i := 0; i < len(lines); i++ {
 		startLine := i + 1
 		parts := []string{lines[i]}
@@ -624,26 +696,22 @@ func (s *scanner) scanMultilineRisks(rel string, lines []string, isPython bool, 
 			continue
 		}
 		buf := strings.Join(parts, "")
+		inDocAll := isPython && allLinesInDoc(docLines, startLine, i+1)
 		for _, r := range rules {
-			if isPython && docLines[startLine] && r.name == "eval_or_exec" {
+			if inDocAll && r.name == "eval_or_exec" {
 				continue
 			}
-			k := ruleKey{startLine, r.name}
-			if !seen[k] && r.match(buf) {
-				seen[k] = true
-				s.addRisky(rel, startLine, r.name, buf)
+			matcher := r.match
+			if isPython && !pyTruncated && r.name == "eval_or_exec" {
+				matcher = evalBaseRE.MatchString
+			}
+			if matcher(buf) {
+				s.addUniqueRisky(rel, startLine, r.name, buf, seen)
 			}
 		}
 	}
-	if !isPython {
-		return
-	}
-	for _, hit := range slices.Concat(findMultilineShellTrueCalls(pyTokens), findUnsafeYAMLLoadCalls(pyTokens)) {
-		k := ruleKey{hit.line, "eval_or_exec"}
-		if !seen[k] {
-			seen[k] = true
-			s.addRisky(rel, hit.line, "eval_or_exec", hit.snippet)
-		}
+	if isPython {
+		s.recordPythonHits(rel, pyTokens, seen)
 	}
 }
 
@@ -693,6 +761,55 @@ func FormatText(r Report) string {
 	return b.String()
 }
 
+func writeQuietSkillJSON(w io.Writer, rep Report) error {
+	type quietFindings struct {
+		Symlinks                  []SymlinkFinding      `json:"symlinks,omitempty"`
+		ExecutablesOutsideScripts []ExecFinding         `json:"executables_outside_scripts,omitempty"`
+		OrphanPYC                 []OrphanPYCFinding    `json:"orphan_pyc,omitempty"`
+		UnsafeChars               []UnsafeCharFinding   `json:"unsafe_chars,omitempty"`
+		RiskyPatterns             []RiskyPatternFinding `json:"risky_patterns,omitempty"`
+		UnscannedOrTruncated      []UnscannedFinding    `json:"unscanned_or_truncated,omitempty"`
+	}
+	var qf *quietFindings
+	if rep.FindingCount > 0 {
+		qf = &quietFindings{
+			Symlinks:                  rep.Findings.Symlinks,
+			ExecutablesOutsideScripts: rep.Findings.ExecutablesOutsideScripts,
+			OrphanPYC:                 rep.Findings.OrphanPYC,
+			UnsafeChars:               rep.Findings.UnsafeChars,
+			RiskyPatterns:             rep.Findings.RiskyPatterns,
+			UnscannedOrTruncated:      rep.Findings.UnscannedOrTruncated,
+		}
+	}
+	return report.WriteJSON(w, struct {
+		Root                 string         `json:"root"`
+		FilesScanned         int            `json:"files_scanned"`
+		SkippedBinaryOrLarge []string       `json:"skipped_binary_or_large,omitempty"`
+		FindingCount         int            `json:"finding_count"`
+		Findings             *quietFindings `json:"findings,omitempty"`
+	}{
+		Root:                 rep.Root,
+		FilesScanned:         rep.FilesScanned,
+		SkippedBinaryOrLarge: rep.SkippedBinaryOrLarge,
+		FindingCount:         rep.FindingCount,
+		Findings:             qf,
+	})
+}
+
+func writeSkillReport(w io.Writer, rep Report, opts Options) error {
+	if opts.AsJSON && opts.Quiet {
+		return writeQuietSkillJSON(w, rep)
+	}
+	if opts.AsJSON {
+		return report.WriteJSON(w, rep)
+	}
+	if opts.Quiet && rep.FindingCount == 0 {
+		return nil
+	}
+	_, err := io.WriteString(w, FormatText(rep))
+	return err
+}
+
 // Run executes `dot check skill`, writing text or JSON output and returning SilentExitError(1) on findings.
 func Run(ctx context.Context, state *app.State, opts Options) error {
 	info, err := os.Stat(opts.Root)
@@ -703,14 +820,8 @@ func Run(ctx context.Context, state *app.State, opts Options) error {
 	if err != nil {
 		return err
 	}
-	if opts.AsJSON {
-		if err := report.WriteJSON(state.Stdout, rep); err != nil {
-			return err
-		}
-	} else {
-		if _, err := io.WriteString(state.Stdout, FormatText(rep)); err != nil {
-			return err
-		}
+	if err := writeSkillReport(state.Stdout, rep, opts); err != nil {
+		return err
 	}
 	if rep.FindingCount > 0 {
 		return &errs.SilentExitError{Code: 1}

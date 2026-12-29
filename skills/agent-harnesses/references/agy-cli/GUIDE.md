@@ -7,13 +7,13 @@ description: "Operate agy CLI sessions, managed settings, auth, hooks, and custo
 
 Operate the Antigravity CLI.
 
-Route SDK runs to [antigravity-sdk](../antigravity-sdk.md), tunnels to [remote-control](../remote-control.md), and reviews to [headless-review](../headless-review.md).
+Route SDK runs to [antigravity-sdk](../../../agent-frameworks/references/antigravity-sdk.md), tunnels to [remote-control](../remote-control.md), and reviews to [headless-review](../headless-review.md).
 
 ## Workflow
 
 ### 1. Inspect live setup and references
 
-- Check `agy --help`, `agy changelog`, and the [settings schema](https://antigravity.google/schemas/v1/settings.json) (may trail `showThinking`, `orchestrator`, `voice`), plus [features.md](references/features.md).
+- Check `agy --help`, `agy changelog`, and the [settings schema](https://antigravity.google/schemas/v1/settings.json) (may trail `showThinking`, `orchestrator`, `voice`), plus [features.md](features.md).
 - Inspect managed settings, `/skills`, and plugins first, then see [project-setup](../project-setup.md) and [mcp-setup](../mcp-setup.md).
 
 ```bash
@@ -65,6 +65,6 @@ agy conversations clean --older-than 14d --dry-run
 ## Documentation
 
 - [CLI reference](https://antigravity.google/docs/cli/reference/)
-- [Features](references/features.md)
+- [Features](features.md)
 - [Settings](https://antigravity.google/docs/settings/?tab=cli)
 - [Permissions](https://antigravity.google/docs/permissions/?tab=cli)

@@ -8,8 +8,6 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/urfave/cli/v3"
-
 	"github.com/fmind/dot/dot/internal/errs"
 )
 
@@ -55,17 +53,6 @@ func ExitCodeForSignal(ctx context.Context) (int, string, bool) {
 	return 0, "", false
 }
 
-// NoArgs rejects unexpected positional arguments with a usage error (exit 2).
-func NoArgs(c *cli.Command, hint string) error {
-	if c.Args().Len() == 0 {
-		return nil
-	}
-	if hint != "" {
-		return errs.NewUsage(hint)
-	}
-	return errs.NewUsage("unexpected argument: " + c.Args().First())
-}
-
 // HandleEarlyExit maps nil, EPIPE, context cancellation, and SilentExitError to process exit codes.
 func HandleEarlyExit(ctx context.Context, err error, stderr io.Writer) (int, bool) {
 	if err == nil || errors.Is(err, syscall.EPIPE) {
@@ -83,11 +70,4 @@ func HandleEarlyExit(ctx context.Context, err error, stderr io.Writer) (int, boo
 		return se.ExitCode(), true
 	}
 	return 0, false
-}
-
-// CaptureCommandNotFound records an unknown subcommand name so callers can return exit 2.
-func CaptureCommandNotFound(dst *string) func(context.Context, *cli.Command, string) {
-	return func(_ context.Context, _ *cli.Command, name string) {
-		*dst = name
-	}
 }

@@ -37,11 +37,11 @@ type policyView struct {
 }
 
 type reportDoc struct {
-	Path      string     `json:"path"`
-	Source    string     `json:"source"`
-	Overrides []string   `json:"overrides"`
-	Config    Config     `json:"config"`
-	Policy    policyView `json:"policy"`
+	Path      string      `json:"path"`
+	Source    string      `json:"source"`
+	Overrides []string    `json:"overrides"`
+	Config    Config      `json:"config"`
+	Policy    *policyView `json:"policy,omitempty"`
 }
 
 func nonNilStrings(in []string) []string {
@@ -72,7 +72,7 @@ func buildReport(res LoadResult) reportDoc {
 		Source:    source,
 		Overrides: overrides,
 		Config:    cfg,
-		Policy: policyView{
+		Policy: &policyView{
 			Auth: authPolicyView{
 				Workspace: workspacePolicyView{
 					BundledScopes:   nonNilStrings(policy.WorkspaceScopes),
@@ -106,8 +106,11 @@ func formatReviewEffort(effort string) string {
 }
 
 // WriteReport prints the effective editable configuration and read-only policy catalogs with an explicit color mode.
-func WriteReport(res LoadResult, w io.Writer, home string, colorMode report.ColorMode, asJSON bool) error {
+func WriteReport(res LoadResult, w io.Writer, home string, colorMode report.ColorMode, asJSON, quiet bool) error {
 	doc := buildReport(res)
+	if quiet {
+		doc.Policy = nil
+	}
 	if asJSON {
 		return report.WriteJSON(w, doc)
 	}
@@ -118,24 +121,24 @@ func WriteReport(res LoadResult, w io.Writer, home string, colorMode report.Colo
 		srcOrigin = "file"
 	}
 	settingRows := [][]string{
-		{"source", srcLabel, srcOrigin},
-		{"auth.login", strings.Join(doc.Config.Auth.Login, ", "), originLabel(res.Overrides, "auth.login")},
-		{"auth.workspace.extra_scopes", formatList(doc.Config.Auth.Workspace.ExtraScopes), originLabel(res.Overrides, "auth.workspace.extra_scopes")},
-		{"pull.directories", strings.Join(doc.Config.Pull.Directories, ", "), originLabel(res.Overrides, "pull.directories")},
-		{"trust.github_owners", strings.Join(doc.Config.Trust.GitHubOwners, ", "), originLabel(res.Overrides, "trust.github_owners")},
-		{"trust.agy_projects", strings.Join(doc.Config.Trust.AgyProjects, ", "), originLabel(res.Overrides, "trust.agy_projects")},
-		{"privacy.allowed_tokens", formatList(doc.Config.Privacy.AllowedTokens), originLabel(res.Overrides, "privacy.allowed_tokens")},
-		{"review.model", doc.Config.Review.Model, originLabel(res.Overrides, "review.model")},
-		{"review.effort", formatReviewEffort(doc.Config.Review.Effort), originLabel(res.Overrides, "review.effort")},
-		{"review.timeout", doc.Config.Review.Timeout, originLabel(res.Overrides, "review.timeout")},
+		{"source", srcOrigin, srcLabel},
+		{"auth.login", originLabel(res.Overrides, "auth.login"), strings.Join(doc.Config.Auth.Login, ", ")},
+		{"auth.workspace.extra_scopes", originLabel(res.Overrides, "auth.workspace.extra_scopes"), formatList(doc.Config.Auth.Workspace.ExtraScopes)},
+		{"pull.directories", originLabel(res.Overrides, "pull.directories"), strings.Join(doc.Config.Pull.Directories, ", ")},
+		{"trust.github_owners", originLabel(res.Overrides, "trust.github_owners"), strings.Join(doc.Config.Trust.GitHubOwners, ", ")},
+		{"trust.agy_projects", originLabel(res.Overrides, "trust.agy_projects"), strings.Join(doc.Config.Trust.AgyProjects, ", ")},
+		{"privacy.allowed_tokens", originLabel(res.Overrides, "privacy.allowed_tokens"), formatList(doc.Config.Privacy.AllowedTokens)},
+		{"review.model", originLabel(res.Overrides, "review.model"), doc.Config.Review.Model},
+		{"review.effort", originLabel(res.Overrides, "review.effort"), formatReviewEffort(doc.Config.Review.Effort)},
+		{"review.timeout", originLabel(res.Overrides, "review.timeout"), doc.Config.Review.Timeout},
 	}
-	if err := report.WriteTable(w, []string{"SETTING", "VALUE", "SOURCE"}, settingRows, report.TableOptions{
+	if err := report.WriteTable(w, []string{"SETTING", "SOURCE", "VALUE"}, settingRows, report.TableOptions{
 		ColorMode: colorMode,
 		CellStyle: func(_, col int, cell string) string {
 			switch col {
 			case 0:
 				return "bold"
-			case 2:
+			case 1:
 				if cell == "file" {
 					return "accent"
 				}
@@ -146,6 +149,9 @@ func WriteReport(res LoadResult, w io.Writer, home string, colorMode report.Colo
 		},
 	}); err != nil {
 		return err
+	}
+	if quiet || doc.Policy == nil {
+		return nil
 	}
 	if _, err := io.WriteString(w, "\n"); err != nil {
 		return err

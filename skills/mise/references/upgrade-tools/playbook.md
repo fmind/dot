@@ -15,7 +15,7 @@ dot tool mise upgrade
 dot tool mise upgrade --dry-run --json
 dot tool mise upgrade --exclude <tool>
 # standalone fallback without dot (or urgent CVE with --minimum-release-age 0d):
-dot check mise
+mise audit --no-global --json
 mise lock --yes <tool>@<version> && mise install
 mise prune --dry-run
 ```
@@ -40,7 +40,7 @@ trivy --config trivy.yaml image --scanners vuln,secret --skip-dirs '' --input <i
 - Pass the project cooldown flag (`--minimum-dependency-age P2D`) to `dprint config update`, and re-vet vendor skills before updating per [vendor-skill policy](../../../agent-harnesses/references/vendor-skills.md).
 
 ```bash
-arbitre update --apply  # uses arbitre.yaml 7d cooldown; --min-age=0 only for urgent CVEs
+arbitre update --apply  # uses arbitre.yaml 7d cooldown, --min-age=0 only for urgent CVEs
 dprint config update --minimum-dependency-age P2D --yes --recursive
 DISABLE_TELEMETRY=1 npx --yes skills@<version> update -p -y
 ```

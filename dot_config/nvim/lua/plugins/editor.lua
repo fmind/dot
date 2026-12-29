@@ -15,13 +15,11 @@ return {
       colorscheme = "fmind",
     },
   },
-  -- fmind/theme owns the palette; skip the colorschemes bundled with LazyVim.
+  -- fmind/theme owns the palette. Skip the colorschemes bundled with LazyVim.
   { "folke/tokyonight.nvim", enabled = false },
   { "catppuccin/nvim", name = "catppuccin", enabled = false },
   -- lua_ls is disabled in lsp.lua, so disable lazydev and drop its blink.cmp source below.
   { "folke/lazydev.nvim", enabled = false },
-  -- Keep markdown-preview.nvim disabled (lang.markdown still declares it with a Node build hook).
-  { "iamcco/markdown-preview.nvim", enabled = false },
   -- Tab accepts completions and Enter always inserts a newline. LazyVim chains snippet
   -- jumps onto Tab for this preset.
   {
@@ -29,10 +27,20 @@ return {
     opts = function(_, opts)
       opts.keymap = { preset = "super-tab" }
       if type(opts.sources) == "table" then
-        if type(opts.sources.per_filetype) == "table" and type(opts.sources.per_filetype.lua) == "table" then
-          opts.sources.per_filetype.lua = vim.tbl_filter(function(source)
-            return source ~= "lazydev"
-          end, opts.sources.per_filetype.lua)
+        local lua_sources = type(opts.sources.per_filetype) == "table" and opts.sources.per_filetype.lua or nil
+        if type(lua_sources) == "table" then
+          local filtered = {}
+          for key, value in pairs(lua_sources) do
+            if type(key) ~= "number" then
+              filtered[key] = value
+            end
+          end
+          for _, source in ipairs(lua_sources) do
+            if source ~= "lazydev" then
+              filtered[#filtered + 1] = source
+            end
+          end
+          opts.sources.per_filetype.lua = (#filtered > 0 or not filtered.inherit_defaults) and filtered or nil
         end
         if type(opts.sources.providers) == "table" then
           opts.sources.providers.lazydev = nil
@@ -41,7 +49,7 @@ return {
       return opts
     end,
   },
-  -- The util.chezmoi extra applies any opened source file on save; keep that explicit.
+  -- The util.chezmoi extra applies any opened source file on save, so keep that explicit.
   -- Its <leader>sz picker still edits targets with --watch, like `chezmoi edit --watch`.
   { "xvzc/chezmoi.nvim", init = function() end },
   {
@@ -69,7 +77,7 @@ return {
         sources = {
           grep = { hidden = true },
           grep_word = { hidden = true },
-          -- Sort lexicographically on empty prompts; keep fuzzy score when filtering.
+          -- Sort lexicographically on empty prompts, and keep fuzzy score when filtering.
           files = {
             hidden = true,
             matcher = { sort_empty = true },

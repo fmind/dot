@@ -23,6 +23,7 @@ defaults:
     shell: bash
 env:
   MISE_LOCKED: "1"
+  MISE_LOCKED_VERIFY_PROVENANCE: "1"
 jobs:
   validate:
     name: Validate (No Cloud Auth)
@@ -73,7 +74,7 @@ jobs:
         with:
           min_version: "2026.12.12"
           minimum_release_age: 2d
-          install_args: --locked
+          install_args: --locked -- opentofu
           cache: false
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
@@ -92,7 +93,7 @@ jobs:
           trap 'rm -f -- "$plan_file"' EXIT
           tofu init -input=false -lockfile=readonly
           tofu plan -lock=false -input=false -no-color -out="$plan_file"
-          plan_sha256="$(tofu show -json "$plan_file" | jq -S 'del(.timestamp)' | sha256sum | awk '{print $1}')"
+          plan_sha256="$(tofu show -json "$plan_file" | jq -S '{resource_changes, output_changes}' | sha256sum | awk '{print $1}')"
           printf 'plan_sha256=%s\n' "$plan_sha256" >>"$GITHUB_OUTPUT"
   apply:
     name: Apply Main
@@ -115,7 +116,7 @@ jobs:
         with:
           min_version: "2026.12.12"
           minimum_release_age: 2d
-          install_args: --locked
+          install_args: --locked -- opentofu
           cache: false
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
@@ -135,7 +136,7 @@ jobs:
           trap 'rm -f -- "$plan_file"' EXIT
           tofu init -input=false -lockfile=readonly
           tofu plan -input=false -no-color -out="$plan_file"
-          actual_sha256="$(tofu show -json "$plan_file" | jq -S 'del(.timestamp)' | sha256sum | awk '{print $1}')"
+          actual_sha256="$(tofu show -json "$plan_file" | jq -S '{resource_changes, output_changes}' | sha256sum | awk '{print $1}')"
           if [ "$actual_sha256" != "$EXPECTED_PLAN_SHA256" ]; then
             printf 'Refusing apply: plan drifted since review (%s != %s)\n' "$actual_sha256" "$EXPECTED_PLAN_SHA256" >&2
             exit 1

@@ -137,11 +137,11 @@ func TestBuildGlobalReportIgnoresProjectAndHandlesAbsentRoots(t *testing.T) {
 func TestParseFrontmatterRejectsDuplicatesAndNesting(t *testing.T) {
 	t.Parallel()
 
-	if _, _, err := contextbudget.ParseFrontmatter("---\nname: a\nname: b\n---\n", "x.md"); err == nil {
+	if _, _, err := contextbudget.ParseFrontmatterNode("---\nname: a\nname: b\n---\n", "x.md"); err == nil {
 		t.Fatal("expected duplicate key error")
 	}
 	deep := "---\na: " + strings.Repeat("[", 100) + strings.Repeat("]", 100) + "\n---\n"
-	if _, _, err := contextbudget.ParseFrontmatter(deep, "y.md"); err == nil {
+	if _, _, err := contextbudget.ParseFrontmatterNode(deep, "y.md"); err == nil {
 		t.Fatal("expected nesting error")
 	}
 	var block strings.Builder
@@ -152,19 +152,43 @@ func TestParseFrontmatterRejectsDuplicatesAndNesting(t *testing.T) {
 	}
 	block.WriteString(strings.Repeat("  ", 70))
 	block.WriteString("v: 1\n---\n")
-	if _, _, err := contextbudget.ParseFrontmatter(block.String(), "block.md"); err == nil {
+	if _, _, err := contextbudget.ParseFrontmatterNode(block.String(), "block.md"); err == nil {
 		t.Fatal("expected block nesting error")
 	}
-	if _, _, err := contextbudget.ParseFrontmatter("---\nname: &n alpha\ndescription: *n\n---\n", "alias.md"); err == nil {
+	if _, _, err := contextbudget.ParseFrontmatterNode("---\nname: &n alpha\ndescription: *n\n---\n", "alias.md"); err == nil {
 		t.Fatal("expected YAML alias error in frontmatter")
 	}
-	if _, _, err := contextbudget.ParseFrontmatter("---\nname: a\ndescription: ok\n...\nname: b\n---\n", "multi.md"); err == nil {
+	if _, _, err := contextbudget.ParseFrontmatterNode("---\nname: a\ndescription: ok\n...\nname: b\n---\n", "multi.md"); err == nil {
 		t.Fatal("expected multi-document YAML frontmatter error")
 	}
 	// Quoted scalar containing many '[' characters is valid YAML and must not trip heuristic bracket counting.
 	quoted := "---\nname: alpha\ndescription: \"" + strings.Repeat("[", 70) + "\"\n---\n"
-	if meta, _, err := contextbudget.ParseFrontmatter(quoted, "quoted.md"); err != nil || meta["name"] != "alpha" {
-		t.Fatalf("expected quoted brackets frontmatter to pass, got meta=%v err=%v", meta, err)
+	if meta, _, err := contextbudget.ParseFrontmatterMeta(quoted, "quoted.md"); err != nil || meta.Name != "alpha" {
+		t.Fatalf("expected quoted brackets frontmatter to pass, got meta=%+v err=%v", meta, err)
+	}
+}
+
+func TestSubagentExtendsExpansionAndGlobalDedupe(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeFile(t, filepath.Join(home, ".agents/skills/demo/SKILL.md"), "---\nname: demo\ndescription: Demo.\n---\n# Demo\n")
+	if err := os.MkdirAll(filepath.Join(home, ".agents/skills/nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(home, ".agents/skills/demo"), filepath.Join(home, ".agents/skills/nested/demo")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(home, ".agents/supagents/_base.md"), "---\nname: _base\n---\nHEADER "+strings.Repeat("b", 400)+"\n{{BODY}}\nFOOTER\n")
+	writeFile(t, filepath.Join(home, ".agents/supagents/rev.md"), "---\nextends: _base\nname: rev\ndescription: Reviewer.\n---\nCHILD\n")
+	rep, err := contextbudget.BuildGlobalReport(home)
+	if err != nil {
+		t.Fatalf("BuildGlobalReport: %v", err)
+	}
+	if !rep.Passed || len(rep.Duplicates) != 0 {
+		t.Fatalf("expected symlinked skill deduped in BuildGlobalReport, got passed=%v dups=%+v", rep.Passed, rep.Duplicates)
+	}
+	if rep.Totals["global"].OnDemandSubagentFileEstimatedTokens < 100 {
+		t.Fatalf("expected expanded subagent body tokens >= 100, got %+v", rep.Totals["global"])
 	}
 }
 

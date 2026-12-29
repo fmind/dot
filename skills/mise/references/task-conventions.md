@@ -16,7 +16,7 @@
 | `secure`  | Run online security audits (`vuln`, `caps`, `trivy`, `arbitre --online=strict`, online `lychee`). |
 | `watch`   | Live reload or watcher (omit when unused).                                                        |
 | `doctor`  | Optional readiness check (offline default, `--live` opt-in, no secrets).                          |
-| `all`     | Run `check`, `test`, and `build` sequentially without rewrites.                                   |
+| `all`     | Run `check` and `test` in parallel, then `build` (sequential on `docs` sites).                    |
 
 ## Conventions
 
@@ -24,7 +24,7 @@
 
 - **Keep `check` and `pre-push` offline**: Leave network scans (`uv audit`, `govulncheck`, `trivy` on images, `arbitre --online=strict`) to `security.yml` and manual runs.
 - **Flat single-stack repos**: Inline `mise lock --check` inside `check`, splitting `<task>:<x>` only when parallel `depends` help (`check:python`, `check:shell`, `check:actions`, `check:leaks`).
-- **Match Lefthook stages**: Fast staged checks in `pre-commit`, `mise run check` and `mise run test` in `pre-push` per [lefthook](../../git-delivery/references/lefthook.md).
+- **Match Lefthook stages**: Fast staged format and safety checks in `pre-commit`, and `piped: true` `mise run check` then `mise run test` (or `build` on `docs` sites) in `pre-push` per [lefthook](../../git-delivery/references/lefthook.md).
 - **Task settings**: Set `task.run_auto_install = false`, `task.quiet = true`, and `[task_config] dir = "{{config_root}}"`, using `output = "summary"` on noisy passes without hiding failures.
 
 ### Structure and interactive quirks

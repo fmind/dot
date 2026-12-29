@@ -17,7 +17,7 @@ Delegate format selection to [diagrams as code](../SKILL.md).
 
 ```bash
 # Optional ephemeral Altair run without modifying project deps:
-uv run --no-project --with altair --with vl-convert-python plot.py
+UV_MALWARE_CHECK=1 uv run --no-project --preview-features malware-check --exclude-newer '2 days' --with altair --with vl-convert-python plot.py
 ```
 
 ## Workflow
@@ -59,6 +59,6 @@ chart.properties(background="#FFFFFF").save("out.svg")
 - [vl-convert](https://github.com/vega/vl-convert)
 - [Matplotlib](https://matplotlib.org/stable/)
 - [fmind/theme DESIGN.md](https://github.com/fmind/theme/blob/main/DESIGN.md)
-- [mlops/training](../../mlops/references/training.md)
+- [mlops/training](../../mlops/references/training/GUIDE.md)
 - [humanize](../../humanize/SKILL.md)
 - [finops](../../estimate/references/finops.md)

@@ -15,17 +15,17 @@ Browser automation and E2E testing for Go and Python web apps.
 
 - Use [xh](../../engineering/references/http-probing.md) for pure HTTP/JSON diagnostics.
 - Use Playwright when visual layout, responsive viewports, interactive states, or accessibility matter, targeting semantic roles and labels.
-- In Go web repos, pin `"npm:playwright"` in `mise.toml` and pass `NODE_PATH="$(mise where npm:playwright)/node_modules"` so tests run without a project `package.json`.
+- In Go web repos, pin `"npm:playwright"` in `mise.toml` and pass `NODE_PATH="$(mise where npm:playwright)/node_modules"` (import `{ test, expect } from 'playwright/test'`, not `@playwright/test`).
 - In Python web repos, pin Playwright in `uv.lock` and install Chromium, reporting missing OS libraries instead of running privileged `install-deps`.
 
 ```bash
 # Go web repos (mise-pinned npm:playwright, no package.json):
 NODE_PATH="$(mise where npm:playwright)/node_modules" env -u NO_COLOR playwright test --config tests/playwright.config.mjs
 # Python web repos:
-uv add --dev playwright pytest-playwright pytest-timeout
+UV_MALWARE_CHECK=1 uv add --dev playwright pytest-playwright pytest-timeout
 uv run playwright install chromium
 # outside Playwright repos:
-uvx --from 'playwright==<version>' playwright --help
+UV_MALWARE_CHECK=1 uvx --preview-features malware-check --exclude-newer '2 days' --from 'playwright==<version>' playwright --help
 ```
 
 ### 2. Record, capture, and inspect visually

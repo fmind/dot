@@ -27,7 +27,7 @@ var (
 	allowedEmailDoms = map[string]struct{}{
 		"example.com": {}, "example.edu": {}, "example.iam.gserviceaccount.com": {},
 		"example.net": {}, "example.org": {}, "fmind.ai": {}, "fmind.dev": {},
-		"github.com": {}, "users.noreply.github.com": {},
+		"github.com": {}, "system.gserviceaccount.com": {}, "users.noreply.github.com": {},
 	}
 	allowedEmailSuffixes = []string{
 		".fmind.dev", ".fmind.ai", ".example.com", ".example.org",
@@ -253,14 +253,16 @@ func extractAgyTokens(home string, add func(string)) error {
 	if err != nil || !ok {
 		return err
 	}
-	var data map[string]any //allow:dynamic-map inspects dynamic credential JSON payloads
+	var data struct {
+		GCP struct {
+			Project string `json:"project"`
+		} `json:"gcp"`
+	}
 	if err := json.Unmarshal([]byte(text), &data); err != nil {
 		return privacyErr(p, fmt.Sprintf("fix or remove the file (%v)", err))
 	}
-	if gcp, ok := data["gcp"].(map[string]any); ok { //allow:dynamic-map inspects dynamic credential JSON payloads
-		if proj, ok := gcp["project"].(string); ok {
-			add(proj)
-		}
+	if data.GCP.Project != "" {
+		add(data.GCP.Project)
 	}
 	return nil
 }

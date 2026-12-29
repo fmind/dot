@@ -20,7 +20,7 @@ See [request contracts](request-contracts.md#gemini) for tiers, limits, `continu
 
 ### 2. Authenticate via ADC
 
-- Run `dot login gcp` to preserve ADC scopes (never `agents-cli login` per [agents-cli](agents-cli.md#gotchas)).
+- Run `dot login gcp` to preserve ADC scopes (never `agents-cli login` per [google-adk](google-adk/GUIDE.md#agents-cli-opt-in)).
 - Use attached SAs or impersonation in deploys and [gcloud](../../gcloud/SKILL.md) for IAM and APIs.
 - Only when ADC is impossible and requested, inject an `aiplatform.googleapis.com`-restricted key via `dot secret` or `x-goog-api-key`.
 
@@ -55,7 +55,7 @@ Separate endpoint and quotas (`https://generativelanguage.googleapis.com` with `
 
 ## Go SDK (`google.golang.org/genai`)
 
-- Initialize with `genai.NewClient(ctx, &genai.ClientConfig{Backend: genai.BackendVertexAI, Project: project, Location: "global"})` using ADC.
+- Initialize with `genai.NewClient(ctx, &genai.ClientConfig{Backend: genai.BackendVertexAI, Project: project, Location: "global"})` using ADC (or `genai.BackendEnterprise` if exposed by the locked SDK).
 - Use `BackendGeminiAPI` with `APIKey` only on explicit Developer API requests.
 - Pass bounded `context.WithTimeout`, `ThinkingConfig`, and `ResponseJsonSchema`, decoding via `encoding/json/v2` with [go/api-client](../../go/references/api-client.md).
 

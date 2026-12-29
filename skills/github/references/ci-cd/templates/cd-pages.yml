@@ -14,6 +14,7 @@ concurrency:
   cancel-in-progress: false
 env:
   MISE_LOCKED: "1"
+  MISE_LOCKED_VERIFY_PROVENANCE: "1"
   UV_LOCKED: "1"
 jobs:
   ci:
@@ -25,6 +26,7 @@ jobs:
   build:
     name: Build documentation
     needs: ci
+    if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -41,17 +43,21 @@ jobs:
           minimum_release_age: 2d
           install_args: --locked
           cache: false
+      - name: Sync locked environment
+        env:
+          UV_MALWARE_CHECK: "1"
+        run: uv sync --all-groups --locked
       - name: Build documentation site
-        # Precondition: `mise run build` builds `site` strictly.
+        # Precondition: `mise run build` builds `site` strictly (use `mise run build:docs` in versioned code repos).
         run: mise run build
       - name: Upload tested documentation
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
-
   publish-pages:
     name: Publish GitHub Pages
     needs: build
+    if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     concurrency:
@@ -70,13 +76,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          refs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref')"
           latest="$(
-            gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref' \
+            printf '%s\n' "$refs" \
               | sed 's|^refs/tags/||' \
               | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' \
               | LC_ALL=C sort -V \
               | tail -n 1
           )"
+          if [ -z "$latest" ]; then
+            echo "failed to resolve latest release tag" >&2
+            exit 1
+          fi
           echo "tag=$latest" >> "$GITHUB_OUTPUT"
       - name: Deploy documentation
         id: deployment

@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -123,10 +124,18 @@ func ParseAuditOutput(label string, res runner.CommandResult) ([]AuditVuln, erro
 	return payload.Vulnerabilities, nil
 }
 
-func collectAuditFindings(label string, vulns []AuditVuln, seen map[string]struct{}, res *AuditResult) {
+func collectAuditFindings(label, dir string, vulns []AuditVuln, seen map[string]struct{}, res *AuditResult) {
 	for _, v := range vulns {
 		if v.Source.Path != "" {
-			key := strings.Join([]string{v.Source.Path, v.Tool, v.Version, v.ID}, "\x00")
+			srcPath := v.Source.Path
+			if !filepath.IsAbs(srcPath) {
+				base := dir
+				if base == "" {
+					base = label
+				}
+				srcPath = filepath.Clean(filepath.Join(base, srcPath))
+			}
+			key := strings.Join([]string{srcPath, v.Tool, v.Version, v.ID}, "\x00")
 			if _, dup := seen[key]; dup {
 				continue
 			}
@@ -198,7 +207,7 @@ func RunAuditTargets(ctx context.Context, r runner.Runner, targets []AuditTarget
 	}
 	seen := make(map[string]struct{})
 	for i, t := range targets {
-		collectAuditFindings(t.Label, perTarget[i], seen, &res)
+		collectAuditFindings(t.Label, t.Dir, perTarget[i], seen, &res)
 	}
 	sortAuditFindings(res.Fixable)
 	sortAuditFindings(res.Unfixed)
@@ -234,7 +243,11 @@ func writeAuditText(stdout io.Writer, colorMode report.ColorMode, res AuditResul
 			_, err := fmt.Fprintf(stdout, "%s mise audit (%s)\n", badge, strings.Join(res.Targets, ", "))
 			return err
 		}
-		_, err := fmt.Fprintf(stdout, "%s mise audit (%s; %d unfixed advisory)\n", badge, strings.Join(res.Targets, ", "), len(res.Unfixed))
+		noun := "advisories"
+		if len(res.Unfixed) == 1 {
+			noun = "advisory"
+		}
+		_, err := fmt.Fprintf(stdout, "%s mise audit (%s; %d unfixed %s)\n", badge, strings.Join(res.Targets, ", "), len(res.Unfixed), noun)
 		return err
 	}
 	return nil

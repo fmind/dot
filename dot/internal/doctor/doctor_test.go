@@ -181,6 +181,16 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	writeFileMode(t, filepath.Join(gwsDir, "notes.txt"), "ok\n", 0o644)
 	sonarDir := filepath.Join(home, ".sonar/sonarqube-cli")
 	writeFileMode(t, filepath.Join(sonarDir, "tokens.json"), "{}\n", 0o600)
+	writeFileMode(t, filepath.Join(sonarDir, "config.toml"), "ok = true\n", 0o644)
+	writeFileMode(t, filepath.Join(sonarDir, "cache/entry.txt"), "cached\n", 0o644)
+	if err := os.Chmod(filepath.Join(sonarDir, "cache"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	legacyGcloudDir := filepath.Join(home, ".config/gcloud/legacy_credentials")
+	writeFileMode(t, filepath.Join(legacyGcloudDir, "user@example.com/adc.json"), "{}\n", 0o644)
+	if err := os.Chmod(legacyGcloudDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	mcpTokens := filepath.Join(home, ".gemini/antigravity/mcp_oauth_tokens.json")
 	writeFileMode(t, mcpTokens, "{}\n", 0o644)
 	pupDir := filepath.Join(home, ".config/pup")
@@ -266,6 +276,9 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	if c, ok := findCheck(doc.Checks, "secrets", "~/.sonar/sonarqube-cli"); !ok || c.Status != "pass" || c.Condition != "healthy" {
 		t.Fatalf("expected sonar pass/healthy, got %+v (%v)", c, ok)
 	}
+	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/gcloud/legacy_credentials"); !ok || c.Status != "fail" || c.Condition != "insecure" {
+		t.Fatalf("expected legacy_credentials fail/insecure, got %+v (%v)", c, ok)
+	}
 	if c, ok := findCheck(doc.Checks, "secrets", "~/.gemini/antigravity/mcp_oauth_tokens.json"); !ok || c.Status != "fail" || c.Condition != "insecure" {
 		t.Fatalf("expected mcp_oauth_tokens.json fail/insecure, got %+v (%v)", c, ok)
 	}
@@ -289,7 +302,7 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	out.Reset()
 	err = doctor.Run(t.Context(), s, doctor.Options{Fix: true, AsJSON: true})
 	if err != nil {
-		// Disk headroom in sandbox may fail; check secrets directly below.
+		// Disk headroom in sandbox may fail, so check secrets directly below.
 		if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 			t.Fatalf("unexpected --fix error: %v", err)
 		}
@@ -298,10 +311,16 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"~/.ssh/id_ed25519_signing", "~/.ssh/id_ed25519_signing_personal", "~/.config/dot/secrets", "~/.config/gws"} {
+	for _, name := range []string{"~/.ssh/id_ed25519_signing", "~/.ssh/id_ed25519_signing_personal", "~/.config/dot/secrets", "~/.config/gcloud/legacy_credentials", "~/.config/gws"} {
 		if c, ok := findCheck(doc.Checks, "secrets", name); !ok || c.Status != "pass" || c.Condition != "healthy" {
 			t.Fatalf("expected %s repaired pass/healthy, got %+v (%v)", name, c, ok)
 		}
+	}
+	if info, err := os.Stat(filepath.Join(sonarDir, "config.toml")); err != nil || info.Mode().Perm() != 0o644 {
+		t.Fatalf("non-secret sonar config.toml mutated: info=%v err=%v", info, err)
+	}
+	if info, err := os.Stat(filepath.Join(sonarDir, "cache")); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("non-secret sonar cache dir mutated: info=%v err=%v", info, err)
 	}
 	if info, err := os.Stat(sshKey); err != nil {
 		t.Fatalf("stat signing key: %v", err)
@@ -366,7 +385,7 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 	t.Setenv("SSH_CONNECTION", "")
 	t.Setenv("DISPLAY", ":0")
 
-	// Plaintext hosts.yml triggers gh warn on desktop; missing agents trigger fail.
+	// Plaintext hosts.yml triggers gh warn on desktop, while missing agents trigger fail.
 	ghPayload := `{"hosts":{"github.com":[{"active":true,"state":"success","scopes":"` + strings.Join(policy.GitHubScopes, ", ") + `","tokenSource":"/tmp/hosts.yml"}]}}`
 
 	var out bytes.Buffer
@@ -579,7 +598,7 @@ func TestDoctorHeadroomDetailsDockerAndTimeout(t *testing.T) {
 		},
 	}
 	if err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Details: true, AsJSON: true}); err != nil {
-		// Disk headroom in sandbox may fail; inspect JSON caches directly if SilentExitError.
+		// Disk headroom in sandbox may fail, so inspect JSON caches directly if SilentExitError.
 		if _, ok := errors.AsType[*errs.SilentExitError](err); !ok {
 			t.Fatalf("unexpected headroom details error: %v", err)
 		}
@@ -659,5 +678,39 @@ func TestDoctorHeadroomDetailsDockerAndTimeout(t *testing.T) {
 	_ = doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Details: true, AsJSON: true})
 	if gotDockerTimeout != 2*time.Second || gotMiseTimeout != 2*time.Second {
 		t.Fatalf("probe timeouts = (docker=%v, mise=%v), want (2s, 2s)", gotDockerTimeout, gotMiseTimeout)
+	}
+}
+
+func TestDoctorAuthScopeMismatchReportsCondition(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	var out bytes.Buffer
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	s.Runner = &testkit.FakeRunner{
+		WhichFn: func(cmd string) (string, bool) { return "/usr/bin/" + cmd, cmd == "gh" || cmd == "gws" },
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			switch filepath.Base(args[0]) {
+			case "gh":
+				return runner.CommandResult{Stdout: `{"hosts":{"github.com":[{"active":true,"state":"success","login":"fmind","scopes":"repo","tokenSource":"keyring"}]}}`}, nil
+			case "gws":
+				return runner.CommandResult{Stdout: `{"user":"u@fmind.dev","token_valid":true,"scopes":["https://www.googleapis.com/auth/drive.readonly"]}`}, nil
+			default:
+				return runner.CommandResult{}, nil
+			}
+		},
+	}
+	_ = doctor.Run(t.Context(), s, doctor.Options{Only: []string{"auth"}, AsJSON: true})
+	var doc struct {
+		Checks []doctor.CheckResult `json:"checks"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"gh", "gws"} {
+		c, ok := findCheck(doc.Checks, "auth", name)
+		if !ok || c.Condition != "scopes_mismatch" || strings.Contains(c.Details, "NOT authenticated") || !strings.Contains(c.Details, "missing:") {
+			t.Fatalf("%s check = %+v (found=%v), want condition=scopes_mismatch with missing scopes", name, c, ok)
+		}
 	}
 }

@@ -97,6 +97,29 @@ func TestStarterTaskGraphValidates(t *testing.T) {
 					t.Fatalf("go starter caps must pin capslock without @latest: %q", capsRun)
 				}
 			}
+			allTask, _ := tasks["all"].(map[string]any)
+			allRuns, _ := allTask["run"].([]any)
+			if starter == "docs" {
+				if allTask["depends"] != nil || len(allRuns) != 2 {
+					t.Fatalf("docs tasks.all must stay sequential without depends: %v", allTask)
+				}
+				r0, _ := allRuns[0].(map[string]any)
+				r1, _ := allRuns[1].(map[string]any)
+				if r0["task"] != "check" || r1["task"] != "build" {
+					t.Fatalf("docs tasks.all run = %v, want [check build]", allRuns)
+				}
+			} else {
+				if diff := cmp.Diff([]any{"check", "test"}, allTask["depends"]); diff != "" {
+					t.Fatalf("%s tasks.all depends mismatch (-want +got):\n%s", starter, diff)
+				}
+				if len(allRuns) != 1 {
+					t.Fatalf("%s tasks.all run len = %d, want 1: %v", starter, len(allRuns), allRuns)
+				}
+				r0, _ := allRuns[0].(map[string]any)
+				if r0["task"] != "build" {
+					t.Fatalf("%s tasks.all run = %v, want [build]", starter, allRuns)
+				}
+			}
 			tmp := t.TempDir()
 			copyFile(t, starterPath, filepath.Join(tmp, "mise.toml"))
 			env := []string{
@@ -160,11 +183,12 @@ func TestGoGolangciTemplateVerifiesAndAllowsIdiomaticStructs(t *testing.T) {
 	testkit.AcquireHeavy(t)
 	root := testkit.RepoRoot(t)
 	tmp := t.TempDir()
-	env := materializeStarter(t, tmp, "go", "")
 	gci := testkit.RequireNativeBinary(t, "golangci-lint")
 	goBin := testkit.RequireNativeBinary(t, "go")
-	env = testkit.PrependPath(env, filepath.Dir(gci))
-	env = testkit.PrependPath(env, filepath.Dir(goBin))
+	env := []string{
+		"PATH=" + strings.Join([]string{filepath.Dir(gci), filepath.Dir(goBin), "/usr/bin:/bin"}, string(os.PathListSeparator)),
+		"HOME=" + tmp,
+	}
 	env = testkit.EnvWith(env, goToolCacheEnv(t, tmp)...)
 
 	writeFile(t, tmp, "go.mod", "module example.com/lintprobe\n\ngo 1.27\n")
@@ -184,6 +208,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 )
 
 // Config holds probe settings.
@@ -209,51 +234,62 @@ func Parse(ctx context.Context, logger *slog.Logger, s string) (Config, error) {
 	cfg.Name = s
 	return cfg, nil
 }
+
+// NewMux registers routes on an explicit ServeMux without hitting forbidigo.
+func NewMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.Handle("GET /raw", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	return mux
+}
 `)
 	writeFile(t, tmp, "internal/priv/priv.go", "package priv\n\nfunc Helper() {}\n")
+	writeFile(t, tmp, "nolint.go", "package lintprobe\n\nimport \"os\"\n\n// ReadAllowed verifies audited nolint:gosec comments pass.\nfunc ReadAllowed(path string) ([]byte, error) {\n\t//nolint:gosec // G304: allowed\n\treturn os.ReadFile(path)\n}\n")
 	if res := runStarterCmd(t, tmp, env, "golangci-lint", "config", "verify"); res.ExitCode != 0 {
 		t.Fatalf("config verify failed: %s%s", res.Stdout, res.Stderr)
 	}
 	if res := runStarterCmd(t, tmp, env, "golangci-lint", "run", "./..."); res.ExitCode != 0 {
-		t.Fatalf("golangci-lint run failed: %s%s", res.Stdout, res.Stderr)
+		t.Fatalf("golangci-lint positive run (including nolint:gosec) failed: %s%s", res.Stdout, res.Stderr)
 	}
 
-	undoc := writeFile(t, tmp, "undoc.go", "package lintprobe\n\nfunc Undoc() {}\n")
-	undocRes := runStarterCmd(t, tmp, env, "golangci-lint", "run", "./...")
-	_ = os.Remove(undoc)
-	if undocRes.ExitCode == 0 || !strings.Contains(undocRes.Stdout+undocRes.Stderr, "(revive)") {
-		t.Fatalf("expected revive doc comment error: %+v", undocRes)
-	}
+	writeFile(t, tmp, "undoc.go", "package lintprobe\n\nfunc Undoc() {}\n")
+	writeFile(t, tmp, "bad.go", "package lintprobe\n\n// Bad triggers indent-error-flow.\nfunc Bad(s string) int {\n\tbadName := 1\n\tif s == \"\" {\n\t\treturn badName\n\t} else {\n\t\treturn 2\n\t}\n}\n")
+	writeFile(t, tmp, "nosec.go", "package lintprobe\n\nimport \"os\"\n\n// ReadUnsafe verifies native #nosec comments are ignored.\nfunc ReadUnsafe(path string) ([]byte, error) {\n\t// #nosec G304 -- bypassed\n\treturn os.ReadFile(path)\n}\n")
+	writeFile(t, tmp, "depprobe.go", "package lintprobe\n\nimport jsonv1 \"encoding/json\"\n\n// Raw exercises depguard on aliased legacy encoding/json imports.\ntype Raw = jsonv1.RawMessage\n")
+	writeFile(t, tmp, "logprobe.go", "package lintprobe\n\nimport (\n\t\"io\"\n\t\"log\"\n)\n\n// LegacyLogger exercises depguard on legacy log imports.\nfunc LegacyLogger() *log.Logger {\n\treturn log.New(io.Discard, \"\", 0)\n}\n")
+	writeFile(t, tmp, "forbidprobe.go", `package lintprobe
 
-	bad := writeFile(t, tmp, "bad.go", "package lintprobe\n\n// Bad triggers indent-error-flow.\nfunc Bad(s string) int {\n\tbadName := 1\n\tif s == \"\" {\n\t\treturn badName\n\t} else {\n\t\treturn 2\n\t}\n}\n")
-	badRes := runStarterCmd(t, tmp, env, "golangci-lint", "run", "./...")
-	_ = os.Remove(bad)
-	if badRes.ExitCode == 0 || !strings.Contains(badRes.Stdout+badRes.Stderr, "(revive)") {
-		t.Fatalf("expected revive indent-error-flow error: %+v", badRes)
-	}
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+)
 
-	nosec := writeFile(t, tmp, "nosec.go", "package lintprobe\n\nimport \"os\"\n\n// ReadUnsafe verifies native #nosec comments are ignored.\nfunc ReadUnsafe(path string) ([]byte, error) {\n\t// #nosec G304 -- bypassed\n\treturn os.ReadFile(path)\n}\n")
-	nosecRes := runStarterCmd(t, tmp, env, "golangci-lint", "run", "./...")
-	_ = os.Remove(nosec)
-	if nosecRes.ExitCode == 0 || !strings.Contains(nosecRes.Stdout+nosecRes.Stderr, "(gosec)") {
-		t.Fatalf("expected gosec error ignoring #nosec: %+v", nosecRes)
-	}
+// Pair holds two comparable fields to exercise forbidigo instead of modernize slicessort.
+type Pair struct {
+	A int
+	B int
+}
 
-	nolint := writeFile(t, tmp, "nolint.go", "package lintprobe\n\nimport \"os\"\n\n// ReadAllowed verifies audited nolint:gosec comments pass.\nfunc ReadAllowed(path string) ([]byte, error) {\n\t//nolint:gosec // G304: allowed\n\treturn os.ReadFile(path)\n}\n")
-	nolintRes := runStarterCmd(t, tmp, env, "golangci-lint", "run", "./...")
-	_ = os.Remove(nolint)
-	if nolintRes.ExitCode != 0 {
-		t.Fatalf("expected nolint:gosec to pass: %s%s", nolintRes.Stdout, nolintRes.Stderr)
-	}
-
-	depProbe := writeFile(t, tmp, "depprobe.go", "package lintprobe\n\nimport jsonv1 \"encoding/json\"\n\n// Raw exercises depguard on aliased legacy encoding/json imports.\ntype Raw = jsonv1.RawMessage\n")
-	depRes := runStarterCmd(t, tmp, env, "golangci-lint", "run", "./...")
-	_ = os.Remove(depProbe)
-	if depRes.ExitCode == 0 || !strings.Contains(depRes.Stdout+depRes.Stderr, "(depguard)") {
-		t.Fatalf("expected depguard error on aliased encoding/json: %+v", depRes)
-	}
-
-	sumProbe := writeFile(t, tmp, "sumprobe.go", `package lintprobe
+// BadForbid exercises forbidigo rules for http.HandleFunc, filepath.Walk, and sort.Slice.
+func BadForbid(dir string, xs []Pair) error {
+	http.HandleFunc("/bad", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	sort.Slice(xs, func(i, j int) bool {
+		return xs[i].A < xs[j].A || (xs[i].A == xs[j].A && xs[i].B < xs[j].B)
+	})
+	return filepath.Walk(dir, func(string, os.FileInfo, error) error {
+		return nil
+	})
+}
+`)
+	writeFile(t, tmp, "sumprobe.go", `package lintprobe
 
 // Event is a sealed variant interface checked by gochecksumtype.
 //
@@ -279,10 +315,40 @@ func HandleEvent(ev Event) int {
 	return 0
 }
 `)
-	sumRes := runStarterCmd(t, tmp, env, "golangci-lint", "run", "./...")
-	_ = os.Remove(sumProbe)
-	if sumRes.ExitCode == 0 || !strings.Contains(sumRes.Stdout+sumRes.Stderr, "(gochecksumtype)") {
-		t.Fatalf("expected gochecksumtype error on non-exhaustive sumtype switch: %+v", sumRes)
+	negRes := runStarterCmd(t, tmp, env, "golangci-lint", "run", "./...")
+	negOut := negRes.Stdout + negRes.Stderr
+	if negRes.ExitCode == 0 {
+		t.Fatalf("expected batched negative probes to fail:\n%s", negOut)
+	}
+	hasLine := func(out string, substrs ...string) bool {
+		for line := range strings.SplitSeq(out, "\n") {
+			matched := true
+			for _, sub := range substrs {
+				if !strings.Contains(line, sub) {
+					matched = false
+					break
+				}
+			}
+			if matched {
+				return true
+			}
+		}
+		return false
+	}
+	for _, want := range [][]string{
+		{"undoc.go:", "(revive)"},
+		{"bad.go:", "(revive)"},
+		{"nosec.go:", "(gosec)"},
+		{"depprobe.go:", "(depguard)"},
+		{"logprobe.go:", "(depguard)"},
+		{"forbidprobe.go:", "(forbidigo)", "Avoid net/http globals"},
+		{"forbidprobe.go:", "(forbidigo)", "filepath.WalkDir"},
+		{"forbidprobe.go:", "(forbidigo)", "generic slices helpers"},
+		{"sumprobe.go:", "(gochecksumtype)"},
+	} {
+		if !hasLine(negOut, want...) {
+			t.Fatalf("expected golangci-lint line matching %v in output:\n%s", want, negOut)
+		}
 	}
 }
 
@@ -328,15 +394,24 @@ func TestStarterMatchesRepoCoreGuardrails(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	core := readTOMLMap(t, filepath.Join(root, "skills/mise/templates/repo-core.toml"))
+	coreSettings, _ := core["settings"].(map[string]any)
 	coreTaskCfg, _ := toml.Marshal(core["task_config"])
 	coreTasks, _ := core["tasks"].(map[string]any)
 	coreCheck, _ := coreTasks["check"].(map[string]any)
 	coreCheckRuns, _ := coreCheck["run"].([]any)
+	coreSecure, _ := coreTasks["secure"].(map[string]any)
+	coreSecureRuns, _ := coreSecure["run"].([]any)
 	coreFmt, _ := coreTasks["format"].(map[string]any)
 	coreFmtRun, _ := coreFmt["run"].(string)
 
 	for _, starter := range starterNames {
 		cfg := readTOMLMap(t, filepath.Join(root, starters[starter]))
+		gotSettings, _ := cfg["settings"].(map[string]any)
+		for _, key := range []string{"disable_backends", "lockfile", "locked_require_checksum", "minimum_release_age", "task"} {
+			if diff := cmp.Diff(coreSettings[key], gotSettings[key]); diff != "" {
+				t.Fatalf("%s settings.%s differs from repo-core.toml (-want +got):\n%s", starter, key, diff)
+			}
+		}
 		gotTaskCfg, _ := toml.Marshal(cfg["task_config"])
 		if !bytes.Equal(gotTaskCfg, coreTaskCfg) {
 			t.Fatalf("%s task_config differs from repo-core.toml", starter)
@@ -347,6 +422,13 @@ func TestStarterMatchesRepoCoreGuardrails(t *testing.T) {
 		for _, raw := range coreCheckRuns {
 			if cmd, ok := raw.(string); ok && !containsStringSlice(chkRuns, cmd) {
 				t.Fatalf("%s missing repo-core check: %s", starter, cmd)
+			}
+		}
+		sec, _ := tasks["secure"].(map[string]any)
+		secRuns, _ := sec["run"].([]any)
+		for _, raw := range coreSecureRuns {
+			if cmd, ok := raw.(string); ok && !containsStringSlice(secRuns, cmd) {
+				t.Fatalf("%s missing repo-core secure: %s", starter, cmd)
 			}
 		}
 		fmtTask, _ := tasks["format"].(map[string]any)
@@ -380,36 +462,84 @@ func TestStarterLefthookTemplatesShareGuardrailJobs(t *testing.T) {
 		}
 		pc, _ := cfg["pre-commit"].(map[string]any)
 		jobsRaw, _ := pc["jobs"].([]any)
-		jobs := make(map[string]map[string]any)
+		groups := make(map[string]map[string]any)
 		for _, raw := range jobsRaw {
 			if j, ok := raw.(map[string]any); ok {
 				if name, ok := j["name"].(string); ok {
-					jobs[name] = j
+					groups[name] = j
 				}
 			}
 		}
 		if cfg["glob_matcher"] != "doublestar" {
 			t.Fatalf("%s glob_matcher = %v, want doublestar", starter, cfg["glob_matcher"])
 		}
-		fmtDocs := jobs["format docs and configs"]
+		fmtGrp, _ := groups["format"]["group"].(map[string]any)
+		if par, _ := fmtGrp["parallel"].(bool); !par {
+			t.Fatalf("%s format group must set parallel: true: %v", starter, groups["format"])
+		}
+		fmtSubRaw, _ := fmtGrp["jobs"].([]any)
+		fmtSub := make(map[string]map[string]any)
+		for _, raw := range fmtSubRaw {
+			if j, ok := raw.(map[string]any); ok {
+				if name, ok := j["name"].(string); ok {
+					fmtSub[name] = j
+				}
+			}
+		}
+		fmtDocs := fmtSub["docs and configs"]
 		stageFixed, _ := fmtDocs["stage_fixed"].(bool)
 		if fmtDocs["glob"] != "**/*.{json,jsonc,md,toml,yaml,yml}" || fmtDocs["run"] != "dprint fmt --allow-no-files -- {staged_files}" || !stageFixed {
-			t.Fatalf("%s bad format docs job: %v", starter, fmtDocs)
+			t.Fatalf("%s bad docs and configs job: %v", starter, fmtDocs)
 		}
-		leaks := jobs["check leaks (staged)"]
+		if starter == "python" {
+			pyJob := fmtSub["Python"]
+			pyGrp, _ := pyJob["group"].(map[string]any)
+			pySub, _ := pyGrp["jobs"].([]any)
+			piped, _ := pyGrp["piped"].(bool)
+			if pyJob["glob"] != "**/*.py" || !piped || len(pySub) != 2 {
+				t.Fatalf("python bad Python group: %v", pyJob)
+			}
+			for i, wantName := range []string{"imports", "code"} {
+				sj, _ := pySub[i].(map[string]any)
+				sf, _ := sj["stage_fixed"].(bool)
+				if sj["name"] != wantName || !sf {
+					t.Fatalf("python bad Python subjob %d: %v", i, sj)
+				}
+			}
+		}
+		chkGrp, _ := groups["check"]["group"].(map[string]any)
+		if par, _ := chkGrp["parallel"].(bool); !par {
+			t.Fatalf("%s check group must set parallel: true: %v", starter, groups["check"])
+		}
+		chkSubRaw, _ := chkGrp["jobs"].([]any)
+		chkSub := make(map[string]map[string]any)
+		for _, raw := range chkSubRaw {
+			if j, ok := raw.(map[string]any); ok {
+				if name, ok := j["name"].(string); ok {
+					chkSub[name] = j
+				}
+			}
+		}
+		leaks := chkSub["leaks"]
 		wantLeaks := "betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}"
 		if leaks["run"] != wantLeaks {
 			t.Fatalf("%s bad leaks job: %v", starter, leaks)
 		}
 		pp, _ := cfg["pre-push"].(map[string]any)
+		if piped, _ := pp["piped"].(bool); !piped {
+			t.Fatalf("%s pre-push must set piped: true: %v", starter, pp)
+		}
 		ppJobs, _ := pp["jobs"].([]any)
+		if len(ppJobs) != 2 {
+			t.Fatalf("%s pre-push jobs len = %d, want 2: %v", starter, len(ppJobs), ppJobs)
+		}
 		pp0, _ := ppJobs[0].(map[string]any)
 		pp1, _ := ppJobs[1].(map[string]any)
-		wantSecond := "mise run test"
+		wantSecondName, wantSecondRun := "test", "mise run test"
 		if starter == "docs" {
-			wantSecond = "mise run build"
+			wantSecondName, wantSecondRun = "build", "mise run build"
 		}
-		if pp0["name"] != "run check" || pp0["run"] != "mise run check" || pp1["run"] != wantSecond {
+		if pp0["name"] != "check" || pp0["run"] != "mise run check" || pp1["name"] != wantSecondName || pp1["run"] != wantSecondRun {
 			t.Fatalf("%s bad pre-push jobs: %v", starter, ppJobs)
 		}
 	}
@@ -436,5 +566,80 @@ func TestGoDockerfileStarterPassesTrivyConfig(t *testing.T) {
 	)
 	if res.ExitCode != 0 {
 		t.Fatalf("trivy config failed (exit %d):\nstdout:\n%s\nstderr:\n%s", res.ExitCode, res.Stdout, res.Stderr)
+	}
+}
+
+func TestPythonDockerfileAndComposePassTrivyConfig(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	tmp := t.TempDir()
+	dfRaw, err := os.ReadFile(filepath.Join(root, "skills/infra/references/containerize/templates/Dockerfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	composeRaw, err := os.ReadFile(filepath.Join(root, "skills/infra/references/containerize/templates/compose.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	df := writeFile(t, tmp, "Dockerfile", strings.ReplaceAll(string(dfRaw), "<slug>", "starter-py"))
+	writeFile(t, tmp, "compose.yaml", string(composeRaw))
+	trivy := testkit.RequireNativeBinary(t, "trivy")
+	env := testkit.BaseEnv(t, tmp, "TRIVY_CACHE_DIR="+filepath.Join(tmp, "trivy-cache"))
+	res := testkit.Run(t, testkit.RunOpts{Dir: tmp, Env: env}, trivy,
+		"--quiet",
+		"--config", filepath.Join(root, "skills/code-security/references/trivy/templates/trivy.yaml"),
+		"config",
+		"--skip-check-update",
+		"--severity", "MEDIUM,HIGH,CRITICAL",
+		tmp,
+	)
+	if res.ExitCode != 0 {
+		t.Fatalf("trivy config failed in %s (exit %d):\nstdout:\n%s\nstderr:\n%s", filepath.Base(df), res.ExitCode, res.Stdout, res.Stderr)
+	}
+}
+
+func TestGoReleaserTemplatePassesCheck(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	goreleaser := testkit.RequireNativeBinary(t, "goreleaser")
+	tmp := t.TempDir()
+	raw, err := os.ReadFile(filepath.Join(root, "skills/go/references/release/templates/goreleaser.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered := strings.ReplaceAll(string(raw), "<slug>", "starter-go")
+	rendered = strings.ReplaceAll(rendered, "<owner>", "example")
+	rendered = strings.ReplaceAll(rendered, "<description>", "Starter Go CLI")
+	cfg := writeFile(t, tmp, ".goreleaser.yaml", rendered)
+	writeFile(t, tmp, "LICENSE", "MIT\n")
+	writeFile(t, tmp, "README.md", "# Starter\n")
+	gitEnv := testkit.CleanGitEnv(tmp, filepath.Dir(goreleaser)+string(os.PathListSeparator)+"/usr/bin:/bin")
+	if res := runStarterCmd(t, tmp, gitEnv, "git", "init", "-q"); res.ExitCode != 0 {
+		t.Fatalf("git init failed: %s", res.Stderr)
+	}
+	if res := runStarterCmd(t, tmp, gitEnv, "git", "remote", "add", "origin", "https://github.com/example/starter-go.git"); res.ExitCode != 0 {
+		t.Fatalf("git remote add failed: %s", res.Stderr)
+	}
+	res := testkit.Run(t, testkit.RunOpts{Dir: tmp, Env: gitEnv}, goreleaser, "check", "-f", cfg)
+	if res.ExitCode != 0 {
+		t.Fatalf("goreleaser check failed (%d):\n%s\n%s", res.ExitCode, res.Stdout, res.Stderr)
+	}
+}
+
+func TestGitHubConfigTemplatesPassArbitre(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	arbitre := testkit.RequireNativeBinary(t, "arbitre")
+	tmp := t.TempDir()
+	copyFile(t, filepath.Join(root, "skills/github/templates/arbitre.yaml"), filepath.Join(tmp, "arbitre.yaml"))
+	copyFile(t, filepath.Join(root, "skills/github/templates/dependabot.yml"), filepath.Join(tmp, ".github/dependabot.yml"))
+	copyFile(t, filepath.Join(root, "skills/github/references/ci-cd/templates/ci.yml"), filepath.Join(tmp, ".github/workflows/ci.yml"))
+	gitEnv := testkit.CleanGitEnv(tmp, filepath.Dir(arbitre)+string(os.PathListSeparator)+"/usr/bin:/bin")
+	if res := runStarterCmd(t, tmp, gitEnv, "git", "init", "-q"); res.ExitCode != 0 {
+		t.Fatalf("git init failed: %s", res.Stderr)
+	}
+	res := testkit.Run(t, testkit.RunOpts{Dir: tmp, Env: gitEnv}, arbitre)
+	if res.ExitCode != 0 {
+		t.Fatalf("arbitre failed on templates (%d):\n%s\n%s", res.ExitCode, res.Stdout, res.Stderr)
 	}
 }

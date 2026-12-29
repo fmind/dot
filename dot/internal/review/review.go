@@ -2,13 +2,15 @@
 package review
 
 import (
+	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/fmind/dot/dot/internal/app"
@@ -16,6 +18,46 @@ import (
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
 )
+
+// ReviewFinding holds one structured finding emitted by a review agent.
+type ReviewFinding struct {
+	Severity string `json:"severity,omitempty"`
+	ID       string `json:"id,omitempty"`
+	Rule     string `json:"rule,omitempty"`
+	Loc      string `json:"loc,omitempty"`
+	Conf     string `json:"conf,omitempty"`
+	Issue    string `json:"issue,omitempty"`
+	Evidence string `json:"evidence,omitempty"`
+	Fix      string `json:"fix,omitempty"`
+}
+
+// ReviewVerdict holds the standard structured output of a review agent.
+type ReviewVerdict struct {
+	Verdict    string          `json:"verdict"`
+	Summary    string          `json:"summary"`
+	Findings   []ReviewFinding `json:"findings,omitzero"`
+	Deletions  []string        `json:"deletions,omitzero"`
+	Unverified []string        `json:"unverified,omitzero"`
+}
+
+// AgentReview wraps a ReviewVerdict with its verified agent attribution.
+type AgentReview struct {
+	ReviewVerdict
+
+	Agent string `json:"agent"`
+}
+
+type validatedReview struct {
+	verdict ReviewVerdict
+	raw     jsontext.Value
+}
+
+type agyEnvelope struct {
+	Status           string         `json:"status"`
+	FinishedReason   jsontext.Value `json:"finished_reason"`
+	DeniedActions    jsontext.Value `json:"denied_actions"`
+	StructuredOutput jsontext.Value `json:"structured_output"`
+}
 
 var (
 	verdictRank = map[string]int{
@@ -30,38 +72,57 @@ var (
 	}
 )
 
-func validatePayload(raw string) (map[string]any, error) { //allow:dynamic-map validates reviewer output against caller-supplied JSON schema
-	var parsed any
-	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
-		return nil, fmt.Errorf("invalid JSON in agy output: %w", err)
+func validatePayload(raw string, customSchema bool) (validatedReview, error) {
+	val := jsontext.Value(raw)
+	if !val.IsValid() {
+		var probe jsontext.Value
+		if err := json.Unmarshal([]byte(raw), &probe); err != nil {
+			return validatedReview{}, fmt.Errorf("invalid JSON in agy output: %w", err)
+		}
+		return validatedReview{}, errors.New("agy output is not a JSON object")
 	}
-	payload, ok := parsed.(map[string]any) //allow:dynamic-map validates reviewer output against caller-supplied JSON schema
-	if !ok {
-		return nil, errors.New("agy output is not a JSON object")
+	if val.Kind() != '{' {
+		return validatedReview{}, errors.New("agy output is not a JSON object")
 	}
-	status, _ := payload["status"].(string)
-	if status != "SUCCESS" {
-		return nil, fmt.Errorf("agy review status is %q, expected %q", status, "SUCCESS")
+	var env agyEnvelope
+	if err := json.Unmarshal([]byte(raw), &env); err != nil {
+		return validatedReview{}, fmt.Errorf("invalid JSON in agy output: %w", err)
 	}
-	if payload["finished_reason"] != nil {
-		return nil, fmt.Errorf("agy review finished abnormally: %v", payload["finished_reason"])
+	if env.Status != "SUCCESS" {
+		return validatedReview{}, fmt.Errorf("agy review status is %q, expected %q", env.Status, "SUCCESS")
 	}
-	if rawDenied, exists := payload["denied_actions"]; exists && rawDenied != nil {
-		if denied, ok := rawDenied.([]any); !ok {
-			return nil, fmt.Errorf("agy review had invalid denied_actions: %T", rawDenied)
-		} else if len(denied) > 0 {
-			return nil, fmt.Errorf("agy review had %d denied_actions", len(denied))
+	if len(env.FinishedReason) > 0 && env.FinishedReason.Kind() != 'n' {
+		return validatedReview{}, fmt.Errorf("agy review finished abnormally: %s", strings.TrimSpace(string(env.FinishedReason)))
+	}
+	if len(env.DeniedActions) > 0 && env.DeniedActions.Kind() != 'n' {
+		if env.DeniedActions.Kind() != '[' {
+			return validatedReview{}, fmt.Errorf("agy review had invalid denied_actions: %s", strings.TrimSpace(string(env.DeniedActions)))
+		}
+		var denied []jsontext.Value
+		if err := json.Unmarshal(env.DeniedActions, &denied); err != nil {
+			return validatedReview{}, fmt.Errorf("agy review had invalid denied_actions: %w", err)
+		}
+		if len(denied) > 0 {
+			return validatedReview{}, fmt.Errorf("agy review had %d denied_actions", len(denied))
 		}
 	}
-	structured, ok := payload["structured_output"].(map[string]any) //allow:dynamic-map validates reviewer output against caller-supplied JSON schema
-	if !ok {
-		return nil, errors.New("agy review missing valid structured_output.verdict")
+	if len(env.StructuredOutput) == 0 || env.StructuredOutput.Kind() != '{' {
+		return validatedReview{}, errors.New("agy review missing valid structured_output.verdict")
 	}
-	verdict, _ := structured["verdict"].(string)
-	if !validVerdicts[verdict] {
-		return nil, errors.New("agy review missing valid structured_output.verdict")
+	var hdr struct {
+		Verdict string `json:"verdict"`
 	}
-	return structured, nil
+	if err := json.Unmarshal(env.StructuredOutput, &hdr); err != nil || !validVerdicts[hdr.Verdict] {
+		return validatedReview{}, errors.New("agy review missing valid structured_output.verdict")
+	}
+	var verdict ReviewVerdict
+	if err := json.Unmarshal(env.StructuredOutput, &verdict); err != nil {
+		if !customSchema {
+			return validatedReview{}, fmt.Errorf("invalid structured_output: %w", err)
+		}
+		verdict.Verdict = hdr.Verdict
+	}
+	return validatedReview{verdict: verdict, raw: env.StructuredOutput}, nil
 }
 
 func buildAgyArgs(opts Options, settingsJSON, schemaPath, prompt, workDir string) []string {
@@ -104,7 +165,7 @@ func resolveCwd(raw string) (string, error) {
 }
 
 func prepareCodeRun(ctx context.Context, state *app.State, opts Options, cwd, workDir string) (settingsJSON, prompt, runCwd, resolvedBase string, err error) {
-	repoRoot, err := findRepoRoot(ctx, state.Runner, cwd)
+	repoRoot, err := findRepoRoot(ctx, state, cwd)
 	if err != nil {
 		return "", "", "", "", err
 	}
@@ -183,7 +244,7 @@ func formatAgyFailure(returnCode int, stdout, stderr string) error {
 	return fmt.Errorf("agy exited with status %d: %s", returnCode, detail)
 }
 
-func runSingleAgent(ctx context.Context, state *app.State, opts Options, agent, settingsJSON, schemaPath, prompt, workDir, runCwd string, timeout time.Duration) (map[string]any, error) { //allow:dynamic-map validates reviewer output against caller-supplied JSON schema
+func runSingleAgent(ctx context.Context, state *app.State, opts Options, agent, settingsJSON, schemaPath, prompt, workDir, runCwd string, timeout time.Duration) (validatedReview, error) {
 	agentOpts := opts
 	agentOpts.Agent = agent
 	args := buildAgyArgs(agentOpts, settingsJSON, schemaPath, prompt, workDir)
@@ -193,20 +254,19 @@ func runSingleAgent(ctx context.Context, state *app.State, opts Options, agent, 
 		Check:   false,
 	})
 	if err != nil {
-		return nil, err
+		return validatedReview{}, err
 	}
 	if res.ReturnCode != 0 {
-		return nil, formatAgyFailure(res.ReturnCode, res.Stdout, res.Stderr)
+		return validatedReview{}, formatAgyFailure(res.ReturnCode, res.Stdout, res.Stderr)
 	}
-	return validatePayload(res.Stdout)
+	return validatePayload(res.Stdout, opts.Schema != "")
 }
 
-func worstVerdict(results []map[string]any) string { //allow:dynamic-map validates reviewer output against caller-supplied JSON schema
+func worstVerdict(results []validatedReview) string {
 	overall := "PASS"
 	for _, r := range results {
-		v, _ := r["verdict"].(string)
-		if verdictRank[v] > verdictRank[overall] {
-			overall = v
+		if verdictRank[r.verdict.Verdict] > verdictRank[overall] {
+			overall = r.verdict.Verdict
 		}
 	}
 	return overall
@@ -223,25 +283,111 @@ func evidenceSizeBytes(mode, workDir string) int64 {
 	return 0
 }
 
+func normalizeVerdictSlices(v ReviewVerdict) ReviewVerdict {
+	if v.Findings == nil {
+		v.Findings = []ReviewFinding{}
+	}
+	if v.Deletions == nil {
+		v.Deletions = []string{}
+	}
+	if v.Unverified == nil {
+		v.Unverified = []string{}
+	}
+	return v
+}
+
+func injectAgentField(raw jsontext.Value, agent string) (jsontext.Value, error) {
+	dec := jsontext.NewDecoder(bytes.NewReader(raw))
+	tok, err := dec.ReadToken()
+	if err != nil || tok.Kind() != '{' {
+		return nil, errors.New("structured_output is not a JSON object")
+	}
+	var buf bytes.Buffer
+	enc := jsontext.NewEncoder(&buf)
+	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+		return nil, err
+	}
+	for dec.PeekKind() != '}' {
+		keyTok, err := dec.ReadToken()
+		if err != nil {
+			return nil, err
+		}
+		key := keyTok.String()
+		val, err := dec.ReadValue()
+		if err != nil {
+			return nil, err
+		}
+		if key == "agent" {
+			continue
+		}
+		if err := enc.WriteToken(jsontext.String(key)); err != nil {
+			return nil, err
+		}
+		if err := enc.WriteValue(val); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := dec.ReadToken(); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.String("agent")); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.String(agent)); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.EndObject); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSpace(buf.Bytes()), nil
+}
+
+func trimVerdictQuiet(v ReviewVerdict) ReviewVerdict {
+	v.Deletions = nil
+	v.Unverified = nil
+	if len(v.Findings) > 0 {
+		trimmed := make([]ReviewFinding, len(v.Findings))
+		for i, f := range v.Findings {
+			f.Evidence = ""
+			trimmed[i] = f
+		}
+		v.Findings = trimmed
+	}
+	return v
+}
+
+func evidenceWarning(mode string, size int64) string {
+	if mode == "code" && size > largeDiffWarnBytes {
+		return fmt.Sprintf("working.diff is %d KiB (> 512 KiB); review may be slow or truncated, consider splitting or narrowing --base", size/1024)
+	}
+	return ""
+}
+
 func runDryRun(state *app.State, opts Options, settingsJSON, schemaPath, prompt, workDir, runCwd, resolvedBase string) error {
-	cmds := make([][]string, len(opts.Agents))
-	for i, agent := range opts.Agents {
-		agentOpts := opts
-		agentOpts.Agent = agent
-		cmds[i] = buildAgyArgs(agentOpts, settingsJSON, schemaPath, prompt, workDir)
+	size := evidenceSizeBytes(opts.Mode, workDir)
+	warn := evidenceWarning(opts.Mode, size)
+	var cmds [][]string
+	if !opts.AsJSON || !opts.Quiet {
+		cmds = make([][]string, len(opts.Agents))
+		for i, agent := range opts.Agents {
+			agentOpts := opts
+			agentOpts.Agent = agent
+			cmds[i] = buildAgyArgs(agentOpts, settingsJSON, schemaPath, prompt, workDir)
+		}
 	}
 	return writeDryRunOutput(state, opts, dryRunReport{
-		Mode:          "dry_run",
-		ReviewMode:    opts.Mode,
-		Cwd:           runCwd,
-		Model:         opts.Model,
-		Effort:        opts.Effort,
-		Timeout:       opts.Timeout,
-		Agents:        opts.Agents,
-		Base:          opts.Base,
-		ResolvedBase:  resolvedBase,
-		EvidenceBytes: evidenceSizeBytes(opts.Mode, workDir),
-		Commands:      cmds,
+		Mode:            "dry_run",
+		ReviewMode:      opts.Mode,
+		Cwd:             runCwd,
+		Model:           opts.Model,
+		Effort:          opts.Effort,
+		Timeout:         opts.Timeout,
+		Agents:          opts.Agents,
+		Base:            opts.Base,
+		ResolvedBase:    resolvedBase,
+		EvidenceBytes:   size,
+		EvidenceWarning: warn,
+		Commands:        cmds,
 	})
 }
 
@@ -260,19 +406,27 @@ func checkFailOn(failOn, overall string) error {
 }
 
 func executeSingleAndRender(ctx context.Context, state *app.State, opts Options, settingsJSON, schemaPath, prompt, workDir, runCwd string, timeout time.Duration) error {
-	verdict, err := runSingleAgent(ctx, state, opts, opts.Agents[0], settingsJSON, schemaPath, prompt, workDir, runCwd, timeout)
+	res, err := runSingleAgent(ctx, state, opts, opts.Agents[0], settingsJSON, schemaPath, prompt, workDir, runCwd, timeout)
 	if err != nil {
 		return err
 	}
 	if opts.AsJSON {
-		if err := report.WriteJSON(state.Stdout, verdict); err != nil {
+		var payload any
+		switch {
+		case opts.Schema != "":
+			payload = res.raw
+		case opts.Quiet:
+			payload = trimVerdictQuiet(res.verdict)
+		default:
+			payload = normalizeVerdictSlices(res.verdict)
+		}
+		if err := report.WriteJSON(state.Stdout, payload); err != nil {
 			return err
 		}
-	} else if err := writeSingleReviewText(state, opts.Agents[0], verdict, opts.Quiet); err != nil {
+	} else if err := writeSingleReviewText(state, opts.Agents[0], res.verdict, opts.Quiet); err != nil {
 		return err
 	}
-	overall, _ := verdict["verdict"].(string)
-	return checkFailOn(opts.FailOn, overall)
+	return checkFailOn(opts.FailOn, res.verdict.Verdict)
 }
 
 func executeAndRender(ctx context.Context, state *app.State, opts Options, settingsJSON, schemaPath, prompt, workDir, runCwd string, timeout time.Duration) error {
@@ -280,28 +434,56 @@ func executeAndRender(ctx context.Context, state *app.State, opts Options, setti
 		return executeSingleAndRender(ctx, state, opts, settingsJSON, schemaPath, prompt, workDir, runCwd, timeout)
 	}
 
-	results, err := runner.RunParallel(ctx, len(opts.Agents), opts.Agents, func(c context.Context, agent string) (map[string]any, error) { //allow:dynamic-map validates reviewer output against caller-supplied JSON schema
+	results, err := runner.RunParallel(ctx, len(opts.Agents), opts.Agents, func(c context.Context, agent string) (validatedReview, error) {
 		out, aerr := runSingleAgent(c, state, opts, agent, settingsJSON, schemaPath, prompt, workDir, runCwd, timeout)
 		if aerr != nil {
-			return nil, fmt.Errorf("%s: %w", agent, aerr)
+			return validatedReview{}, fmt.Errorf("%s: %w", agent, aerr)
 		}
 		return out, nil
 	})
 	if err != nil {
 		return err
 	}
-	agentReports := make([]map[string]any, len(opts.Agents)) //allow:dynamic-map validates reviewer output against caller-supplied JSON schema
-	for i, agent := range opts.Agents {
-		entry := make(map[string]any, len(results[i])+1) //allow:dynamic-map validates reviewer output against caller-supplied JSON schema
-		maps.Copy(entry, results[i])
-		entry["agent"] = agent
-		agentReports[i] = entry
-	}
 	overall := worstVerdict(results)
-	if opts.AsJSON {
+	if opts.AsJSON && opts.Schema != "" {
+		rawAgents := make([]jsontext.Value, len(opts.Agents))
+		for i, agent := range opts.Agents {
+			entry, ierr := injectAgentField(results[i].raw, agent)
+			if ierr != nil {
+				return ierr
+			}
+			rawAgents[i] = entry
+		}
 		if err := report.WriteJSON(state.Stdout, struct {
 			Verdict string           `json:"verdict"`
-			Agents  []map[string]any `json:"agents"` //allow:dynamic-map structured reviewer output obeys external JSON schema
+			Agents  []jsontext.Value `json:"agents"`
+		}{
+			Verdict: overall,
+			Agents:  rawAgents,
+		}); err != nil {
+			return err
+		}
+		return checkFailOn(opts.FailOn, overall)
+	}
+	agentReports := make([]AgentReview, len(opts.Agents))
+	for i, agent := range opts.Agents {
+		v := results[i].verdict
+		if opts.AsJSON {
+			if opts.Quiet {
+				v = trimVerdictQuiet(v)
+			} else {
+				v = normalizeVerdictSlices(v)
+			}
+		}
+		agentReports[i] = AgentReview{
+			Agent:         agent,
+			ReviewVerdict: v,
+		}
+	}
+	if opts.AsJSON {
+		if err := report.WriteJSON(state.Stdout, struct {
+			Verdict string        `json:"verdict"`
+			Agents  []AgentReview `json:"agents"`
 		}{
 			Verdict: overall,
 			Agents:  agentReports,
@@ -361,6 +543,9 @@ func Run(ctx context.Context, state *app.State, opts Options) error {
 	}
 	if opts.DryRun {
 		return runDryRun(state, opts, settingsJSON, schemaPath, prompt, workDir, runCwd, resolvedBase)
+	}
+	if warn := evidenceWarning(opts.Mode, evidenceSizeBytes(opts.Mode, workDir)); warn != "" {
+		_, _ = fmt.Fprintf(state.Stderr, "warn: %s\n", warn)
 	}
 	return executeAndRender(ctx, state, opts, settingsJSON, schemaPath, prompt, workDir, runCwd, timeout)
 }

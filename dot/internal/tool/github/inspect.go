@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,16 +14,14 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-func (c *client) deploymentPolicies(ctx context.Context, base, envName string) (matched bool, others []rawRecord, err error) {
+func (c *client) deploymentPolicies(ctx context.Context, base, envName string) (matched bool, others []ghBranchPolicy, err error) {
 	encoded := url.PathEscape(envName)
-	items, err := c.apiGetRecords(ctx, base+"/environments/"+encoded+"/deployment-branch-policies?per_page=100", true, "branch_policies", base+"/environments/"+encoded)
+	items, err := apiGetTyped[[]ghBranchPolicy](ctx, c, base+"/environments/"+encoded+"/deployment-branch-policies?per_page=100", true, "branch_policies", base+"/environments/"+encoded)
 	if err != nil {
 		return false, nil, err
 	}
 	for _, item := range items {
-		t, _ := decodeString(item["type"])
-		n, _ := decodeString(item["name"])
-		if t == "tag" && n == releaseTags {
+		if item.Type == "tag" && item.Name == releaseTags {
 			matched = true
 		} else {
 			others = append(others, item)
@@ -31,29 +30,19 @@ func (c *client) deploymentPolicies(ctx context.Context, base, envName string) (
 	return matched, others, nil
 }
 
-func rulesetID(item rawRecord, base string) (int64, error) {
-	id, ok := decodeStrictInt(item["id"])
+func rulesetID(item *ghRulesetItem, base string) (int64, error) {
+	id, ok := decodeStrictInt(item.ID)
 	if !ok {
 		return 0, fmt.Errorf("%s/rulesets: unexpected ruleset id", base)
 	}
 	return id, nil
 }
 
-func hasCompleteRulesetDetail(item rawRecord) bool {
-	conds, ok := decodeRecordOpt(item["conditions"])
-	if !ok {
-		return false
-	}
-	refName, ok := decodeRecordOpt(conds["ref_name"])
-	if !ok {
-		return false
-	}
-	_, hasInc := decodeSliceOpt(refName["include"])
-	_, hasRules := decodeSliceOpt(item["rules"])
-	return hasInc && hasRules
+func hasCompleteRulesetDetail(item *ghRulesetItem) bool {
+	return item != nil && item.Conditions != nil && item.Conditions.RefName != nil && item.Conditions.RefName.Include != nil && item.Rules != nil
 }
 
-func (c *client) rulesetDetail(ctx context.Context, base string, item rawRecord) (rawRecord, error) {
+func (c *client) rulesetDetail(ctx context.Context, base string, item *ghRulesetItem) (*ghRulesetItem, error) {
 	if hasCompleteRulesetDetail(item) {
 		return item, nil
 	}
@@ -61,13 +50,15 @@ func (c *client) rulesetDetail(ctx context.Context, base string, item rawRecord)
 	if err != nil {
 		return nil, err
 	}
-	return c.apiGetRecord(ctx, fmt.Sprintf("%s/rulesets/%d?includes_parents=true", base, id))
+	detail, err := apiGetTyped[ghRulesetItem](ctx, c, fmt.Sprintf("%s/rulesets/%d?includes_parents=true", base, id), false, "", base+"/rulesets")
+	if err != nil {
+		return nil, err
+	}
+	return &detail, nil
 }
 
-func (c *client) tagRulesetCoversReleases(ctx context.Context, base string, item rawRecord, cache map[int64]rawRecord) (bool, error) {
-	enf, _ := decodeString(item["enforcement"])
-	tgt, _ := decodeString(item["target"])
-	if enf != "active" || tgt != "tag" {
+func (c *client) tagRulesetCoversReleases(ctx context.Context, base string, item *ghRulesetItem, cache map[int64]*ghRulesetItem) (bool, error) {
+	if item.Enforcement != "active" || item.Target == nil || *item.Target != "tag" {
 		return false, nil
 	}
 	id, err := rulesetID(item, base)
@@ -82,43 +73,29 @@ func (c *client) tagRulesetCoversReleases(ctx context.Context, base string, item
 		}
 		cache[id] = detail
 	}
-	conds, ok := decodeRecordOpt(detail["conditions"])
-	if !ok {
-		return false, nil
-	}
-	refName, ok := decodeRecordOpt(conds["ref_name"])
-	if !ok {
-		return false, nil
-	}
-	incRaw, ok := decodeSliceOpt(refName["include"])
-	if !ok {
+	if detail.Conditions == nil || detail.Conditions.RefName == nil || detail.Conditions.RefName.Include == nil {
 		return false, nil
 	}
 	hasPattern := false
-	for _, entry := range incRaw {
-		if s, okS := decodeString(entry); okS && (s == "refs/tags/v*" || s == "~ALL") {
+	for _, entry := range detail.Conditions.RefName.Include {
+		if entry == "refs/tags/v*" || entry == "~ALL" {
 			hasPattern = true
 			break
 		}
 	}
-	if !hasPattern || !excludeIsEmpty(refName["exclude"]) {
-		return false, nil
-	}
-	rulesRaw, ok := decodeSliceOpt(detail["rules"])
-	if !ok {
+	if !hasPattern || !excludeIsEmpty(detail.Conditions.RefName.Exclude) || detail.Rules == nil {
 		return false, nil
 	}
 	var hasDel, hasUpd bool
-	for _, r := range rulesRaw {
-		rec, okR := decodeRecordOpt(r)
-		if !okR {
+	for _, rawRule := range detail.Rules {
+		var rt ghRulesetRuleType
+		if json.Unmarshal(rawRule, &rt) != nil {
 			continue
 		}
-		rt, _ := decodeString(rec["type"])
-		if rt == "deletion" {
+		if rt.Type == "deletion" {
 			hasDel = true
 		}
-		if rt == "update" {
+		if rt.Type == "update" {
 			hasUpd = true
 		}
 	}
@@ -126,14 +103,17 @@ func (c *client) tagRulesetCoversReleases(ctx context.Context, base string, item
 }
 
 func excludeIsEmpty(excRaw jsontext.Value) bool {
-	if len(excRaw) == 0 || isJSONNull(excRaw) {
+	if isJSONNull(excRaw) {
 		return true
 	}
-	excSlice, ok := decodeSliceOpt(excRaw)
-	return ok && len(excSlice) == 0
+	if excRaw.Kind() != '[' {
+		return false
+	}
+	var exc []jsontext.Value
+	return json.Unmarshal(excRaw, &exc) == nil && len(exc) == 0
 }
 
-func (c *client) ownedDetail(ctx context.Context, base string, items, cache map[int64]rawRecord, id int64) (rawRecord, error) {
+func (c *client) ownedDetail(ctx context.Context, base string, items, cache map[int64]*ghRulesetItem, id int64) (*ghRulesetItem, error) {
 	if cached, ok := cache[id]; ok {
 		return cached, nil
 	}
@@ -141,43 +121,49 @@ func (c *client) ownedDetail(ctx context.Context, base string, items, cache map[
 	if hasCompleteRulesetDetail(item) {
 		return item, nil
 	}
-	return c.apiGetRecord(ctx, fmt.Sprintf("%s/rulesets/%d", base, id))
+	detail, err := apiGetTyped[ghRulesetItem](ctx, c, fmt.Sprintf("%s/rulesets/%d", base, id), false, "", base+"/rulesets")
+	if err != nil {
+		return nil, err
+	}
+	return &detail, nil
 }
 
-func (c *client) inspectRulesets(ctx context.Context, base string, report record) (owned, ownedTags []int64, byID, cache map[int64]rawRecord, err error) {
-	rulesets, err := c.apiGetRecords(ctx, base+"/rulesets?includes_parents=true&per_page=100", true, "", base+"/rulesets")
+func (c *client) inspectRulesets(ctx context.Context, base string, state *BaselineState) (owned, ownedTags []int64, byID, cache map[int64]*ghRulesetItem, err error) {
+	rulesets, err := apiGetTyped[[]ghRulesetItem](ctx, c, base+"/rulesets?includes_parents=true&per_page=100", true, "", base+"/rulesets")
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	byID = make(map[int64]rawRecord)
-	summaries := make([]record, 0, len(rulesets))
-	for _, item := range rulesets {
+	byID = make(map[int64]*ghRulesetItem)
+	summaries := make([]RulesetSummary, 0, len(rulesets))
+	for i := range rulesets {
+		item := &rulesets[i]
 		id, err := rulesetID(item, base)
 		if err != nil {
 			return nil, nil, nil, nil, err
 		}
-		srcType, hasSrc := decodeString(item["source_type"])
-		if !hasSrc || srcType == "Repository" {
+		if item.SourceType == nil || *item.SourceType == "Repository" {
 			byID[id] = item
-			tgt, hasTgt := decodeString(item["target"])
-			name, _ := decodeString(item["name"])
-			if (!hasTgt || tgt == "branch") && name == rulesetName {
+			tgt := ""
+			if item.Target != nil {
+				tgt = *item.Target
+			}
+			if (item.Target == nil || tgt == "branch") && item.Name == rulesetName {
 				owned = append(owned, id)
 			}
-			if tgt == "tag" && slices.Contains(tagRulesetNames, name) {
+			if tgt == "tag" && slices.Contains(tagRulesetNames, item.Name) {
 				ownedTags = append(ownedTags, id)
 			}
 		}
-		summaries = append(summaries, record{
-			"id":          id,
-			"name":        rawValueOrNil(item["name"]),
-			"enforcement": rawValueOrNil(item["enforcement"]),
+		summaries = append(summaries, RulesetSummary{
+			ID:          id,
+			Name:        item.Name,
+			Enforcement: item.Enforcement,
 		})
 	}
-	cache = make(map[int64]rawRecord)
+	cache = make(map[int64]*ghRulesetItem)
 	tagsProtected := false
-	for _, item := range rulesets {
-		covered, err := c.tagRulesetCoversReleases(ctx, base, item, cache)
+	for i := range rulesets {
+		covered, err := c.tagRulesetCoversReleases(ctx, base, &rulesets[i], cache)
 		if err != nil {
 			return nil, nil, nil, nil, err
 		}
@@ -186,151 +172,148 @@ func (c *client) inspectRulesets(ctx context.Context, base string, report record
 			break
 		}
 	}
-	report["rulesets"] = summaries
-	report["release_tags_protected"] = tagsProtected
+	state.HasRulesets = true
+	state.Rulesets = summaries
+	state.ReleaseTagsProtected = &tagsProtected
 	return owned, ownedTags, byID, cache, nil
 }
 
-func (c *client) inspectActions(ctx context.Context, base string, public bool, report record) (rawRecord, error) {
-	actions, err := c.apiGetRecord(ctx, base+"/actions/permissions")
+func (c *client) inspectActions(ctx context.Context, base string, public bool, state *BaselineState) (ghActionsPermissions, error) {
+	actions, err := apiGetTyped[ghActionsPermissions](ctx, c, base+"/actions/permissions", false, "", base+"/actions/permissions")
 	if err != nil {
-		return nil, err
+		return ghActionsPermissions{}, err
 	}
-	report["actions_enabled"] = rawValueOrNil(actions["enabled"])
-	report["allowed_actions"] = rawValueOrNil(actions["allowed_actions"])
-	report["sha_pinning_required"] = rawValueOrNil(actions["sha_pinning_required"])
-	enabledFlag, ok := decodeBool(actions["enabled"])
-	if !ok || !enabledFlag {
+	state.ActionsEnabled = actions.Enabled
+	state.AllowedActions = actions.AllowedActions
+	state.SHAPinningRequired = actions.SHAPinningRequired
+	if actions.Enabled == nil || !*actions.Enabled {
 		return actions, nil
 	}
-	wf, err := c.apiGetRecord(ctx, base+"/actions/permissions/workflow")
+	wf, err := apiGetTyped[ghWorkflowPermissions](ctx, c, base+"/actions/permissions/workflow", false, "", base+"/actions/permissions/workflow")
 	if err != nil {
-		return nil, err
+		return ghActionsPermissions{}, err
 	}
-	report["default_workflow_permissions"] = rawValueOrNil(wf["default_workflow_permissions"])
-	report["can_approve_pull_request_reviews"] = rawValueOrNil(wf["can_approve_pull_request_reviews"])
+	state.DefaultWorkflowPermissions = wf.DefaultWorkflowPermissions
+	state.CanApprovePRReviews = wf.CanApprovePRReviews
 	if !public {
 		return actions, nil
 	}
-	ap, err := c.apiGetRecord(ctx, base+"/actions/permissions/fork-pr-contributor-approval")
+	ap, err := apiGetTyped[ghForkPRApproval](ctx, c, base+"/actions/permissions/fork-pr-contributor-approval", false, "", base+"/actions/permissions/fork-pr-contributor-approval")
 	if err != nil {
-		return nil, err
+		return ghActionsPermissions{}, err
 	}
-	report["fork_pr_approval_policy"] = rawValueOrNil(ap["approval_policy"])
+	state.ForkPRApprovalPolicy = ap.ApprovalPolicy
 	return actions, nil
 }
 
 type publishingInfo struct {
-	environments               map[string]rawRecord
-	otherPolicies              map[string][]rawRecord
+	environments               map[string]envInfo
+	otherPolicies              map[string][]ghBranchPolicy
 	missingTagPolicies         map[string]struct{}
 	publishes                  bool
 	environmentsAvailable      bool
 	immutableReleasesAvailable bool
 }
 
-func (c *client) fetchPublishingEnvs(ctx context.Context, base string, public bool) (map[string]rawRecord, bool, error) {
-	envs := make(map[string]rawRecord)
-	items, err := c.apiGetRecords(ctx, base+"/environments?per_page=100", true, "environments", base+"/environments")
+func (c *client) fetchPublishingEnvs(ctx context.Context, base string, public bool) (map[string]envInfo, bool, error) {
+	envs := make(map[string]envInfo)
+	items, err := apiGetTyped[[]ghEnvironment](ctx, c, base+"/environments?per_page=100", true, "environments", base+"/environments")
 	if err != nil {
 		if errors.Is(err, errForbidden) && !public {
 			return envs, false, nil
 		}
 		return envs, false, err
 	}
-	for _, item := range items {
-		name, _ := decodeString(item["name"])
-		lower := strings.ToLower(name)
+	for i := range items {
+		item := &items[i]
+		lower := strings.ToLower(item.Name)
 		if slices.Contains(publishingEnvironments, lower) {
 			if _, dup := envs[lower]; dup {
 				return nil, false, fmt.Errorf("%s/environments: duplicate environment matching %q", base, lower)
 			}
-			envs[lower] = item
+			envs[lower] = envInfo{key: lower, name: item.Name, raw: item}
 		}
 	}
 	return envs, true, nil
 }
 
-func (c *client) inspectEnvPolicies(ctx context.Context, base, name string, env rawRecord) (relTags bool, others []rawRecord, err error) {
-	policy, ok := decodeRecordOpt(env["deployment_branch_policy"])
-	if !ok {
+func (c *client) inspectEnvPolicies(ctx context.Context, base string, env envInfo) (relTags bool, others []ghBranchPolicy, err error) {
+	if env.raw == nil || env.raw.DeploymentBranchPolicy == nil || env.raw.DeploymentBranchPolicy.CustomBranchPolicies == nil || !*env.raw.DeploymentBranchPolicy.CustomBranchPolicies {
 		return false, nil, nil
 	}
-	custom, okB := decodeBool(policy["custom_branch_policies"])
-	if !okB || !custom {
-		return false, nil, nil
-	}
-	return c.deploymentPolicies(ctx, base, name)
+	return c.deploymentPolicies(ctx, base, env.name)
 }
 
 func (c *client) inspectEnvSecrets(ctx context.Context, base, envName string) (map[string]bool, error) {
 	path := base + "/environments/" + url.PathEscape(envName) + "/secrets?per_page=100"
-	items, err := c.apiGetRecords(ctx, path, true, "secrets", path)
+	items, err := apiGetTyped[[]ghSecretItem](ctx, c, path, true, "secrets", path)
 	if err != nil {
 		return nil, err
 	}
 	present := make(map[string]bool, len(items))
 	for _, item := range items {
-		if name, ok := decodeString(item["name"]); ok && name != "" {
-			present[name] = true
+		if item.Name != "" {
+			present[item.Name] = true
 		}
 	}
 	return present, nil
 }
 
-func (c *client) inspectPublishing(ctx context.Context, base string, public bool, secrets []string, report record) (publishingInfo, error) {
+func (c *client) inspectPublishing(ctx context.Context, base string, public bool, secrets []string, state *BaselineState) (publishingInfo, error) {
 	info := publishingInfo{
-		otherPolicies:              make(map[string][]rawRecord),
+		otherPolicies:              make(map[string][]ghBranchPolicy),
 		missingTagPolicies:         make(map[string]struct{}),
 		immutableReleasesAvailable: true,
 	}
+	state.EnvironmentReleaseTagsOnly = make(map[string]bool)
+	state.EnvironmentSecrets = make(map[string]bool)
 	var err error
 	info.environments, info.environmentsAvailable, err = c.fetchPublishingEnvs(ctx, base, public)
 	if err != nil {
 		return info, err
 	}
-	rels, err := c.apiGetRecords(ctx, base+"/releases?per_page=1", false, "", "releases")
+	rels, err := apiGetTyped[[]ghSecretItem](ctx, c, base+"/releases?per_page=1", false, "", "releases")
 	if err != nil {
 		return info, err
 	}
 	hasReleases := len(rels) > 0
-	report["releases"] = hasReleases
+	state.Releases = hasReleases
 	info.publishes = hasReleases || len(info.environments) > 0 || len(secrets) > 0
 	if public || info.publishes {
 		imm, ierr := c.enabled(ctx, base+"/immutable-releases", false)
 		switch {
 		case ierr == nil:
-			report["immutable_releases"] = imm
+			state.ImmutableReleases = &imm
 		case errors.Is(ierr, errForbidden) && !public:
 			info.immutableReleasesAvailable = false
 		default:
 			return info, ierr
 		}
 	}
-	for name, env := range info.environments {
-		relTags, others, perr := c.inspectEnvPolicies(ctx, base, name, env)
+	for key, env := range info.environments {
+		relTags, others, perr := c.inspectEnvPolicies(ctx, base, env)
 		if perr != nil {
 			return info, perr
 		}
-		info.otherPolicies[name] = others
+		info.otherPolicies[key] = others
 		if !relTags {
-			info.missingTagPolicies[name] = struct{}{}
+			info.missingTagPolicies[key] = struct{}{}
 		}
-		report["environment."+name+".release_tags_only"] = relTags && len(others) == 0
+		state.EnvironmentReleaseTagsOnly[key] = relTags && len(others) == 0
 	}
 	if len(secrets) > 0 && info.environmentsAvailable {
 		present := make(map[string]bool)
-		if _, hasRel := info.environments[releaseEnvName]; hasRel {
-			present, err = c.inspectEnvSecrets(ctx, base, releaseEnvName)
+		if relEnv, hasRel := info.environments[releaseEnvName]; hasRel {
+			present, err = c.inspectEnvSecrets(ctx, base, relEnv.name)
 			if err != nil {
 				return info, err
 			}
 		} else {
 			info.missingTagPolicies[releaseEnvName] = struct{}{}
-			report["environment."+releaseEnvName+".release_tags_only"] = false
+			state.EnvironmentReleaseTagsOnly[releaseEnvName] = false
 		}
 		for _, name := range secrets {
-			report["environment."+releaseEnvName+".secret."+name] = present[name]
+			state.EnvironmentSecrets[name] = present[name]
 		}
 	}
 	return info, nil
@@ -340,33 +323,32 @@ type protectionInfo struct {
 	owned          []int64
 	ownedTags      []int64
 	available      bool
-	ownedDetail    rawRecord
-	ownedTagDetail rawRecord
+	ownedDetail    *ghRulesetItem
+	ownedTagDetail *ghRulesetItem
 }
 
-func (c *client) inspectProtection(ctx context.Context, base string, repo rawRecord, public bool, report record) (protectionInfo, error) {
-	owned, ownedTags, byID, cache, err := c.inspectRulesets(ctx, base, report)
+func (c *client) inspectProtection(ctx context.Context, base, branch string, public bool, state *BaselineState) (protectionInfo, error) {
+	owned, ownedTags, byID, cache, err := c.inspectRulesets(ctx, base, state)
 	if err != nil {
 		if errors.Is(err, errForbidden) && !public {
 			return protectionInfo{}, nil
 		}
 		return protectionInfo{}, err
 	}
-	branch, ok := decodeString(repo["default_branch"])
-	if !ok || branch == "" {
+	if branch == "" {
 		return protectionInfo{}, fmt.Errorf("%s: missing default_branch", base)
 	}
-	rules, err := c.apiGetRecords(ctx, base+"/rules/branches/"+url.PathEscape(branch)+"?per_page=100", true, "", base+"/rules/branches/"+branch)
+	rules, err := apiGetTyped[[]ghRulesetRuleType](ctx, c, base+"/rules/branches/"+url.PathEscape(branch)+"?per_page=100", true, "", base+"/rules/branches/"+branch)
 	if err != nil {
 		if errors.Is(err, errForbidden) && !public {
 			return protectionInfo{}, nil
 		}
 		return protectionInfo{}, err
 	}
-	present := make(map[string]bool)
+	present := make(map[string]bool, len(rules))
 	for _, r := range rules {
-		if t, okT := decodeString(r["type"]); okT {
-			present[t] = true
+		if r.Type != "" {
+			present[r.Type] = true
 		}
 	}
 	branchProtected := true
@@ -376,7 +358,7 @@ func (c *client) inspectProtection(ctx context.Context, base string, repo rawRec
 			break
 		}
 	}
-	report["default_branch_protected"] = branchProtected
+	state.DefaultBranchProtected = &branchProtected
 	info := protectionInfo{owned: owned, ownedTags: ownedTags, available: true}
 	if len(owned) == 1 && !branchProtected {
 		info.ownedDetail, err = c.ownedDetail(ctx, base, byID, cache, owned[0])
@@ -384,8 +366,7 @@ func (c *client) inspectProtection(ctx context.Context, base string, repo rawRec
 			return protectionInfo{}, err
 		}
 	}
-	tagsProtected, _ := report["release_tags_protected"].(bool)
-	if len(ownedTags) == 1 && !tagsProtected {
+	if state.ReleaseTagsProtected != nil && !*state.ReleaseTagsProtected && len(ownedTags) == 1 {
 		info.ownedTagDetail, err = c.ownedDetail(ctx, base, byID, cache, ownedTags[0])
 		if err != nil {
 			return protectionInfo{}, err
@@ -396,31 +377,22 @@ func (c *client) inspectProtection(ctx context.Context, base string, repo rawRec
 
 func (c *client) inspect(ctx context.Context, repository string, secrets []string) (repoState, error) {
 	base := "repos/" + repository
-	repo, err := c.apiGetRecord(ctx, base)
+	repo, err := apiGetTyped[ghRepoResponse](ctx, c, base, false, "", base)
 	if err != nil {
 		return repoState{}, err
 	}
-	vis, _ := decodeString(repo["visibility"])
-	public := vis == "public"
-	analysis, _ := decodeRecordOpt(repo["security_and_analysis"])
-	statusOf := func(name string) any {
-		sub, ok := decodeRecordOpt(analysis[name])
-		if !ok {
-			return nil
-		}
-		return rawValueOrNil(sub["status"])
-	}
+	public := repo.Visibility == "public"
 	var (
 		vulnAlerts bool
 		autoSec    bool
-		actions    rawRecord
+		actions    ghActionsPermissions
 		pub        publishingInfo
 		prot       protectionInfo
-		pvrEnabled any
+		pvrEnabled *bool
+		actionsSt  BaselineState
+		pubSt      BaselineState
+		protSt     BaselineState
 	)
-	actionsRep := record{}
-	pubRep := record{}
-	protRep := record{}
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		var gerr error
@@ -434,55 +406,75 @@ func (c *client) inspect(ctx context.Context, repository string, secrets []strin
 	})
 	g.Go(func() error {
 		var gerr error
-		actions, gerr = c.inspectActions(gctx, base, public, actionsRep)
+		actions, gerr = c.inspectActions(gctx, base, public, &actionsSt)
 		return gerr
 	})
 	g.Go(func() error {
 		var gerr error
-		pub, gerr = c.inspectPublishing(gctx, base, public, secrets, pubRep)
+		pub, gerr = c.inspectPublishing(gctx, base, public, secrets, &pubSt)
 		return gerr
 	})
 	if public {
 		g.Go(func() error {
-			pvr, gerr := c.apiGetRecord(gctx, base+"/private-vulnerability-reporting")
+			pvr, gerr := apiGetTyped[ghEnabledResponse](gctx, c, base+"/private-vulnerability-reporting", false, "", base+"/private-vulnerability-reporting")
 			if gerr != nil {
 				return gerr
 			}
-			pvrEnabled = rawValueOrNil(pvr["enabled"])
+			pvrEnabled = pvr.Enabled
 			return nil
 		})
 	}
 	g.Go(func() error {
 		var gerr error
-		prot, gerr = c.inspectProtection(gctx, base, repo, public, protRep)
+		prot, gerr = c.inspectProtection(gctx, base, repo.DefaultBranch, public, &protSt)
 		return gerr
 	})
 	if err := g.Wait(); err != nil {
 		return repoState{}, err
 	}
-	report := record{
-		"visibility":                      rawValueOrNil(repo["visibility"]),
-		"default_branch":                  rawValueOrNil(repo["default_branch"]),
-		"secret_scanning":                 statusOf("secret_scanning"),
-		"secret_scanning_push_protection": statusOf("secret_scanning_push_protection"),
-		"vulnerability_alerts":            vulnAlerts,
-		"automated_security_fixes":        autoSec,
+	state := BaselineState{
+		Visibility:                 repo.Visibility,
+		DefaultBranch:              repo.DefaultBranch,
+		VulnerabilityAlerts:        vulnAlerts,
+		AutomatedSecurityFixes:     autoSec,
+		DeleteBranchOnMerge:        repo.DeleteBranchOnMerge,
+		AllowSquashMerge:           repo.AllowSquashMerge,
+		AllowMergeCommit:           repo.AllowMergeCommit,
+		AllowRebaseMerge:           repo.AllowRebaseMerge,
+		AllowUpdateBranch:          repo.AllowUpdateBranch,
+		SquashMergeCommitTitle:     repo.SquashMergeCommitTitle,
+		SquashMergeCommitMessage:   repo.SquashMergeCommitMessage,
+		HasIssues:                  repo.HasIssues,
+		HasWiki:                    repo.HasWiki,
+		HasProjects:                repo.HasProjects,
+		HasDiscussions:             repo.HasDiscussions,
+		ActionsEnabled:             actionsSt.ActionsEnabled,
+		AllowedActions:             actionsSt.AllowedActions,
+		SHAPinningRequired:         actionsSt.SHAPinningRequired,
+		DefaultWorkflowPermissions: actionsSt.DefaultWorkflowPermissions,
+		CanApprovePRReviews:        actionsSt.CanApprovePRReviews,
+		ForkPRApprovalPolicy:       actionsSt.ForkPRApprovalPolicy,
+		Releases:                   pubSt.Releases,
+		ImmutableReleases:          pubSt.ImmutableReleases,
+		PrivateVulnReporting:       pvrEnabled,
+		HasRulesets:                protSt.HasRulesets,
+		Rulesets:                   protSt.Rulesets,
+		ReleaseTagsProtected:       protSt.ReleaseTagsProtected,
+		DefaultBranchProtected:     protSt.DefaultBranchProtected,
+		EnvironmentReleaseTagsOnly: maps.Clone(pubSt.EnvironmentReleaseTagsOnly),
+		EnvironmentSecrets:         maps.Clone(pubSt.EnvironmentSecrets),
 	}
-	for k := range mergePolicy {
-		report[k] = rawValueOrNil(repo[k])
+	if repo.SecurityAndAnalysis != nil {
+		if repo.SecurityAndAnalysis.SecretScanning != nil {
+			state.SecretScanning = repo.SecurityAndAnalysis.SecretScanning.Status
+		}
+		if repo.SecurityAndAnalysis.SecretScanningPushProtection != nil {
+			state.SecretScanningPushProt = repo.SecurityAndAnalysis.SecretScanningPushProtection.Status
+		}
 	}
-	for _, f := range features {
-		report["has_"+f] = rawValueOrNil(repo["has_"+f])
-	}
-	maps.Copy(report, actionsRep)
-	maps.Copy(report, pubRep)
-	if public {
-		report["private_vulnerability_reporting"] = pvrEnabled
-	}
-	maps.Copy(report, protRep)
-	ssStatus := statusOf("secret_scanning")
-	hasSS := public || (ssStatus != nil && ssStatus != "")
-	if b, isBool := ssStatus.(bool); isBool && !b {
+	ssVal := rawOrNil(state.SecretScanning)
+	hasSS := public || (ssVal != nil && ssVal != "")
+	if b, isBool := ssVal.(bool); isBool && !b {
 		hasSS = public
 	}
 	return repoState{
@@ -495,7 +487,7 @@ func (c *client) inspect(ctx context.Context, repository string, secrets []strin
 		otherPolicies:              pub.otherPolicies,
 		ownedRulesets:              prot.owned,
 		ownedTagRulesets:           prot.ownedTags,
-		report:                     report,
+		state:                      state,
 		missingTagPolicies:         pub.missingTagPolicies,
 		rulesetsAvailable:          prot.available,
 		environmentsAvailable:      pub.environmentsAvailable,

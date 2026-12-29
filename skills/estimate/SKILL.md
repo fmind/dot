@@ -37,15 +37,22 @@ Delegate wireframes to [write/draft](../write/references/draft.md), prose to [hu
 
 ### 5. Verify math deterministically
 
-- Run [check_estimate.py](scripts/check_estimate.py) whenever tables or estimates exist, and rerun after any scope, rate, or discount edit.
+- Never compute estimate totals mentally. Run inline `python3 -I` with `decimal.Decimal` (`ROUND_HALF_UP`) whenever tables or estimates exist, and rerun after any scope, rate, or discount edit.
+- Check ordering (`0 < P10 < P50 < P90`, `(P90 - P50) >= (P50 - P10)`) and overhead share (`>= 20%`).
+- Compute RSS combination (`p50 +/- sqrt(sum(delta^2))`), discount before contingency before tax, and FTEs (`eff_days / working_days_per_year` at `<= 0.80`).
 
 ```bash
-python3 -I ~/.agents/skills/estimate/scripts/check_estimate.py estimate.json --json
+python3 -I -c '
+import math
+from decimal import Decimal as D, ROUND_HALF_UP
+q = lambda x: x.quantize(D("0.01"), ROUND_HALF_UP)
+# Example: tasks = [(p10, p50, p90), ...]
+'
 ```
 
 ### 6. Pre-send check
 
-- Run Vale and the [humanize pre-send gate](../humanize/SKILL.md#pre-send-gate) on outgoing drafts.
+- Run Vale and the [humanize pre-send gate](../humanize/SKILL.md#align--pre-send-gate) on outgoing drafts.
 - Run risk-gated review per [subagent](../subagent/SKILL.md), passing this skill for WBS, ROI, TCO, or compliance clauses.
 
 ## Gotchas & boundaries

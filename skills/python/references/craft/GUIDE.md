@@ -36,13 +36,13 @@ Apply [engineering/craft](../../../engineering/references/craft.md) for shared r
 
 ## Library Adoption Floor
 
-Check whether stdlib solves the problem in `<= 30` lines without crypto, parser, or protocol risk before adding any dependency, then clear the Tier A or Tier B bar in [library-floor](references/library-floor.md).
+Check whether stdlib solves the problem in `<= 30` lines without crypto, parser, or protocol risk before adding any dependency, then clear the Tier A or Tier B bar in [library-floor](library-floor.md).
 
 ## Progressive Guides
 
-- **Library floor & decision matrix** (Tier A/B criteria, proven picks, rejected tools): [library-floor](references/library-floor.md)
-- **Golden idioms** (reference snippets): [examples](references/examples.md)
-- **Maintaining libraries** (`__all__`, PEP 702, `lowest-direct`, zero import side effects): [library-maintenance](references/library-maintenance.md)
+- **Library floor & decision matrix** (Tier A/B criteria, proven picks, rejected tools): [library-floor](library-floor.md)
+- **Golden idioms** (reference snippets): [examples](examples.md)
+- **Maintaining libraries** (`__all__`, PEP 702, `lowest-direct`, zero import side effects): [library-maintenance](library-maintenance.md)
 
 ## Documentation
 

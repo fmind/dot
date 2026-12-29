@@ -2,31 +2,70 @@
 package covcheck
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
+	"github.com/fmind/dot/dot/internal/runner"
+)
+
+const (
+	goListTimeout  = 30 * time.Second
+	covdataTimeout = 60 * time.Second
+	covTestTimeout = 10 * time.Minute
 )
 
 var (
 	covPctLineRe = regexp.MustCompile(`^(\S+)\s+coverage:\s+([0-9]+(?:\.[0-9]+)?)% of statements$`)
 	covTotalRe   = regexp.MustCompile(`^total\s+\(statements\)\s+([0-9]+(?:\.[0-9]+)?)%$`)
+	envNameRe    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+	blockedBlackboxEnvs = map[string]bool{
+		"PATH":                  true,
+		"HOME":                  true,
+		"GOPATH":                true,
+		"GOROOT":                true,
+		"GOBIN":                 true,
+		"GOENV":                 true,
+		"GOFLAGS":               true,
+		"GOPROXY":               true,
+		"GOTOOLCHAIN":           true,
+		"GOWORK":                true,
+		"GOCOVERDIR":            true,
+		"GOCACHE":               true,
+		"GOMODCACHE":            true,
+		"CGO_ENABLED":           true,
+		"CGO_CFLAGS":            true,
+		"CGO_LDFLAGS":           true,
+		"CC":                    true,
+		"CXX":                   true,
+		"LD_PRELOAD":            true,
+		"LD_LIBRARY_PATH":       true,
+		"DYLD_INSERT_LIBRARIES": true,
+		"DYLD_LIBRARY_PATH":     true,
+		"ENV":                   true,
+		"BASH_ENV":              true,
+		"IFS":                   true,
+		"TZ":                    true,
+	}
 )
 
-// Options configures `dot tool covcheck`.
+// Options configures `dot tool go covcheck`.
 type Options struct {
 	Dir             string
 	MinTotal        float64
@@ -45,7 +84,15 @@ type PackageCoverage struct {
 	Percent float64 `json:"percent"`
 }
 
-// Result is the structured output of `dot tool covcheck`.
+// FuncCoverage stores merged statement coverage for one function from `go tool covdata func`.
+type FuncCoverage struct {
+	Location string
+	Func     string
+	Package  string
+	Percent  float64
+}
+
+// Result is the structured output of `dot tool go covcheck`.
 type Result struct {
 	Module          string            `json:"module"`
 	Total           float64           `json:"total"`
@@ -58,35 +105,80 @@ type Result struct {
 	Passed          bool              `json:"passed"`
 }
 
-func validateOptions(opts *Options) error {
-	if opts.Dir == "" {
-		opts.Dir = "."
-	}
-	if opts.MinTotal < 0 || opts.MinTotal > 100 {
-		return errs.NewUsage(fmt.Sprintf("--min-total must be between 0 and 100, got %.1f", opts.MinTotal))
-	}
-	if opts.MinPackage < 0 || opts.MinPackage > 100 {
-		return errs.NewUsage(fmt.Sprintf("--min-pkg must be between 0 and 100, got %.1f", opts.MinPackage))
-	}
-	if len(opts.PkgPatterns) == 0 {
-		opts.PkgPatterns = []string{"./cmd/...", "./internal/..."}
+// ValidatePercentFloor rejects NaN, Inf, and out-of-range coverage percentages with UsageError.
+func ValidatePercentFloor(flagName string, v float64) error {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 100 {
+		return errs.NewUsage(fmt.Sprintf("%s must be between 0 and 100, got %v", flagName, v))
 	}
 	return nil
 }
 
-func runGoOutput(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "go", args...) //nolint:gosec // invokes fixed "go" binary with validated subcommands and discovered package paths
-	cmd.Dir = dir
-	var out, errBuf bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &errBuf
-	if err := cmd.Run(); err != nil {
-		if errBuf.Len() > 0 {
-			return "", fmt.Errorf("go %s: %w\n%s", strings.Join(args, " "), err, strings.TrimSpace(errBuf.String()))
+// ValidatePkgPatterns rejects empty, flag-like, or control-character package patterns.
+func ValidatePkgPatterns(patterns []string) error {
+	for _, p := range patterns {
+		if p == "" || strings.HasPrefix(p, "-") {
+			return errs.NewUsage(fmt.Sprintf("invalid --pkg-pattern %q: must be non-empty and not start with '-'", p))
 		}
+		for _, r := range p {
+			if r < 0x20 || r == 0x7f {
+				return errs.NewUsage(fmt.Sprintf("invalid --pkg-pattern %q: must not contain control characters", p))
+			}
+		}
+	}
+	return nil
+}
+
+// ValidateBlackboxEnv validates an optional env var name and blocks process/toolchain variables.
+func ValidateBlackboxEnv(name string) error {
+	if name == "" {
+		return nil
+	}
+	if !envNameRe.MatchString(name) {
+		return errs.NewUsage(fmt.Sprintf("invalid --blackbox-env %q: expected [A-Za-z_][A-Za-z0-9_]*", name))
+	}
+	if blockedBlackboxEnvs[name] {
+		return errs.NewUsage(fmt.Sprintf("invalid --blackbox-env %q: variable name is reserved", name))
+	}
+	return nil
+}
+
+func validateOptions(opts *Options) error {
+	if opts.Dir == "" {
+		opts.Dir = "."
+	}
+	if err := ValidatePercentFloor("--min-total", opts.MinTotal); err != nil {
+		return err
+	}
+	if err := ValidatePercentFloor("--min-pkg", opts.MinPackage); err != nil {
+		return err
+	}
+	if len(opts.PkgPatterns) == 0 {
+		opts.PkgPatterns = []string{"./cmd/...", "./internal/..."}
+	}
+	if err := ValidatePkgPatterns(opts.PkgPatterns); err != nil {
+		return err
+	}
+	return ValidateBlackboxEnv(opts.BlackboxEnv)
+}
+
+func runGoOutput(ctx context.Context, st *app.State, dir string, timeout time.Duration, args ...string) (string, error) {
+	cmd := append([]string{"go"}, args...)
+	res, err := st.Runner.Run(ctx, cmd, runner.RunOptions{
+		Dir:     dir,
+		Timeout: st.TimeoutOr(timeout),
+		Check:   false,
+	})
+	if err != nil {
 		return "", fmt.Errorf("go %s: %w", strings.Join(args, " "), err)
 	}
-	return out.String(), nil
+	if res.ReturnCode != 0 {
+		detail := runner.DiagnosticTail(res.Stderr, 400)
+		if detail != "" {
+			return "", fmt.Errorf("go %s failed (exit %d): %s", strings.Join(args, " "), res.ReturnCode, detail)
+		}
+		return "", fmt.Errorf("go %s failed (exit %d)", strings.Join(args, " "), res.ReturnCode)
+	}
+	return res.Stdout, nil
 }
 
 func isExcluded(pkg string, excludes []string) bool {
@@ -102,27 +194,62 @@ func isExcluded(pkg string, excludes []string) bool {
 	return false
 }
 
-func listProductionPackages(ctx context.Context, dir string, patterns, excludes []string) ([]string, error) {
-	args := append([]string{"list"}, patterns...)
-	raw, err := runGoOutput(ctx, dir, args...)
-	if err != nil {
-		return nil, err
+// ListModuleAndPackages resolves the Go module path and matching production packages in one `go list` call.
+func ListModuleAndPackages(ctx context.Context, r runner.Runner, dir string, timeout time.Duration, patterns, excludes []string) (string, []string, error) {
+	if err := ValidatePkgPatterns(patterns); err != nil {
+		return "", nil, err
 	}
+	args := make([]string, 0, len(patterns)+5)
+	args = append(args, "go", "list", "-f", "{{if .Module}}{{.Module.Path}}{{end}}\t{{.ImportPath}}", "--")
+	args = append(args, patterns...)
+	res, err := r.Run(ctx, args, runner.RunOptions{
+		Dir:     dir,
+		Timeout: timeout,
+		Check:   false,
+	})
+	if err != nil {
+		return "", nil, fmt.Errorf("go list: %w", err)
+	}
+	if res.ReturnCode != 0 {
+		detail := runner.DiagnosticTail(res.Stderr, 400)
+		if detail != "" {
+			return "", nil, fmt.Errorf("go list failed (exit %d): %s", res.ReturnCode, detail)
+		}
+		return "", nil, fmt.Errorf("go list failed (exit %d)", res.ReturnCode)
+	}
+	var module string
 	var pkgs []string
-	for line := range strings.SplitSeq(raw, "\n") {
-		pkg := strings.TrimSpace(line)
+	for line := range strings.SplitSeq(res.Stdout, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		modPart, pkgPart, hasTab := strings.Cut(trimmed, "\t")
+		if !hasTab {
+			pkgPart = trimmed
+		} else if module == "" && strings.TrimSpace(modPart) != "" {
+			module = strings.TrimSpace(modPart)
+		}
+		pkg := strings.TrimSpace(pkgPart)
 		if pkg == "" || isExcluded(pkg, excludes) {
 			continue
 		}
 		pkgs = append(pkgs, pkg)
 	}
 	if len(pkgs) == 0 {
-		return nil, errors.New("no production packages discovered")
+		return "", nil, errors.New("no production packages discovered")
 	}
-	return pkgs, nil
+	return module, pkgs, nil
 }
 
-func collectCovDirs(root string) ([]string, error) {
+// ListProductionPackages lists production Go packages under dir matching patterns minus excludes.
+func ListProductionPackages(ctx context.Context, r runner.Runner, dir string, timeout time.Duration, patterns, excludes []string) ([]string, error) {
+	_, pkgs, err := ListModuleAndPackages(ctx, r, dir, timeout, patterns, excludes)
+	return pkgs, err
+}
+
+// CollectCovDirs returns sorted unique directories containing files under root.
+func CollectCovDirs(root string) ([]string, error) {
 	seen := make(map[string]bool)
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -145,7 +272,8 @@ func collectCovDirs(root string) ([]string, error) {
 	return dirs, nil
 }
 
-func parseCovdataPercent(raw string) ([]PackageCoverage, error) {
+// ParseCovdataPercent parses `go tool covdata percent` output into per-package records.
+func ParseCovdataPercent(raw string) ([]PackageCoverage, error) {
 	var out []PackageCoverage
 	for line := range strings.SplitSeq(raw, "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -168,7 +296,8 @@ func parseCovdataPercent(raw string) ([]PackageCoverage, error) {
 	return out, nil
 }
 
-func parseCovdataTotal(raw string) (float64, error) {
+// ParseCovdataTotal parses the total statement percentage from `go tool covdata func` output.
+func ParseCovdataTotal(raw string) (float64, error) {
 	lines := strings.Split(strings.TrimSpace(raw), "\n")
 	for _, line := range slices.Backward(lines) {
 		trimmed := strings.TrimSpace(line)
@@ -184,12 +313,51 @@ func parseCovdataTotal(raw string) (float64, error) {
 	return 0, errors.New("covdata func returned no total coverage line")
 }
 
+// ParseCovdataFuncs parses per-function coverage lines from `go tool covdata func` output.
+func ParseCovdataFuncs(module, raw string) []FuncCoverage {
+	prefix := strings.TrimSuffix(module, "/") + "/"
+	var out []FuncCoverage
+	for line := range strings.SplitSeq(raw, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 3 || fields[0] == "total" {
+			continue
+		}
+		pctStr, ok := strings.CutSuffix(fields[len(fields)-1], "%")
+		if !ok {
+			continue
+		}
+		pct, err := strconv.ParseFloat(pctStr, 64)
+		if err != nil {
+			continue
+		}
+		loc := strings.TrimSuffix(fields[0], ":")
+		shortLoc := strings.TrimPrefix(loc, prefix)
+		pkg := shortLoc
+		if filePart, _, hasLine := strings.Cut(shortLoc, ":"); hasLine {
+			dir := filepath.ToSlash(filepath.Dir(filePart))
+			if dir == "." {
+				pkg = module
+			} else {
+				pkg = dir
+			}
+		}
+		out = append(out, FuncCoverage{
+			Location: shortLoc,
+			Func:     fields[1],
+			Package:  pkg,
+			Percent:  pct,
+		})
+	}
+	return out
+}
+
 func shortPkg(module, pkg string) string {
 	prefix := strings.TrimSuffix(module, "/") + "/"
 	return strings.TrimPrefix(pkg, prefix)
 }
 
-func evaluateFloors(module string, prodPkgs []string, pkgs []PackageCoverage, total, minTotal, minPkg float64) Result {
+// EvaluateFloors checks package presence, per-package floors, and total coverage floor.
+func EvaluateFloors(module string, prodPkgs []string, pkgs []PackageCoverage, total, minTotal, minPkg float64) Result {
 	seen := make(map[string]bool, len(pkgs))
 	for _, pc := range pkgs {
 		seen[pc.Package] = true
@@ -201,19 +369,25 @@ func evaluateFloors(module string, prodPkgs []string, pkgs []PackageCoverage, to
 		}
 	}
 	slices.Sort(missing)
-	lowest := pkgs[0]
+	var lowest PackageCoverage
 	var below []PackageCoverage
-	for _, pc := range pkgs {
-		if pc.Percent < lowest.percentVal() {
-			lowest = pc
-		}
-		if pc.Percent < minPkg {
-			below = append(below, PackageCoverage{
-				Package: shortPkg(module, pc.Package),
-				Percent: pc.Percent,
-			})
+	if len(pkgs) > 0 {
+		lowest = pkgs[0]
+		for _, pc := range pkgs {
+			if pc.Percent < lowest.Percent {
+				lowest = pc
+			}
+			if pc.Percent < minPkg {
+				below = append(below, PackageCoverage{
+					Package: shortPkg(module, pc.Package),
+					Percent: pc.Percent,
+				})
+			}
 		}
 	}
+	slices.SortFunc(below, func(a, b PackageCoverage) int {
+		return strings.Compare(a.Package, b.Package)
+	})
 	return Result{
 		Module:          module,
 		Total:           total,
@@ -223,15 +397,54 @@ func evaluateFloors(module string, prodPkgs []string, pkgs []PackageCoverage, to
 		LowestPercent:   lowest.Percent,
 		MissingPackages: missing,
 		BelowFloor:      below,
-		Passed:          len(missing) == 0 && total >= minTotal && len(below) == 0,
+		Passed:          len(pkgs) > 0 && len(missing) == 0 && total >= minTotal && len(below) == 0,
 	}
 }
 
-func (p PackageCoverage) percentVal() float64 {
-	return p.Percent
+func printLowestFuncs(stderr io.Writer, funcs []FuncCoverage, pkgName string, limit int) {
+	var items []FuncCoverage
+	for _, fc := range funcs {
+		if fc.Percent >= 100.0 {
+			continue
+		}
+		if pkgName != "" && fc.Package != pkgName {
+			continue
+		}
+		items = append(items, fc)
+	}
+	slices.SortFunc(items, func(a, b FuncCoverage) int {
+		if a.Percent < b.Percent {
+			return -1
+		}
+		if a.Percent > b.Percent {
+			return 1
+		}
+		return strings.Compare(a.Location, b.Location)
+	})
+	for _, fc := range items[:min(len(items), limit)] {
+		_, _ = fmt.Fprintf(stderr, "  uncovered: %s %s (%.1f%%)\n", fc.Location, fc.Func, fc.Percent)
+	}
 }
 
-func writeResultText(res Result, stdout, stderr io.Writer) error {
+func writeUncoveredFuncs(stderr io.Writer, module string, below []PackageCoverage, rawFuncs string, totalFailed bool) {
+	if len(below) == 0 && !totalFailed {
+		return
+	}
+	funcs := ParseCovdataFuncs(module, rawFuncs)
+	if len(funcs) == 0 {
+		return
+	}
+	if len(below) > 0 {
+		for _, pc := range below {
+			printLowestFuncs(stderr, funcs, pc.Package, 10)
+		}
+		return
+	}
+	printLowestFuncs(stderr, funcs, "", 15)
+}
+
+// WriteResultText prints the summary line to stdout and any missing, below-floor, or uncovered details to stderr.
+func WriteResultText(res Result, rawFuncs string, stdout, stderr io.Writer) error {
 	if _, err := fmt.Fprintf(stdout, "Coverage: %.1f%% total (floor: %.1f%%, min package: %.1f%%, lowest: %s %.1f%%)\n",
 		res.Total, res.MinTotal, res.MinPackage, res.LowestPackage, res.LowestPercent); err != nil {
 		return err
@@ -245,32 +458,104 @@ func writeResultText(res Result, stdout, stderr io.Writer) error {
 	if res.Total < res.MinTotal {
 		_, _ = fmt.Fprintf(stderr, "coverage below floor: total is %.1f%% (< %.1f%%)\n", res.Total, res.MinTotal)
 	}
+	writeUncoveredFuncs(stderr, res.Module, res.BelowFloor, rawFuncs, res.Total < res.MinTotal)
 	return nil
 }
 
+func execGoTest(ctx context.Context, st *app.State, absDir string, testArgs []string, env map[string]string, asJSON bool) error {
+	timeout := st.TimeoutOr(covTestTimeout)
+	if !asJSON {
+		runCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		code, err := st.Runner.Interactive(runCtx, testArgs, runner.InteractiveOptions{
+			Dir:    absDir,
+			Stdout: st.Stdout,
+			Stderr: st.Stderr,
+			Env:    env,
+		})
+		if err != nil {
+			if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+				return &errs.TimeoutError{Command: testArgs[0]}
+			}
+			return fmt.Errorf("coverage test run failed: %w", err)
+		}
+		if code != 0 {
+			return &errs.SilentExitError{Code: code}
+		}
+		return nil
+	}
+	res, err := st.Runner.Run(ctx, testArgs, runner.RunOptions{
+		Dir:     absDir,
+		Env:     env,
+		Timeout: timeout,
+		Check:   false,
+	})
+	if err != nil {
+		return fmt.Errorf("coverage test run failed: %w", err)
+	}
+	if res.ReturnCode == 0 {
+		return nil
+	}
+	detail := runner.DiagnosticTail(strings.TrimSpace(res.Stderr+"\n"+res.Stdout), 600)
+	if detail != "" {
+		return fmt.Errorf("coverage test run failed (exit %d): %s", res.ReturnCode, detail)
+	}
+	return fmt.Errorf("coverage test run failed (exit %d)", res.ReturnCode)
+}
+
+// MergeAndEvaluate runs `go tool covdata percent` and `func` concurrently across covDirs and evaluates floors.
+func MergeAndEvaluate(ctx context.Context, r runner.Runner, dir, module string, prodPkgs, covDirs []string, minTotal, minPkg float64) (Result, string, error) {
+	pkgArg := "-pkg=" + strings.Join(prodPkgs, ",")
+	inArg := "-i=" + strings.Join(covDirs, ",")
+	var pctRes, funcRes runner.CommandResult
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		var err error
+		pctRes, err = r.Run(gctx, []string{"go", "tool", "covdata", "percent", pkgArg, inArg}, runner.RunOptions{
+			Dir:     dir,
+			Timeout: covdataTimeout,
+			Check:   true,
+		})
+		return err
+	})
+	g.Go(func() error {
+		var err error
+		funcRes, err = r.Run(gctx, []string{"go", "tool", "covdata", "func", pkgArg, inArg}, runner.RunOptions{
+			Dir:     dir,
+			Timeout: covdataTimeout,
+			Check:   true,
+		})
+		return err
+	})
+	if err := g.Wait(); err != nil {
+		return Result{}, "", err
+	}
+	pkgs, err := ParseCovdataPercent(pctRes.Stdout)
+	if err != nil {
+		return Result{}, "", err
+	}
+	total, err := ParseCovdataTotal(funcRes.Stdout)
+	if err != nil {
+		return Result{}, "", err
+	}
+	return EvaluateFloors(module, prodPkgs, pkgs, total, minTotal, minPkg), funcRes.Stdout, nil
+}
+
 func runCoverageTests(ctx context.Context, st *app.State, absDir, pkgCSV, unitDir, blackboxDir string, opts Options) ([]string, error) {
-	testArgs := []string{"test", "-race", "-count=1", "-shuffle=on", "-cover", "-covermode=atomic"}
+	testArgs := []string{"go", "test", "-race", "-count=1", "-shuffle=on", "-cover", "-covermode=atomic"}
 	if opts.CoverPkgAll {
 		testArgs = append(testArgs, "-coverpkg="+pkgCSV)
 	}
 	testArgs = append(testArgs, "./...", "-args", "-test.gocoverdir="+unitDir)
 
-	testCmd := exec.CommandContext(ctx, "go", testArgs...)
-	testCmd.Dir = absDir
-	testCmd.Stdout = st.Stdout
-	testCmd.Stderr = st.Stderr
-	if opts.AsJSON {
-		testCmd.Stdout = st.Stderr
-	}
-	env := append(os.Environ(), "TZ=UTC")
+	env := map[string]string{"TZ": "UTC"}
 	if opts.BlackboxEnv != "" {
-		env = append(env, opts.BlackboxEnv+"="+blackboxDir)
+		env[opts.BlackboxEnv] = blackboxDir
 	}
-	testCmd.Env = env
-	if err := testCmd.Run(); err != nil {
-		return nil, fmt.Errorf("coverage test run failed: %w", err)
+	if err := execGoTest(ctx, st, absDir, testArgs, env, opts.AsJSON); err != nil {
+		return nil, err
 	}
-	unitDirs, err := collectCovDirs(unitDir)
+	unitDirs, err := CollectCovDirs(unitDir)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +566,7 @@ func runCoverageTests(ctx context.Context, st *app.State, absDir, pkgCSV, unitDi
 	if opts.BlackboxEnv == "" {
 		return allDirs, nil
 	}
-	bbDirs, err := collectCovDirs(blackboxDir)
+	bbDirs, err := CollectCovDirs(blackboxDir)
 	if err != nil {
 		return nil, err
 	}
@@ -296,18 +581,23 @@ func Run(ctx context.Context, st *app.State, opts Options) error {
 	if err := validateOptions(&opts); err != nil {
 		return err
 	}
+	if err := st.RequireTools([][]string{{"go"}}); err != nil {
+		return err
+	}
 	absDir, err := filepath.Abs(opts.Dir)
 	if err != nil {
 		return err
 	}
-	modRaw, err := runGoOutput(ctx, absDir, "list", "-m")
+	module, prodPkgs, err := ListModuleAndPackages(ctx, st.Runner, absDir, st.TimeoutOr(goListTimeout), opts.PkgPatterns, opts.Excludes)
 	if err != nil {
 		return err
 	}
-	module := strings.TrimSpace(modRaw)
-	prodPkgs, err := listProductionPackages(ctx, absDir, opts.PkgPatterns, opts.Excludes)
-	if err != nil {
-		return err
+	if module == "" {
+		modRaw, merr := runGoOutput(ctx, st, absDir, goListTimeout, "list", "-m")
+		if merr != nil {
+			return merr
+		}
+		module = strings.TrimSpace(modRaw)
 	}
 	tmp, err := os.MkdirTemp("", "dot-covcheck-*")
 	if err != nil {
@@ -331,30 +621,15 @@ func Run(ctx context.Context, st *app.State, opts Options) error {
 		return err
 	}
 
-	pkgArg := "-pkg=" + pkgCSV
-	inArg := "-i=" + strings.Join(allDirs, ",")
-	pctRaw, err := runGoOutput(ctx, absDir, "tool", "covdata", "percent", pkgArg, inArg)
+	res, funcRaw, err := MergeAndEvaluate(ctx, st.Runner, absDir, module, prodPkgs, allDirs, opts.MinTotal, opts.MinPackage)
 	if err != nil {
 		return err
 	}
-	funcRaw, err := runGoOutput(ctx, absDir, "tool", "covdata", "func", pkgArg, inArg)
-	if err != nil {
-		return err
-	}
-	pkgs, err := parseCovdataPercent(pctRaw)
-	if err != nil {
-		return err
-	}
-	total, err := parseCovdataTotal(funcRaw)
-	if err != nil {
-		return err
-	}
-	res := evaluateFloors(module, prodPkgs, pkgs, total, opts.MinTotal, opts.MinPackage)
 	if opts.AsJSON {
 		if err := report.WriteJSON(st.Stdout, res); err != nil {
 			return err
 		}
-	} else if err := writeResultText(res, st.Stdout, st.Stderr); err != nil {
+	} else if err := WriteResultText(res, funcRaw, st.Stdout, st.Stderr); err != nil {
 		return err
 	}
 	if !res.Passed {

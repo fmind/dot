@@ -6,7 +6,7 @@ extend = "dot_config/ruff/ruff.toml"
 cache-dir = "~/.cache/ruff"
 # Placeholder templates use a `.py.template` suffix so concrete `.py` templates
 # stay linted and formatted like first-party code.
-# dot_config/ruff/ruff.toml is a deployed user config with no Python sources; excluding it prevents Ruff from initializing dot_config/ruff/.ruff_cache/.
+# dot_config/ruff/ruff.toml is a deployed user config with no Python sources. Excluding it prevents Ruff from initializing dot_config/ruff/.ruff_cache/.
 extend-exclude = [
   "dot_config/ruff",
 ]

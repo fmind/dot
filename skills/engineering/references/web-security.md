@@ -39,7 +39,7 @@ Static hosts without per-request headers fall back to `script-src 'self'` with S
 
 ## SSRF, Limits, and Uploads
 
-- **Outbound SSRF defense**: Enforce connect-time IP checks and manual redirect validation on user-influenced URLs per [ssrf-egress](../../code-security/references/code-review/references/ssrf-egress.md).
+- **Outbound SSRF defense**: Enforce connect-time IP checks and manual redirect validation on user-influenced URLs per [ssrf-egress](../../code-security/references/code-review/ssrf-egress.md).
 - **Body caps and rate limits**: Enforce request body limits before buffering and bound abusive callers with `429` plus `Retry-After`.
 - **Safe file uploads**: Cap `max_upload_bytes`, strip directory paths, generate server-owned storage keys, and validate magic bytes plus extension allowlists.
 - **Download isolation**: Serve downloads with `Content-Disposition: attachment` from a separate origin or bucket when possible.

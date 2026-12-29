@@ -3,28 +3,17 @@ package main
 import (
 	"context"
 	"io"
-	"strings"
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/fmind/dot/dot/internal/app"
+	"github.com/fmind/dot/dot/internal/clix"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/tool/covcheck"
 	"github.com/fmind/dot/dot/internal/tool/github"
 	"github.com/fmind/dot/dot/internal/tool/gws"
-	"github.com/fmind/dot/dot/internal/tool/maildraft"
+	"github.com/fmind/dot/dot/internal/tool/gws/maildraft"
 	"github.com/fmind/dot/dot/internal/tool/mise"
 )
-
-func missingSubcommandAction(group string, valid []string) cli.ActionFunc {
-	expected := strings.Join(valid, ", ")
-	return func(_ context.Context, c *cli.Command) error {
-		if c.Args().Len() > 0 {
-			return errs.NewUsage("unknown " + group + " command: " + c.Args().First() + " (expected " + expected + ")")
-		}
-		return errs.NewUsage("missing " + group + " command (expected " + expected + ")")
-	}
-}
 
 func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	return &cli.Command{
@@ -32,7 +21,7 @@ func githubToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Usage:        "GitHub repository governance helpers",
 		Flags:        nil,
 		OnUsageError: onUsage,
-		Action:       missingSubcommandAction("github", []string{"baseline"}),
+		Action:       clix.MissingSubcommandAction("github", []string{"baseline"}),
 		Commands: []*cli.Command{
 			{
 				Name:                      "baseline",
@@ -80,7 +69,7 @@ func gwsToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Usage:        "Google Workspace payload, Docs extraction, Drive upload, and Gmail draft helpers",
 		Flags:        nil,
 		OnUsageError: onUsage,
-		Action:       missingSubcommandAction("gws", []string{"chat-body", "docs-text", "drive-upload", "mail-draft"}),
+		Action:       clix.MissingSubcommandAction("gws", []string{"chat-body", "docs-text", "drive-upload", "mail-draft"}),
 		Commands: []*cli.Command{
 			{
 				Name:         "chat-body",
@@ -212,7 +201,7 @@ func miseToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		Usage:        "Project mise lock-first upgrade helper",
 		Flags:        nil,
 		OnUsageError: onUsage,
-		Action:       missingSubcommandAction("mise", []string{"upgrade"}),
+		Action:       clix.MissingSubcommandAction("mise", []string{"upgrade"}),
 		Commands: []*cli.Command{
 			{
 				Name:                      "upgrade",
@@ -228,7 +217,7 @@ func miseToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := app.NoArgs(c, "usage: dot tool mise upgrade [--exclude TOOL]... [--dir DIR] [--dry-run] [--json]"); err != nil {
+					if err := clix.NoArgs(c, "usage: dot tool mise upgrade [--exclude TOOL]... [--dir DIR] [--dry-run] [--json]"); err != nil {
 						return err
 					}
 					return mise.RunUpgrade(ctx, stateFrom(c, stdin, nil), mise.UpgradeOptions{
@@ -243,44 +232,53 @@ func miseToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	}
 }
 
-func covcheckToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
+func goToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	return &cli.Command{
-		Name:         "covcheck",
-		Usage:        "Run Go tests with merged unit and black-box GOCOVERDIR coverage floors",
-		Description:  "Auto-detects the Go module path in --dir, runs go test -race -cover with GOCOVERDIR, and enforces total and per-package floors.\n\nExamples: dot tool covcheck · dot tool covcheck --min-total 88 --min-pkg 75 --blackbox-env APP_TEST_GOCOVERDIR",
-		Metadata:     fishMeta(false, "dir"),
+		Name:         "go",
+		Usage:        "Go testing and coverage helpers",
+		Flags:        nil,
 		OnUsageError: onUsage,
-		Flags: []cli.Flag{
-			&cli.StringFlag{Name: "dir", Value: ".", Usage: "Go module directory to test"},
-			&cli.Float64Flag{Name: "min-total", Value: 80.0, Usage: "Minimum total statement coverage percentage"},
-			&cli.Float64Flag{Name: "min-pkg", Value: 70.0, Usage: "Minimum per-package statement coverage percentage"},
-			&cli.StringSliceFlag{Name: "pkg-pattern", Usage: "Package pattern(s) to measure (defaults to ./cmd/... ./internal/...)"},
-			&cli.StringSliceFlag{Name: "exclude", Usage: "Package name or suffix to exclude (repeatable)"},
-			&cli.StringFlag{Name: "blackbox-env", Usage: "Env var name populated with the black-box GOCOVERDIR temp path"},
-			&cli.BoolFlag{Name: "require-blackbox", Usage: "Fail if the black-box coverage directory is empty (defaults true when --blackbox-env is set)"},
-			&cli.BoolFlag{Name: "coverpkg-all", Usage: "Pass -coverpkg=<prod pkgs> to go test"},
-			jsonFlag(),
-		},
-		Action: func(ctx context.Context, c *cli.Command) error {
-			if c.Args().Len() > 0 {
-				return errs.NewUsage("covcheck accepts flags only")
-			}
-			bbEnv := c.String("blackbox-env")
-			requireBB := c.Bool("require-blackbox")
-			if !c.IsSet("require-blackbox") && bbEnv != "" {
-				requireBB = true
-			}
-			return covcheck.Run(ctx, stateFrom(c, stdin, nil), covcheck.Options{
-				Dir:             c.String("dir"),
-				MinTotal:        c.Float64("min-total"),
-				MinPackage:      c.Float64("min-pkg"),
-				PkgPatterns:     c.StringSlice("pkg-pattern"),
-				Excludes:        c.StringSlice("exclude"),
-				BlackboxEnv:     bbEnv,
-				RequireBlackbox: requireBB,
-				CoverPkgAll:     c.Bool("coverpkg-all"),
-				AsJSON:          c.Bool("json"),
-			})
+		Action:       clix.MissingSubcommandAction("go", []string{"covcheck"}),
+		Commands: []*cli.Command{
+			{
+				Name:         "covcheck",
+				Usage:        "Run Go tests with merged unit and black-box GOCOVERDIR coverage floors",
+				Description:  "Auto-detects the Go module path in --dir, runs go test -race -cover with GOCOVERDIR, and enforces total and per-package floors.\n\nExamples: dot tool go covcheck · dot tool go covcheck --min-total 88 --min-pkg 75 --blackbox-env APP_TEST_GOCOVERDIR",
+				Metadata:     fishMeta(false, "dir"),
+				OnUsageError: onUsage,
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "dir", Value: ".", Usage: "Go module directory to test"},
+					&cli.Float64Flag{Name: "min-total", Value: 80.0, Usage: "Minimum total statement coverage percentage"},
+					&cli.Float64Flag{Name: "min-pkg", Value: 70.0, Usage: "Minimum per-package statement coverage percentage"},
+					&cli.StringSliceFlag{Name: "pkg-pattern", Usage: "Package pattern(s) to measure (defaults to ./cmd/... ./internal/...)"},
+					&cli.StringSliceFlag{Name: "exclude", Usage: "Package name or suffix to exclude (repeatable)"},
+					&cli.StringFlag{Name: "blackbox-env", Usage: "Env var name populated with the black-box GOCOVERDIR temp path"},
+					&cli.BoolFlag{Name: "require-blackbox", Usage: "Fail if the black-box coverage directory is empty (defaults true when --blackbox-env is set)"},
+					&cli.BoolFlag{Name: "coverpkg-all", Usage: "Pass -coverpkg=<prod pkgs> to go test"},
+					jsonFlag(),
+				},
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if c.Args().Len() > 0 {
+						return errs.NewUsage("covcheck accepts flags only")
+					}
+					bbEnv := c.String("blackbox-env")
+					requireBB := c.Bool("require-blackbox")
+					if !c.IsSet("require-blackbox") && bbEnv != "" {
+						requireBB = true
+					}
+					return covcheck.Run(ctx, stateFrom(c, stdin, nil), covcheck.Options{
+						Dir:             c.String("dir"),
+						MinTotal:        c.Float64("min-total"),
+						MinPackage:      c.Float64("min-pkg"),
+						PkgPatterns:     c.StringSlice("pkg-pattern"),
+						Excludes:        c.StringSlice("exclude"),
+						BlackboxEnv:     bbEnv,
+						RequireBlackbox: requireBB,
+						CoverPkgAll:     c.Bool("coverpkg-all"),
+						AsJSON:          c.Bool("json"),
+					})
+				},
+			},
 		},
 	}
 }
@@ -288,14 +286,14 @@ func covcheckToolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command
 func toolCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	return &cli.Command{
 		Name:         "tool",
-		Usage:        "Run compiled first-party skill helpers (covcheck, github, gws, mise)",
+		Usage:        "Run compiled first-party skill helpers (github, go, gws, mise)",
 		Description:  "Ignores dot.yaml. Run dot tool <domain> <action> --help for contracts and schemas.",
 		Flags:        nil,
 		OnUsageError: onUsage,
-		Action:       missingSubcommandAction("tool", []string{"covcheck", "github", "gws", "mise"}),
+		Action:       clix.MissingSubcommandAction("tool", []string{"github", "go", "gws", "mise"}),
 		Commands: []*cli.Command{
-			covcheckToolCmd(stdin, onUsage),
 			githubToolCmd(stdin, onUsage),
+			goToolCmd(stdin, onUsage),
 			gwsToolCmd(stdin, onUsage),
 			miseToolCmd(stdin, onUsage),
 		},

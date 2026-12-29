@@ -23,7 +23,7 @@ Never leak private passages, refs, or paths into public outputs, other repos, or
 - **Data**: Canonical `memories/*.jsonl` (`0700`/`0600`) and `logs/<loop>.jsonl` sit beside `.bf/{cache,state,locks}/` (`.bf/cache/` is disposable, SQLite v8).
 - **Reads**: `status` (`--min-failures`, `--failure-grace`), `review`, `query`, `read`, `doctor`, `eval`, `events`, `logs` (`--errors`), `state show`, `check`, `schema`.
 - **Views**: `--view NAME`, `BF_VIEW`, or `view:` confine reads fail-closed (`exclude_attrs` and `source_filters` require `bf view export`, which scrubs out-of-view links).
-- **Writes**: Preview `init`, `build`, `ingest`, `run`, `pause`, `resume`, `emit`, `watch`, `state reset|prune|seen|decide|cooldown`, and `view export` with `--dry-run`.
+- **Writes**: Preview `build`, `ingest`, `run`, `emit`, `state prune`, and `view export` with `--dry-run` (`init`, `pause`, `resume`, `watch`, and `state reset` lack `--dry-run`).
 
 ## Workflow
 

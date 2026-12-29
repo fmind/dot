@@ -65,19 +65,19 @@ func TestSessionParseAndRedact(t *testing.T) {
 			return runner.CommandResult{}, &errs.TimeoutError{Command: "gws"}
 		},
 	}
-	if _, err := gws.Run(t.Context(), frTimeout, []string{"drive", "files", "list"}, gws.RunOptions{Dir: t.TempDir()}); err == nil {
+	if _, err := gws.RunRaw(t.Context(), frTimeout, []string{"drive", "files", "list"}, gws.RunOptions{Dir: t.TempDir()}); err == nil {
 		t.Fatal("expected timeout error")
 	} else if _, ok := errors.AsType[*errs.TimeoutError](err); !ok {
 		t.Fatalf("expected *errs.TimeoutError preserved in chain, got %T: %v", err, err)
 	}
-	obj, err := gws.ParseJSON("keyring note\n{\"ok\":true}\n", "test")
-	if err != nil || obj["ok"] != true { //nolint:revive // explicit JSON boolean check
-		t.Fatalf("ParseJSON = (%v, %v)", obj, err)
+	raw, err := gws.ParseJSONRaw("keyring note\n{\"ok\":true}\n", "test")
+	if err != nil || string(raw) != `{"ok":true}` {
+		t.Fatalf("ParseJSONRaw = (%q, %v)", string(raw), err)
 	}
-	if _, err := gws.ParseJSON("{\"error\":{\"message\":\"Bearer ya29.leak\"}}", "test"); err == nil || strings.Contains(err.Error(), "ya29.leak") {
+	if _, err := gws.ParseJSONRaw("{\"error\":{\"message\":\"Bearer ya29.leak\"}}", "test"); err == nil || strings.Contains(err.Error(), "ya29.leak") {
 		t.Fatalf("API error failed wrong: %v", err)
 	}
-	if _, err := gws.ParseJSON(`{"error":{"message":"{\"access_token\":\"ya29.nested_secret\",\"refresh_token\":\"1\\/\\/0gNested\"}"}}`, "test"); err == nil || strings.Contains(err.Error(), "ya29.nested_secret") || strings.Contains(err.Error(), "0gNested") {
+	if _, err := gws.ParseJSONRaw(`{"error":{"message":"{\"access_token\":\"ya29.nested_secret\",\"refresh_token\":\"1\\/\\/0gNested\"}"}}`, "test"); err == nil || strings.Contains(err.Error(), "ya29.nested_secret") || strings.Contains(err.Error(), "0gNested") {
 		t.Fatalf("nested API error leaked secret: %v", err)
 	}
 }
@@ -156,9 +156,11 @@ func TestRunRetryTransientAndPermanent(t *testing.T) {
 				return runner.CommandResult{Stdout: `{"ok":true}`}, nil
 			},
 		}
-		got, err := gws.Run(t.Context(), fr, []string{"drive", "files", "list"}, gws.RunOptions{Dir: t.TempDir(), RetryTransient: true})
-		if err != nil || got["ok"] != true || calls != 2 { //nolint:revive // explicit JSON boolean check
-			t.Fatalf("transient retry = (%v, %v, calls=%d)", got, err, calls)
+		got, err := gws.RunJSON[struct {
+			OK bool `json:"ok"`
+		}](t.Context(), fr, []string{"drive", "files", "list"}, gws.RunOptions{Dir: t.TempDir(), RetryTransient: true})
+		if err != nil || !got.OK || calls != 2 {
+			t.Fatalf("transient retry = (%+v, %v, calls=%d)", got, err, calls)
 		}
 
 		permCalls := 0
@@ -169,7 +171,7 @@ func TestRunRetryTransientAndPermanent(t *testing.T) {
 				return runner.CommandResult{ReturnCode: 1, Stderr: "permission denied"}, nil
 			},
 		}
-		if _, err := gws.Run(t.Context(), frPerm, []string{"drive", "files", "list"}, gws.RunOptions{Dir: t.TempDir(), RetryTransient: true}); err == nil || permCalls != 1 {
+		if _, err := gws.RunRaw(t.Context(), frPerm, []string{"drive", "files", "list"}, gws.RunOptions{Dir: t.TempDir(), RetryTransient: true}); err == nil || permCalls != 1 {
 			t.Fatalf("permanent failure retried: err=%v calls=%d", err, permCalls)
 		}
 	})
@@ -223,7 +225,7 @@ func TestRunRetryTransientAndPermanent(t *testing.T) {
 }
 
 func TestResolveWorkspaceEnv(t *testing.T) {
-	unsetKeys := []string{"GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "BRAIN_GWS_READONLY"}
+	unsetKeys := []string{"GOOGLE_WORKSPACE_CLI_CONFIG_DIR"}
 	clearEnv := func(t *testing.T) {
 		t.Helper()
 		for _, k := range unsetKeys {
@@ -253,7 +255,7 @@ func TestResolveWorkspaceEnv(t *testing.T) {
 			RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
 				if filepath.Base(args[0]) == "mise" {
 					sawDir = opts.Dir
-					return runner.CommandResult{Stdout: `{"GOOGLE_WORKSPACE_CLI_CONFIG_DIR":"/tenant","BRAIN_GWS_READONLY":"require","UNRELATED":"secret"}`}, nil
+					return runner.CommandResult{Stdout: `{"GOOGLE_WORKSPACE_CLI_CONFIG_DIR":"/tenant","UNRELATED":"secret"}`}, nil
 				}
 				return runner.CommandResult{Stdout: `{"ok":true}`}, nil
 			},
@@ -267,13 +269,12 @@ func TestResolveWorkspaceEnv(t *testing.T) {
 		}
 		want := map[string]string{
 			"GOOGLE_WORKSPACE_CLI_CONFIG_DIR": "/tenant",
-			"BRAIN_GWS_READONLY":              "require",
 		}
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Fatalf("ResolveEnv mismatch (-want +got):\n%s", diff)
 		}
-		if _, err := gws.Run(t.Context(), fr, []string{"drive", "files", "list"}, gws.RunOptions{Dir: sess.Dir, Env: got}); err != nil {
-			t.Fatalf("gws.Run failed: %v", err)
+		if _, err := gws.RunRaw(t.Context(), fr, []string{"drive", "files", "list"}, gws.RunOptions{Dir: sess.Dir, Env: got}); err != nil {
+			t.Fatalf("gws.RunRaw failed: %v", err)
 		}
 		calls := fr.Calls()
 		if diff := cmp.Diff(want, calls[len(calls)-1].Opts.Env); diff != "" {
@@ -297,15 +298,15 @@ func TestResolveWorkspaceEnv(t *testing.T) {
 		fr := &testkit.FakeRunner{
 			WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "mise" },
 			RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
-				return runner.CommandResult{Stdout: `{"GOOGLE_WORKSPACE_CLI_CONFIG_DIR":"/tenant","BRAIN_GWS_READONLY":"1"}`}, nil
+				return runner.CommandResult{Stdout: `{"GOOGLE_WORKSPACE_CLI_CONFIG_DIR":"/tenant"}`}, nil
 			},
 		}
 		got, err := sess.ResolveEnv(t.Context(), fr)
 		if err != nil {
 			t.Fatalf("ResolveEnv failed: %v", err)
 		}
-		if diff := cmp.Diff(map[string]string{"BRAIN_GWS_READONLY": "1"}, got); diff != "" {
-			t.Fatalf("ResolveEnv override mismatch (-want +got):\n%s", diff)
+		if len(got) != 0 {
+			t.Fatalf("ResolveEnv override mismatch: got %v, want empty", got)
 		}
 	})
 
@@ -362,11 +363,17 @@ func TestResolveWorkspaceEnv(t *testing.T) {
 		content string
 	}{
 		{"dot_config_mise_toml", ".config/mise.toml", "[env]\nGOOGLE_WORKSPACE_CLI_CONFIG_DIR = \"/tenant\"\n"},
-		{"dot_mise_env_config", ".mise/config.prod.toml", "[env]\nBRAIN_GWS_READONLY = \"require\"\n"},
+		{"dot_mise_env_config", ".mise/config.prod.toml", "[env]\nGOOGLE_WORKSPACE_CLI_CONFIG_DIR = \"/tenant\"\n"},
 		{"underscore_source_marker", "mise.toml", "_.source = './env.sh'\n"},
 		{"env_underscore_file_table", "mise.toml", "[env._]\nfile = \".env\"\n"},
 		{"env_underscore_source_table", "mise.toml", "[env._]\nsource = \"./env.sh\"\n"},
+		{"env_underscore_dotted_key", "mise.toml", "env._.file = \".env\"\n"},
+		{"env_underscore_array_of_tables", "mise.toml", "[[env._]]\nfile = \".env\"\n"},
+		{"env_underscore_quoted_table", "mise.toml", "[env.\"_\"]\nfile = \".env\"\n"},
 		{"env_underscore_inline_table", "mise.toml", "[env]\n\"_\" = { file = \".env\" }\n"},
+		{"env_inline_table_with_underscore", "mise.toml", "env = { _ = { file = \".env\" } }\n"},
+		{"root_quoted_underscore_inline", "mise.toml", "'_' = { file = \".env\" }\n"},
+		{"root_quoted_env_file", "mise.toml", "\"env_file\" = \".env\"\n"},
 		{"settings_env_file", "mise.toml", "[settings]\nenv_file = \".env\"\n"},
 		{"root_env_file", "mise.toml", "env_file = \".env\"\n"},
 		{"tera_template_parse_error_fails_closed", "mise.toml", "[env]\nFOO = {{ exec(command=\"echo x\") }}\n"},
@@ -402,6 +409,30 @@ func TestResolveWorkspaceEnv(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("commented_workspace_env_skips_mise", func(t *testing.T) {
+		clearEnv(t)
+		proj := t.TempDir()
+		if err := os.WriteFile(filepath.Join(proj, "mise.toml"), []byte("[env]\n# GOOGLE_WORKSPACE_CLI_CONFIG_DIR = \"/x\"\nFOO = \"bar\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(proj)
+		sess, err := gws.NewSession("test-env-comment-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(sess.Close)
+		fr := &testkit.FakeRunner{
+			WhichFn: func(string) (string, bool) {
+				t.Fatal("commented-out workspace env must not trigger mise env --json")
+				return "", false
+			},
+		}
+		got, err := sess.ResolveEnv(t.Context(), fr)
+		if err != nil || len(got) != 0 {
+			t.Fatalf("ResolveEnv = (%v, %v), want (empty, nil)", got, err)
+		}
+	})
 
 	t.Run("fifo_mise_toml_fails_closed", func(t *testing.T) {
 		clearEnv(t)
@@ -455,7 +486,7 @@ func TestResolveWorkspaceEnv(t *testing.T) {
 }
 
 func TestRunDriveUploadForwardsWorkspaceEnv(t *testing.T) {
-	for _, k := range []string{"GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "BRAIN_GWS_READONLY"} {
+	for _, k := range []string{"GOOGLE_WORKSPACE_CLI_CONFIG_DIR"} {
 		t.Setenv(k, "")
 		if err := os.Unsetenv(k); err != nil {
 			t.Fatal(err)
@@ -514,5 +545,17 @@ func TestRunDriveUploadForwardsWorkspaceEnv(t *testing.T) {
 		if diff := cmp.Diff(wantEnv, env); diff != "" {
 			t.Fatalf("gws call %d env mismatch (-want +got):\n%s", i, diff)
 		}
+	}
+}
+
+func TestGWSErrorRedactsMultilineHeadersAndStripsANSI(t *testing.T) {
+	t.Parallel()
+	_, err := gws.ParseJSONRaw("\x1b[31mfail\x1b[0m\nAuthorization: Bearer superSecretToken123\n", "docs")
+	if err == nil {
+		t.Fatal("expected ParseJSONRaw error")
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "superSecretToken123") || strings.ContainsRune(msg, '\x1b') || !strings.Contains(msg, "<redacted>") {
+		t.Fatalf("ParseJSONRaw error leaked secret or ANSI: %q", msg)
 	}
 }

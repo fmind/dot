@@ -1,6 +1,6 @@
 # Docs: https://git-scm.com/docs/gitignore
 
-# Environment overrides and secrets; commit examples only.
+# Environment overrides and secrets. Commit examples only.
 .env*
 !.env.example
 
@@ -12,7 +12,7 @@
 # Plan artifacts and scratch output
 tmp/
 *.tfplan
-# Variable files often hold credentials; commit only encrypted or example files
+# Variable files often hold credentials. Commit only encrypted or example files.
 *.tfvars
 *.tfvars.json
 !*.example.tfvars

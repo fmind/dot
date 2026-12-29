@@ -50,7 +50,7 @@ Shared contracts live in [engineering/web-security](../../engineering/references
 
 ## SSRF & Upload Boundaries
 
-- **Outbound URLs**: Enforce [ssrf-egress](../../code-security/references/code-review/references/ssrf-egress.md) with `trust_env=False`, DNS checks covering `ip.ipv4_mapped`, CGNAT, and NAT64, and IP pinning or egress proxy.
+- **Outbound URLs**: Enforce [ssrf-egress](../../code-security/references/code-review/ssrf-egress.md) with `trust_env=False`, DNS checks covering `ip.ipv4_mapped`, CGNAT, and NAT64, and IP pinning or egress proxy.
 - **Body caps and uploads**: Set `FastAPI(max_body_size=...)`, strip paths via `Path(filename).name`, and follow [engineering/web-security](../../engineering/references/web-security.md#ssrf-limits-and-uploads).
 
 ## Opt-In Policy Verification

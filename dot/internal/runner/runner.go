@@ -108,7 +108,10 @@ type Runner interface {
 }
 
 // OSRunner executes real subprocesses in isolated process groups.
-type OSRunner struct{}
+type OSRunner struct {
+	// TerminationGrace overrides the delay between SIGTERM and SIGKILL on timeout or cancellation.
+	TerminationGrace time.Duration
+}
 
 // NewOSRunner returns the default subprocess runner.
 func NewOSRunner() OSRunner { return OSRunner{} }
@@ -161,7 +164,7 @@ func killProcessGroup(cmd *exec.Cmd) {
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 }
 
-func startProcessGroupWatcher(ctx context.Context, pid int, onKill func()) func() {
+func startProcessGroupWatcher(ctx context.Context, pid int, grace time.Duration, onKill func()) func() {
 	done := make(chan struct{})
 	var (
 		mu   sync.Mutex
@@ -171,17 +174,7 @@ func startProcessGroupWatcher(ctx context.Context, pid int, onKill func()) func(
 	wg.Go(func() {
 		select {
 		case <-ctx.Done():
-			mu.Lock()
-			select {
-			case <-done:
-				mu.Unlock()
-				return
-			default:
-			}
-			_ = syscall.Kill(-pid, syscall.SIGTERM)
-			mu.Unlock()
-
-			timer := time.NewTimer(terminationGrace)
+			timer := time.NewTimer(grace)
 			defer timer.Stop()
 			select {
 			case <-done:
@@ -224,10 +217,11 @@ func signalProcessGroup(cmd *exec.Cmd, sig syscall.Signal) error {
 }
 
 // Run executes an argv-only command in its own process group with timeout and cleanup.
-func (OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (CommandResult, error) {
+func (r OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (CommandResult, error) {
 	if len(args) == 0 {
 		return CommandResult{}, errors.New("cannot run an empty command")
 	}
+	grace := r.grace()
 	runCtx := ctx
 	var cancel context.CancelFunc
 	if opts.Timeout > 0 {
@@ -242,7 +236,7 @@ func (OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (Comman
 	cmd.Cancel = func() error {
 		return signalProcessGroup(cmd, syscall.SIGTERM)
 	}
-	cmd.WaitDelay = terminationGrace
+	cmd.WaitDelay = grace + 500*time.Millisecond
 	if opts.Input != "" {
 		cmd.Stdin = strings.NewReader(opts.Input)
 	}
@@ -255,7 +249,7 @@ func (OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (Comman
 	stderr := &limitedBuffer{limit: stderrLimit}
 	cmd.Stderr = stderr
 	if opts.StopAfterStdoutBytes > 0 {
-		return runWithStdoutPrefix(ctx, runCtx, cmd, args[0], stderr, opts)
+		return runWithStdoutPrefix(ctx, runCtx, cmd, args[0], grace, stderr, opts)
 	}
 	stdout := &limitedBuffer{limit: stdoutLimit}
 	cmd.Stdout = stdout
@@ -266,13 +260,16 @@ func (OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (Comman
 		}
 		return CommandResult{}, fmt.Errorf("failed to run %s: %w", args[0], err)
 	}
-	stopWatcher := startProcessGroupWatcher(runCtx, cmd.Process.Pid, nil)
+	stopWatcher := startProcessGroupWatcher(runCtx, cmd.Process.Pid, grace, nil)
 	err := cmd.Wait()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		killProcessGroup(cmd)
+	}
 	stopWatcher()
 	return finalizeRunResult(ctx, runCtx, args[0], stdout.buf.String(), stderr.buf.String(), stdout.exceeded || stderr.exceeded, err, opts.Check)
 }
 
-func runWithStdoutPrefix(ctx, runCtx context.Context, cmd *exec.Cmd, name string, stderr *limitedBuffer, opts RunOptions) (CommandResult, error) {
+func runWithStdoutPrefix(ctx, runCtx context.Context, cmd *exec.Cmd, name string, grace time.Duration, stderr *limitedBuffer, opts RunOptions) (CommandResult, error) {
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		return CommandResult{}, fmt.Errorf("failed to open stdout pipe for %s: %w", name, err)
@@ -283,30 +280,39 @@ func runWithStdoutPrefix(ctx, runCtx context.Context, cmd *exec.Cmd, name string
 		}
 		return CommandResult{}, fmt.Errorf("failed to run %s: %w", name, err)
 	}
-	stopWatcher := startProcessGroupWatcher(runCtx, cmd.Process.Pid, func() {
-		_ = pipe.Close()
-	})
+	var closeOnce sync.Once
+	closePipe := func() {
+		closeOnce.Do(func() { _ = pipe.Close() })
+	}
+	stopWatcher := startProcessGroupWatcher(runCtx, cmd.Process.Pid, grace, closePipe)
 	buf := make([]byte, opts.StopAfterStdoutBytes)
 	n, readErr := io.ReadFull(pipe, buf)
 	if readErr == nil {
 		killProcessGroup(cmd)
-		_ = cmd.Wait()
 		stopWatcher()
+		_ = cmd.Wait()
 		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
 			return CommandResult{}, &errs.TimeoutError{Command: name}
 		}
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return CommandResult{}, context.Canceled
 		}
+		if stderr.exceeded {
+			return CommandResult{}, errors.New(name + ": output exceeded size limit")
+		}
 		return CommandResult{Stdout: string(buf[:n]), Stderr: stderr.buf.String()}, nil
 	}
 	if !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) && runCtx.Err() == nil {
 		killProcessGroup(cmd)
-		_ = cmd.Wait()
 		stopWatcher()
+		_ = cmd.Wait()
 		return CommandResult{}, fmt.Errorf("failed to read stdout from %s: %w", name, readErr)
 	}
+	closeOnce.Do(func() {})
 	waitErr := cmd.Wait()
+	if errors.Is(waitErr, exec.ErrWaitDelay) {
+		killProcessGroup(cmd)
+	}
 	stopWatcher()
 	return finalizeRunResult(ctx, runCtx, name, string(buf[:n]), stderr.buf.String(), stderr.exceeded, waitErr, opts.Check)
 }
@@ -351,10 +357,11 @@ func formatExitFailure(name string, res CommandResult) string {
 }
 
 // Interactive attaches a subprocess to the caller streams and returns its exit code.
-func (OSRunner) Interactive(ctx context.Context, args []string, opts InteractiveOptions) (int, error) {
+func (r OSRunner) Interactive(ctx context.Context, args []string, opts InteractiveOptions) (int, error) {
 	if len(args) == 0 {
 		return 1, errors.New("cannot run an empty command")
 	}
+	grace := r.grace()
 	stdin, stdout, stderr := opts.Stdin, opts.Stdout, opts.Stderr
 	if stdin == nil {
 		stdin = os.Stdin
@@ -373,7 +380,7 @@ func (OSRunner) Interactive(ctx context.Context, args []string, opts Interactive
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	cmd.WaitDelay = terminationGrace
+	cmd.WaitDelay = grace + 500*time.Millisecond
 	if detached {
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		cmd.Cancel = func() error {
@@ -395,9 +402,12 @@ func (OSRunner) Interactive(ctx context.Context, args []string, opts Interactive
 	}
 	var stopWatcher func()
 	if detached {
-		stopWatcher = startProcessGroupWatcher(ctx, cmd.Process.Pid, nil)
+		stopWatcher = startProcessGroupWatcher(ctx, cmd.Process.Pid, grace, nil)
 	}
 	err := cmd.Wait()
+	if detached && errors.Is(err, exec.ErrWaitDelay) {
+		killProcessGroup(cmd)
+	}
 	if stopWatcher != nil {
 		stopWatcher()
 	}
@@ -411,6 +421,13 @@ func (OSRunner) Interactive(ctx context.Context, args []string, opts Interactive
 		return exitErr.ExitCode(), nil
 	}
 	return 1, fmt.Errorf("failed to run %s: %w", args[0], err)
+}
+
+func (r OSRunner) grace() time.Duration {
+	if r.TerminationGrace > 0 {
+		return r.TerminationGrace
+	}
+	return terminationGrace
 }
 
 // RunParallel executes fn over items with bounded concurrency, preserving input order.

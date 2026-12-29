@@ -27,7 +27,7 @@ bq query --project_id=<project-id> --use_legacy_sql=false --dry_run --format=pre
 - Pass typed `--parameter`, pin `--maximum_bytes_billed`, and request `--format=prettyjson` or `--format=csv`.
 
 ```bash
-bq query --project_id=<project-id> --use_legacy_sql=false --nouse_cache \
+bq query --project_id=<project-id> --use_legacy_sql=false \
   --maximum_bytes_billed=1073741824 --format=prettyjson \
   --parameter='since:DATE:<YYYY-MM-DD>' \
   'SELECT id, status FROM `<project>.<dataset>.events` WHERE event_date >= @since LIMIT 100'

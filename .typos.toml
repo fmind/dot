@@ -1,7 +1,7 @@
 # Docs: https://github.com/crate-ci/typos/blob/master/docs/reference.md
 
 [files]
-# Scan hidden dirs (.agents/, .github/, .chezmoi*); skip .git/ and French JSON fixture.
+# Scan hidden dirs (.agents/, .github/, .chezmoi*) while skipping .git/ and the French JSON fixture.
 ignore-hidden = false
 extend-exclude = [
   ".git/**",

@@ -29,7 +29,7 @@ Preserve existing conventions on existing repos and route specialists to their d
 ### Formatting, linting, and static checks
 
 - **Single formatter owner**: `golangci-lint fmt` v2 runs `gofumpt`, `goimports`, and `gci` (`localmodule`) from [golangci.yml](templates/golangci.yml) with no hardcoded module path.
-- **Curated v2 lint gate**: [golangci.yml](templates/golangci.yml) enables `depguard` (blocking `encoding/json`, `math/rand`, `io/ioutil`), `gochecksumtype`, nil/error guards, and SQL linters with no repo paths.
+- **Curated v2 lint gate**: [golangci.yml](templates/golangci.yml) enables `depguard` (blocking `encoding/json`, `math/rand`, `io/ioutil`, `github.com/google/uuid`), `gochecksumtype`, nil/error guards, and SQL linters with no repo paths.
 - **Modernizer and reachability**: Rely on `modernize` in `check`, run `go fix ./...` manually during Go upgrades, and run `deadcode` after migrations.
 - **Single-file pre-commit safety**: `golangci-lint fmt -- {staged_files}` rewrites only staged Go files ([lefthook.yml](templates/lefthook.yml)).
 - **Shared telemetry starter**: Copy [telemetry.go.template](templates/telemetry.go.template) only when a service opts into OpenTelemetry ([observability](../observability.md)).
@@ -38,7 +38,7 @@ Preserve existing conventions on existing repos and route specialists to their d
 
 ### 1. Bootstrap the project tier
 
-- Follow [bootstrap](references/bootstrap.md) (`Lean / Solo` for tiny tools, `Standard / Published` or `Complex / Team` for shared repos).
+- Follow [bootstrap](bootstrap.md) (`Lean / Solo` for tiny tools, `Standard / Published` or `Complex / Team` for shared repos).
 
 ### 2. Validate locally before delivery
 
@@ -59,4 +59,4 @@ go doc -http
 - [Go documentation](https://go.dev/doc/)
 - [Go modules reference](https://go.dev/ref/mod)
 - [golangci-lint v2](https://golangci-lint.run/)
-- [bootstrap](references/bootstrap.md)
+- [bootstrap](bootstrap.md)

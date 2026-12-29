@@ -34,17 +34,11 @@ var (
 )
 
 func fetchTimeoutFor(s *app.State) time.Duration {
-	if s != nil && s.Timeout > 0 {
-		return s.Timeout
-	}
-	return pullTimeout
+	return s.TimeoutOr(pullTimeout)
 }
 
 func statusTimeoutFor(s *app.State) time.Duration {
-	if s != nil && s.Timeout > 0 {
-		return s.Timeout
-	}
-	return statusTimeout
+	return s.TimeoutOr(statusTimeout)
 }
 
 func gitFailure(args []string, res runner.CommandResult) string {
@@ -83,16 +77,12 @@ func runGit(ctx context.Context, s *app.State, dir string, args []string, deadli
 	if rem <= 0 {
 		return "", &errs.TimeoutError{Command: "git"}
 	}
-	cmd := make([]string, 0, len(args)+7)
-	cmd = append(cmd, "git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.pager=cat")
-	cmd = append(cmd, args...)
-	res, err := s.Runner.Run(ctx, cmd, runner.RunOptions{
-		Dir:      dir,
-		Env:      gitEnv,
-		UnsetEnv: runner.LocalGitEnvVars(),
-		Timeout:  rem,
-		Check:    false,
-	})
+	res, err := runner.RunGit(ctx, s.Runner, "", runner.RunOptions{
+		Dir:     dir,
+		Env:     gitEnv,
+		Timeout: rem,
+		Check:   false,
+	}, args...)
 	if err != nil {
 		return "", err
 	}
@@ -121,12 +111,11 @@ func GitRoot(ctx context.Context, s *app.State, cwd string) (string, error) {
 	if loc == "" {
 		loc = "current directory"
 	}
-	res, err := s.Runner.Run(ctx, []string{"git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.pager=cat", "rev-parse", "--show-toplevel"}, runner.RunOptions{
-		Dir:      cwd,
-		UnsetEnv: runner.LocalGitEnvVars(),
-		Timeout:  statusTimeoutFor(s),
-		Check:    false,
-	})
+	res, err := runner.RunGit(ctx, s.Runner, "", runner.RunOptions{
+		Dir:     cwd,
+		Timeout: statusTimeoutFor(s),
+		Check:   false,
+	}, "rev-parse", "--show-toplevel")
 	if err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
 			return "", cerr

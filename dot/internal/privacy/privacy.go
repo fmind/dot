@@ -72,7 +72,19 @@ func isSkippedRel(rel string) bool {
 	return false
 }
 
-func scanRegularFile(rootFS *os.Root, rel string, matcher tokenMatcher) []string {
+func acquireFD(ctx context.Context, fdSem chan struct{}) (func(), bool) {
+	if fdSem == nil {
+		return func() {}, true
+	}
+	select {
+	case fdSem <- struct{}{}:
+		return func() { <-fdSem }, true
+	case <-ctx.Done():
+		return nil, false
+	}
+}
+
+func scanRegularFile(ctx context.Context, rootFS *os.Root, rel string, matcher tokenMatcher, fdSem chan struct{}) []string {
 	linfo, lerr := rootFS.Lstat(rel)
 	if lerr != nil {
 		if errors.Is(lerr, os.ErrNotExist) {
@@ -90,6 +102,11 @@ func scanRegularFile(rootFS *os.Root, rel string, matcher tokenMatcher) []string
 	if !linfo.Mode().IsRegular() {
 		return nil
 	}
+	release, ok := acquireFD(ctx, fdSem)
+	if !ok {
+		return nil
+	}
+	defer release()
 	f, err := rootFS.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -162,7 +179,7 @@ func walkNonGitFiles(ctx context.Context, root string) (rels, errsOut []string, 
 	return rels, errsOut, nil
 }
 
-func scanWorktreeFiles(ctx context.Context, root string, rels []string, matcher tokenMatcher) ([]string, error) {
+func scanWorktreeFiles(ctx context.Context, root string, rels []string, matcher tokenMatcher, fdSem chan struct{}) ([]string, error) {
 	active := make([]string, 0, len(rels))
 	for _, rel := range rels {
 		if !isSkippedRel(rel) {
@@ -182,7 +199,7 @@ func scanWorktreeFiles(ctx context.Context, root string, rels []string, matcher 
 			return nil, cerr
 		}
 		hits := scanPathLabel(rel, rel, matcher, "path")
-		return append(hits, scanRegularFile(rootFS, rel, matcher)...), nil
+		return append(hits, scanRegularFile(c, rootFS, rel, matcher, fdSem)...), nil
 	})
 	if err != nil {
 		return nil, err
@@ -194,7 +211,7 @@ func scanWorktreeFiles(ctx context.Context, root string, rels []string, matcher 
 	return out, nil
 }
 
-func scanRoot(ctx context.Context, root string, matcher tokenMatcher, r runner.Runner, staged bool, home string) ([]string, error) {
+func scanRoot(ctx context.Context, root string, matcher tokenMatcher, r runner.Runner, staged bool, home string, fdSem chan struct{}) ([]string, error) {
 	if cerr := ctx.Err(); cerr != nil {
 		return nil, cerr
 	}
@@ -239,7 +256,7 @@ func scanRoot(ctx context.Context, root string, matcher tokenMatcher, r runner.R
 	findings = append(findings, listErrs...)
 	slices.Sort(rels)
 	if !hasGit {
-		fileHits, err := scanWorktreeFiles(ctx, root, rels, matcher)
+		fileHits, err := scanWorktreeFiles(ctx, root, rels, matcher, fdSem)
 		if err != nil {
 			return nil, err
 		}
@@ -249,7 +266,7 @@ func scanRoot(ctx context.Context, root string, matcher tokenMatcher, r runner.R
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		var err error
-		fileHits, err = scanWorktreeFiles(gctx, root, rels, matcher)
+		fileHits, err = scanWorktreeFiles(gctx, root, rels, matcher, fdSem)
 		return err
 	})
 	g.Go(func() error {
@@ -311,6 +328,7 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 		return err
 	}
 	matcher := compileTokens(tokens)
+	fdSem := make(chan struct{}, min(scanConcurrency()*2, 32))
 	results, err := runner.RunParallel(ctx, scanConcurrency(), targets, func(c context.Context, raw string) (TargetResult, error) {
 		resolved := fsx.EvalReal(fsx.ExpandPath(raw, home))
 		info, statErr := os.Stat(resolved)
@@ -321,7 +339,7 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 				Findings: []string{report.DisplayPathInHome(resolved, home) + ": directory not found"},
 			}, nil
 		}
-		findings, scanErr := scanRoot(c, resolved, matcher, s.Runner, opts.Staged, home)
+		findings, scanErr := scanRoot(c, resolved, matcher, s.Runner, opts.Staged, home, fdSem)
 		if scanErr != nil {
 			return TargetResult{}, scanErr
 		}

@@ -7,17 +7,17 @@ description: "Create or update native editable Google Slides via gws slides and 
 
 Build and update native editable Google Slides via [gws](../../../gws/SKILL.md) (`gws slides`) and `dot tool gws drive-upload`.
 
-Follow [write](../../SKILL.md#moving-from-draft-to-write) after an approved [draft](../draft.md), [humanize](../../../humanize/SKILL.md) ([slide examples](../../../humanize/references/examples/slides.md)) for narrative grammar, and [recipes.md](references/recipes.md) for payloads.
+Follow [write](../../SKILL.md#moving-from-draft-to-write) after an approved [draft](../draft.md), [humanize](../../../humanize/SKILL.md) ([slide examples](../../../humanize/references/examples/slides.md)) for narrative grammar, and [recipes.md](recipes.md) for payloads.
 
 ## Authoring Paths
 
-- **Template copy + `replaceAllText` (preferred with a brand master)**: Copy via `gws drive files copy` with `parents: ["<FOLDER_ID>"]` (overrides source ACLs), then patch placeholders via `batchUpdate` ([recipes.md](references/recipes.md)).
-- **Native Slides API**: Create via `presentations.create`, move to `<FOLDER_ID>`, delete the default slide, apply `batchUpdate` requests, and read back slide count ([recipes.md](references/recipes.md)).
+- **Template copy + `replaceAllText` (preferred with a brand master)**: Copy via `gws drive files copy` with `parents: ["<FOLDER_ID>"]` (overrides source ACLs), then patch placeholders via `batchUpdate` ([recipes.md](recipes.md)).
+- **Native Slides API**: Create via `presentations.create`, move to `<FOLDER_ID>`, delete the default slide, apply `batchUpdate` requests, and read back slide count ([recipes.md](recipes.md)).
 - **Private local images (`python-pptx` -> Slides)**: Build an editable `.pptx` locally and convert via `dot tool gws drive-upload` (`--target-mime application/vnd.google-apps.presentation`).
-- Avoid public HTTPS URLs for `createImage` ([recipes.md](references/recipes.md)).
+- Avoid public HTTPS URLs for `createImage` ([recipes.md](recipes.md)).
 
 ```bash
-uv run --no-project \
+UV_MALWARE_CHECK=1 uv run --no-project --preview-features malware-check \
   --exclude-newer '2 days' --with 'python-pptx==<version>' python3 build_deck.py
 ```
 
@@ -40,7 +40,7 @@ umask 077 && SCRATCH="$(mktemp -d)" && trap 'rm -rf "$SCRATCH"' EXIT
 ### 3. Verify visually and read back
 
 - Confirm slide count via `gws slides presentations get`, then export PDF (`drive.files.export`) or fetch thumbnails (`presentations.pages.getThumbnail`).
-- Inspect rendered frames visually, then run `fmind-review-visuals` and the [humanize pre-send gate](../../../humanize/SKILL.md#pre-send-gate).
+- Inspect rendered frames visually, then run `fmind-review-visuals` and the [humanize pre-send gate](../../../humanize/SKILL.md#align--pre-send-gate).
 
 ```bash
 gws slides presentations get --params '{"presentationId":"<ID>","fields":"presentationId,title,slides(objectId)"}'
@@ -66,7 +66,7 @@ gws slides presentations get --params '{"presentationId":"<ID>","fields":"presen
 
 - **PPTX import sizing**: Keep arrow boxes (`→`/`↓`) at least `0.35 in` wide to avoid dash clipping, and inset top accent bars on tall `ROUND_RECTANGLE` shapes.
 - **French NBSP regexes**: Never place `\b` after currency symbols (`$`, `€`), and bind symbols, units (`jours`, `mois`, `ans`, `min`), and `month YYYY`.
-- **Skipped slides in PDF export**: `drive.files.export` includes skipped slides, so check `slideProperties.isSkipped` ([recipes.md](references/recipes.md)) and drop extras with `pypdf` before attaching.
+- **Skipped slides in PDF export**: `drive.files.export` includes skipped slides, so check `slideProperties.isSkipped` ([recipes.md](recipes.md)) and drop extras with `pypdf` before attaching.
 
 ## Documentation
 

@@ -1,3 +1,4 @@
+// Package <package> implements the HTTP API handlers for <slug>.
 package <package>
 
 import (
@@ -28,10 +29,32 @@ type GreetOutput struct {
 	}
 }
 
+type trackingResponseWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+}
+
+func (w *trackingResponseWriter) WriteHeader(code int) {
+	w.wroteHeader = true
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *trackingResponseWriter) Write(p []byte) (int, error) {
+	w.wroteHeader = true
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *trackingResponseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
 // NewHandler returns the root HTTP handler with OpenAPI 3.1 and RFC 9457 errors.
 func NewHandler(logger *slog.Logger, version string) http.Handler {
 	mux := http.NewServeMux()
-	api := humago.New(mux, huma.DefaultConfig("<slug>", version))
+	cfg := huma.DefaultConfig("<slug>", version)
+	// Keep API responses under strict default-src 'none' CSP without serving broken browser docs.
+	cfg.DocsPath = ""
+	api := humago.New(mux, cfg)
 	huma.Get(api, "/health", func(_ context.Context, _ *struct{}) (*HealthOutput, error) {
 		out := &HealthOutput{}
 		out.Body.Status = "ok"
@@ -48,20 +71,30 @@ func NewHandler(logger *slog.Logger, version string) http.Handler {
 		return out, nil
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tw := &trackingResponseWriter{ResponseWriter: w}
 		defer func(ctx context.Context) {
-			if rec := recover(); rec != nil {
-				logger.ErrorContext(ctx, "panic recovered", "panic", rec, "method", r.Method, "path", r.URL.Path)
-				w.Header().Set("Content-Type", "application/problem+json")
-				w.WriteHeader(http.StatusInternalServerError)
-				_, _ = w.Write([]byte(`{"title":"Internal Server Error","status":500,"detail":"unexpected server error"}` + "\n"))
+			rec := recover()
+			if rec == nil {
+				return
+			}
+			if rec == http.ErrAbortHandler {
+				panic(http.ErrAbortHandler)
+			}
+			logger.ErrorContext(ctx, "panic recovered", "panic", rec, "method", r.Method, "path", r.URL.Path)
+			if !tw.wroteHeader {
+				tw.Header().Set("Content-Type", "application/problem+json")
+				tw.WriteHeader(http.StatusInternalServerError)
+				_, _ = tw.Write([]byte(`{"title":"Internal Server Error","status":500,"detail":"unexpected server error"}` + "\n"))
 			}
 		}(r.Context())
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'")
-		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-		mux.ServeHTTP(w, r)
+		tw.Header().Set("X-Content-Type-Options", "nosniff")
+		tw.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		tw.Header().Set("X-Frame-Options", "DENY")
+		tw.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		tw.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		tw.Header().Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+		tw.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		r.Body = http.MaxBytesReader(tw, r.Body, 1<<20)
+		mux.ServeHTTP(tw, r)
 	})
 }

@@ -40,7 +40,8 @@ tab_space_size = 4
 
 ## `sqlfluff` & `dbt` (Fusion & Core)
 
-- **Greenfield `dbt` Fusion (v2 Rust engine)**: Prefer `dbt` Fusion (or Apache-2.0 `dbt-oss`) for static SQL analysis and a built-in DuckDB/ADBC adapter.
+- **Apache-2.0 `dbt-oss` (default)**: Prefer `dbt-oss` for open-source static SQL analysis and a built-in DuckDB/ADBC adapter.
+- **Commercial `dbt` Fusion (v2 Rust engine)**: Verify licensing before adopting Fusion in client deliverables because it is not Apache-2.0.
 - **Python `dbt-core`**: Keep `dbt-core` plus warehouse adapters (`dbt-bigquery`, `dbt-postgres`, `dbt-duckdb`) in a dedicated project env.
 - **SQL linting**: Use `dbt lint` on Fusion, `sqlfluff-templater-dbtoss` on `dbt-oss`, and `sqlfluff-templater-dbt` on `dbt-core` 1.x (collides with `dbt-oss`).
 - **Contracts and slim CI**: Set `contracts` (`enforced: true`, `data_type`) plus `not_null`, `unique`, and `relationships` tests, passing `--state <prod-manifest-dir> --defer`.

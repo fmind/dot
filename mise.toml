@@ -13,7 +13,7 @@ lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 locked_require_checksum = true
 minimum_release_age = "2d"
 minimum_release_age_excludes = ["github:fmind/supagents"]
-# Hide command echoes; keep task output, failure diagnostics, and task-name prefixes.
+# Hide command echoes while keeping task output, failure diagnostics, and task-name prefixes.
 # MISE_TASK_QUIET=false restores mise's execution messages for debugging.
 task.quiet = true
 task.run_auto_install = false
@@ -26,11 +26,9 @@ locked = true
 dir = "{{config_root}}"
 
 [vars]
-# Canonical for Go library templates and dot check repo; dot itself pins govulncheck as a go.mod tool (tasks template-pins syncs templates).
-govulncheck_version = "v1.11.0"
-# Skill templates scaffold other repositories' workflows; the workflow linters skip them unless named.
+# Skill templates scaffold other repositories' workflows, so workflow linters skip them unless named.
 workflow_templates = "skills/github/references/ci-cd/templates/*.yml skills/gcloud/references/cloud-run/templates/deploy*.yml skills/docs/references/site/templates/docs.yml skills/infra/references/opentofu/templates/tofu.yml"
-# Static Go binary installed by `mise run deploy`; the absolute path avoids Graphviz's dot on PATH.
+# Static Go binary installed by `mise run deploy`. The absolute path avoids Graphviz's dot on PATH.
 dot_bin = "{{env.HOME}}/.local/bin/dot"
 tasks_bin = "{{config_root}}/.cache/tasks"
 # Documentation and skill Markdown checked by both offline and weekly online link audits.
@@ -47,10 +45,10 @@ GOTOOLCHAIN = "local"
 PYTHONDONTWRITEBYTECODE = "1"
 
 [tool_alias]
-# The registry default (vfox) locks release URLs without digests; aqua locks checksums.
+# The registry default (vfox) locks release URLs without digests, whereas aqua locks checksums.
 neovim = "aqua:neovim/neovim"
 
-# Use "latest" with mise.lock + locked = true so `mise run upgrade` bumps the repository tool suite cleanly; project starters pin explicit versions.
+# Use "latest" with mise.lock + locked = true so `mise run upgrade` bumps the repo tool suite cleanly. Project starters pin explicit versions.
 [tools]
 "github:fmind/supagents" = "latest"
 arbitre = "latest"
@@ -84,8 +82,9 @@ zellij = "latest"
 # Project tasks (sorted alphabetically).
 
 [tasks.all]
-description = "Run the full CI gate locally (check, test, build)"
-run = [{ task = "check" }, { task = "test" }, { task = "build" }]
+description = "Run the full CI gate locally"
+depends = ["check", "test"]
+run = [{ task = "build" }]
 
 [tasks.apply]
 description = "Apply the chezmoi source tree"
@@ -112,25 +111,12 @@ run = "go tool -modfile=tools/capslock.mod capslock -packages=./..."
 description = "Run all offline static checks in parallel"
 depends = [
   "check:chezmoi",
-  "check:claims",
   "check:go",
   "check:lint",
   "check:python",
   "check:security",
   "check:skills",
 ]
-
-[tasks."check:claims"]
-description = "Verify living claims docs under dot/claims match claim tests"
-dir = "{{config_root}}/dot"
-env.TZ = "UTC"
-run = "go tool go-claims check -race ./internal/repocheck"
-
-[tasks.claims]
-description = "Regenerate living claims docs under dot/claims"
-dir = "{{config_root}}/dot"
-env.TZ = "UTC"
-run = "go tool go-claims generate -race ./internal/repocheck"
 
 [tasks."check:chezmoi"]
 description = "Validate rendered chezmoi source, Fish scripts, shell scripts, and Neovim Lua formatting"
@@ -159,7 +145,6 @@ run = [
   "golangci-lint run --build-tags=live ./...",
   "go mod tidy -diff",
   "go mod verify",
-  'out="$(gofmt -l ../skills/gcloud/references/cloud-run/templates)" && { [ -z "$out" ] || { printf "unformatted Go template files:\n%s\n" "$out" >&2; exit 1; }; }',
 ]
 
 [tasks."check:lint"]
@@ -230,7 +215,7 @@ run = "chezmoi diff --force --no-pager"
 
 [tasks.doctor]
 description = "Run the dot, chezmoi, and mise workstation health checks"
-# chezmoi probes hardlinks from its source into TMPDIR; /tmp can be another filesystem.
+# chezmoi probes hardlinks from its source into TMPDIR, and /tmp can be another filesystem.
 run = ['"{{vars.dot_bin}}" doctor', 'TMPDIR="$(chezmoi source-path)" chezmoi doctor', "mise doctor"]
 
 [tasks.format]
@@ -239,7 +224,6 @@ depends = ["build-tasks"]
 run = [
   "{{vars.tasks_bin}} skill-contracts --sync",
   "cd dot && golangci-lint fmt",
-  "gofmt -w skills/gcloud/references/cloud-run/templates",
   "tofu fmt -recursive skills/infra/references/opentofu/templates skills/gcloud/references",
   "dprint fmt --allow-no-files",
   "stylua dot_config/nvim",
@@ -328,7 +312,6 @@ run = [
   "{{vars.repo_mise}} lock --bump --yes",
   "{{vars.repo_mise}} --locked install -y",
   "go -C dot get -u ./...",
-  "go -C dot get -u tool",
   "go -C dot get -modfile=tools/capslock.mod -u tool",
   "go -C dot get -modfile=tools/govulncheck.mod -u tool",
   "go -C dot mod tidy",
@@ -336,7 +319,7 @@ run = [
   "{{vars.tasks_bin}} mise-refresh --bump",
   # Re-lock dot_config/mise/mise.lock only if template-pins --sync changed dot_config/mise/config.toml.
   'before="$(cksum dot_config/mise/config.toml)" && {{vars.tasks_bin}} template-pins --sync && { [ "$before" = "$(cksum dot_config/mise/config.toml)" ] || {{vars.tasks_bin}} mise-refresh; }',
-  # Advance the checksummed fmind/theme pin; several theme files execute.
+  # Advance the checksummed fmind/theme pin because several theme files execute.
   "{{vars.tasks_bin}} theme-pin",
   "arbitre update --apply .github/workflows/*.yml {{vars.workflow_templates}}",
   "dprint config update --minimum-dependency-age P2D --yes",

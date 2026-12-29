@@ -52,7 +52,24 @@ jobs:
           minimum_release_age: 2d
           install_args: ${{ matrix.install_args }}
           cache: true
-          cache_key: "{{cache_key_prefix}}-{{platform}}-{{#if version}}{{version}}-{{/if}}p{{cache_period}}-${{ hashFiles('mise.lock') }}"
+          cache_key: "{{cache_key_prefix}}-{{platform}}-p{{cache_period}}-${{ hashFiles('mise.lock') }}"
+      - name: Configure Go cache paths
+        run: |
+          {
+            echo "GOCACHE=$RUNNER_TEMP/go-build"
+            echo "GOMODCACHE=$RUNNER_TEMP/go-mod"
+            echo "GOLANGCI_LINT_CACHE=$RUNNER_TEMP/golangci-lint"
+          } >>"$GITHUB_ENV"
+      - name: Cache Go build and lint artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/go-build
+            ${{ runner.temp }}/go-mod
+            ${{ runner.temp }}/golangci-lint
+          key: ${{ runner.os }}-go-${{ hashFiles('go.sum', '.golangci.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
       - name: Download Go modules
         run: go mod download
       - name: Run canonical gate

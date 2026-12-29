@@ -1,4 +1,4 @@
-// Package mise implements project mise lockfile audit and lock-first upgrade helpers.
+// Package mise implements project mise lock-first upgrade helpers.
 package mise
 
 import (
@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/fmind/dot/dot/internal/app"
@@ -77,46 +76,6 @@ func captureSnapshot(dirRoot *os.Root, rel string) (fileSnapshot, error) {
 	return fileSnapshot{rel: rel, exists: true, data: data, mode: info.Mode().Perm()}, nil
 }
 
-func writeRootAtomic(dirRoot *os.Root, rel string, data []byte, mode os.FileMode) error {
-	parent := filepath.Dir(rel)
-	base := filepath.Base(rel)
-	if parent != "." {
-		if err := dirRoot.MkdirAll(parent, 0o755); err != nil {
-			return err
-		}
-	}
-	tmpRel := filepath.Join(parent, "."+base+".rollback.tmp")
-	_ = dirRoot.Remove(tmpRel)
-	f, err := dirRoot.OpenFile(tmpRel, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, mode)
-	if err != nil {
-		return err
-	}
-	if err := f.Chmod(mode); err != nil {
-		_ = f.Close()
-		_ = dirRoot.Remove(tmpRel)
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		_ = dirRoot.Remove(tmpRel)
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = dirRoot.Remove(tmpRel)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = dirRoot.Remove(tmpRel)
-		return err
-	}
-	if err := dirRoot.Rename(tmpRel, rel); err != nil {
-		_ = dirRoot.Remove(tmpRel)
-		return err
-	}
-	return nil
-}
-
 func restoreSnapshots(dirRoot *os.Root, snaps []fileSnapshot) error {
 	var rerrs []error
 	for _, s := range snaps {
@@ -129,11 +88,42 @@ func restoreSnapshots(dirRoot *os.Root, snaps []fileSnapshot) error {
 			}
 			continue
 		}
-		if err := writeRootAtomic(dirRoot, s.rel, s.data, s.mode); err != nil {
+		if err := fsx.WriteRootAtomic(dirRoot, s.rel, s.data, s.mode); err != nil {
 			rerrs = append(rerrs, fmt.Errorf("restore %s: %w", filepath.Base(s.rel), err))
 		}
 	}
 	return errors.Join(rerrs...)
+}
+
+func isSafeControlFree(s string) bool {
+	if s == "" || strings.HasPrefix(s, "-") {
+		return false
+	}
+	for _, r := range s {
+		if r <= 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func isSafeToolName(s string) bool {
+	if !isSafeControlFree(s) {
+		return false
+	}
+	if !strings.ContainsRune(s, '@') {
+		return true
+	}
+	backend, rest, hasColon := strings.Cut(s, ":")
+	if !hasColon || backend == "" || !strings.HasPrefix(rest, "@") || strings.Count(rest, "@") != 1 {
+		return false
+	}
+	scope, pkg, hasSlash := strings.Cut(rest[1:], "/")
+	return hasSlash && scope != "" && pkg != "" && !strings.ContainsRune(pkg, '/')
+}
+
+func isSafeToolVersion(s string) bool {
+	return isSafeControlFree(s) && !strings.ContainsRune(s, '@')
 }
 
 // ParseOutdated converts `mise outdated --bump --no-global --json` output into sorted tool@version specs.
@@ -159,6 +149,12 @@ func ParseOutdated(raw []byte, exclude []string) ([]string, error) {
 		}
 		if version == "" {
 			continue
+		}
+		if !isSafeToolName(name) {
+			return nil, fmt.Errorf("invalid tool name in mise outdated JSON: %q", name)
+		}
+		if !isSafeToolVersion(version) {
+			return nil, fmt.Errorf("invalid version for %s in mise outdated JSON: %q", name, version)
 		}
 		specs = append(specs, name+"@"+version)
 	}
@@ -244,7 +240,7 @@ func restoreDirSnapshot(dirRoot *os.Root, snap dirSnapshot) error {
 	}
 	var restoreErrs []error
 	for _, f := range snap.files {
-		if err := writeRootAtomic(dirRoot, f.rel, f.data, f.mode); err != nil {
+		if err := fsx.WriteRootAtomic(dirRoot, f.rel, f.data, f.mode); err != nil {
 			restoreErrs = append(restoreErrs, fmt.Errorf("restore %s: %w", f.rel, err))
 		}
 	}

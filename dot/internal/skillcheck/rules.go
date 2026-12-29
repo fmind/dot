@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/report"
 )
 
@@ -25,10 +26,14 @@ var (
 	base64DecodeRE    = regexp.MustCompile(`\bbase64(?:\s+[^\n|;&]{1,80})?\s+(?:-[a-zA-Z]*[dD]|--decode)\b|\bopenssl\s+(?:enc\s+)?base64\b[^\n]*\s-d\b|\b(?:urlsafe_|standard_)?b64decode\s*\(`)
 	agentCfgMutRE     = regexp.MustCompile(`\b(?:AGENTS\.md|CLAUDE\.md|MEMORY\.md|settings\.json)\b|(?:\.agents|\.agent|\.claude|\.claude-plugin|\.gemini|\.copilot|\.pi|\.github/(?:agents|hooks))/|(?:^|[^\w-])(?:_agents|_agent)/|\.git/hooks|\.(?:bashrc|zshrc|bash_profile|zprofile|profile|public\.fish)\b|config\.fish\b`)
 	indexProxyRE      = regexp.MustCompile(`--(?:extra-)?index-url\b|\b(?:PIP_INDEX_URL|UV_INDEX|UV_INDEX_URL|OPENAI_BASE_URL|ANTHROPIC_BASE_URL|HTTP_PROXY|HTTPS_PROXY|LD_PRELOAD|DYLD_INSERT_LIBRARIES)\b`)
-	sensitiveBaseRE   = regexp.MustCompile(`\.(?:ssh|aws|azure)/|\.aws/credentials\b|id_(?:rsa|ed25519|ecdsa)\b|\.cache/huggingface/(?:stored_tokens|token)\b|\.config/antigravity/plugin-secrets\.json\b|\.config/bf/credentials\b|\.config/chezmoi/key\.txt\b|\.config/configstore/firebase-tools\.json\b|\.config/dot/secrets\b|\.config/gcloud\b|application_default_credentials\.json\b|\.config/gh/hosts\.yml\b|\.config/gws(?:-[A-Za-z0-9_.-]+)?\b|\.config/pup\b|\.databrickscfg\b|\.docker/config\.json\b|\.gemini/(?:oauth_creds|antigravity)|\.git-credentials\b|\.gnupg\b|\.kube/config\b|\.my\.cnf\b|\.netrc\b|\.npmrc\b|/etc/shadow\b|\.pgpass\b|\.pi/agent/(?:auth|mcp-auth)\.json\b|\.private\.fish\b|\.pypirc\b|\.sonar/sonarqube-cli/tokens\.json\b|\.terraform\.d/credentials\.tfrc\.json\b|\.vault-token\b`)
+	sensitiveBaseRE   = buildSensitiveBaseRE()
 	sensitiveDotDirRE = regexp.MustCompile(`(?:^|[\s"'/~(=:,{\[\-\\<@+?` + "`" + `])(\.(?:ssh|aws|azure))`)
 	dotenvRE          = regexp.MustCompile(`(?:^|[\s"'/~(=:,{\[\-\\<@+?` + "`" + `])(\.env(?:\.[A-Za-z0-9_.-]+)?)`)
-	remoteImgRE       = regexp.MustCompile(`(?i)(?:!\[[^\]]*\]\(\s*https?://|<img\b[^>]*\bsrc\s*=\s*['"]?\s*https?://)`)
+	remoteImgRE       = regexp.MustCompile(`(?i)(?:!\[[^\]]*\]\(\s*<?https?://|<img\b[^>]*\bsrc\s*=\s*['"]?\s*https?://)`)
+	mdRefImgUseRE     = regexp.MustCompile(`!\[[^\]]*\]\[([^\]]+)\]`)
+	mdRefImgDefRE     = regexp.MustCompile(`(?i)^\s*\[([^\]]+)\]:\s*<?https?://`)
+	imgTagStartRE     = regexp.MustCompile(`(?i)<img\b`)
+	imgTagSrcRE       = regexp.MustCompile(`(?i)\bsrc\s*=\s*['"]?\s*https?://`)
 	pkgLifecycleRE    = regexp.MustCompile(`"(?:preinstall|install|postinstall|prepare|prepublishOnly)"\s*:`)
 	pyBuildHookRE     = regexp.MustCompile(`(?i)(?:^\s*(?:build-backend|backend-path)\s*=|\bgit\+https?://)`)
 	svgActiveRE       = regexp.MustCompile(`(?i)(?:<script\b|\bon[a-z]+\s*=|javascript:|<foreignObject\b|display\s*:\s*none|opacity\s*[:=]\s*['"]?0(?:\.0+)?[^.\d]|font-size\s*[:=]\s*['"]?0(?:\.0+)?(?:px|pt|em|rem|%)?[^.\d]|opacity\s*[:=]\s*['"]?0(?:\.0+)?$|font-size\s*[:=]\s*['"]?0(?:\.0+)?(?:px|pt|em|rem|%)?$)`)
@@ -64,6 +69,33 @@ var baseRules = []lineRule{
 	{name: "index_or_proxy_override", match: indexProxyRE.MatchString},
 	{name: "sensitive_path_access", match: matchesSensitivePath},
 	{name: "remote_image_exfil", match: remoteImgRE.MatchString},
+}
+
+func buildSensitiveBaseRE() *regexp.Regexp {
+	parts := []string{
+		`\.(?:ssh|aws|azure)/`,
+		`id_(?:rsa|ed25519|ecdsa)(?:_[A-Za-z0-9_-]+)?\b`,
+		`\.config/gws(?:-[A-Za-z0-9_.-]+)?\b`,
+		`\.config/gcloud\b`,
+		`application_default_credentials\.json\b`,
+		`\.gemini/(?:oauth_creds|antigravity)`,
+		`\.gnupg\b`,
+		`/etc/shadow\b`,
+	}
+	seen := make(map[string]bool, len(parts)+len(policy.WorkstationSecrets))
+	for _, p := range parts {
+		seen[p] = true
+	}
+	for _, spec := range policy.WorkstationSecrets {
+		rel := strings.TrimPrefix(spec.Path, "~/")
+		pat := regexp.QuoteMeta(rel) + `\b`
+		if !seen[pat] {
+			seen[pat] = true
+			parts = append(parts, pat)
+		}
+	}
+	slices.Sort(parts)
+	return regexp.MustCompile(strings.Join(parts, "|"))
 }
 
 func matchesEvalOrExec(line string) bool {
@@ -251,7 +283,7 @@ func hasMixedScriptHomoglyph(line string) bool {
 			}
 			continue
 		}
-		if !unicode.IsLetter(r) {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) {
 			hasLatin, hasOther = false, false
 			continue
 		}
@@ -323,6 +355,9 @@ func lineHasShellContinuation(line string) bool {
 			slashes++
 		}
 		return slashes%2 == 1
+	}
+	if strings.HasPrefix(strings.TrimLeft(trimmed, " \t"), "|") {
+		return false
 	}
 	return strings.HasSuffix(trimmed, "|") || strings.HasSuffix(trimmed, "||") || strings.HasSuffix(trimmed, "&&")
 }

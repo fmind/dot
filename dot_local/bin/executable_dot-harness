@@ -84,9 +84,17 @@ if [[ -n ${__MISE_DIFF:-} ]]; then
   eval "${deact}"
   set -u
   unset MISE_SHELL __MISE_DIFF __MISE_ORIG_PATH __MISE_SESSION __MISE_SHIM __MISE_ENV_CACHE_KEY
-  # Restore global non-PATH [env] defaults wiped by mise deactivate without clobbering caller overrides.
-  mise_cfg="${MISE_CONFIG_DIR:-${xdg_config}/mise}/config.toml"
-  if [[ -f ${mise_cfg} || -f "${HOME}/.config/mise/config.toml" ]]; then
+else
+  unset MISE_SHELL __MISE_DIFF __MISE_ORIG_PATH __MISE_SESSION __MISE_SHIM __MISE_ENV_CACHE_KEY
+fi
+
+# Restore global non-PATH [env] defaults without clobbering caller overrides (works for cold launches too).
+mise_cfg="${MISE_CONFIG_DIR:-${xdg_config}/mise}/config.toml"
+if [[ -f ${mise_cfg} || -f "${HOME}/.config/mise/config.toml" ]]; then
+  if [[ -z ${mise_bin} ]]; then
+    mise_bin="$(PATH="${clean_path}" command -v -- mise || true)"
+  fi
+  if [[ -n ${mise_bin} ]]; then
     if global_env="$(PATH="${clean_path}" MISE_SHELL=bash "${mise_bin}" -C "${HOME}" env -s bash </dev/null 2>/dev/null)"; then
       while IFS= read -r line; do
         [[ ${line} == export\ * ]] || continue
@@ -104,8 +112,6 @@ if [[ -n ${__MISE_DIFF:-} ]]; then
       done <<<"${global_env}"
     fi
   fi
-else
-  unset MISE_SHELL __MISE_DIFF __MISE_ORIG_PATH __MISE_SESSION __MISE_SHIM __MISE_ENV_CACHE_KEY
 fi
 
 export "PATH=${clean_path}" \

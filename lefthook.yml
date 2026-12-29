@@ -1,58 +1,58 @@
 # yaml-language-server: $schema=https://www.schemastore.org/lefthook.json
 # Docs: https://lefthook.dev/configuration/
-
 glob_matcher: doublestar
 output: [summary, failure, execution_out]
 pre-commit:
   jobs:
-    - name: format docs and configs
-      glob: "**/*.{json,jsonc,md,toml,yaml,yml}"
-      run: dprint fmt --allow-no-files -- {staged_files}
-      stage_fixed: true
-    - name: format Go
-      root: dot/
-      glob: "**/*.go"
-      run: golangci-lint fmt -- {staged_files}
-      stage_fixed: true
-    - name: format Go templates
-      glob: "skills/gcloud/references/cloud-run/templates/**/*.go"
-      run: gofmt -w -- {staged_files}
-      stage_fixed: true
-    - name: format OpenTofu
-      glob: "**/*.{tf,tofu,tfvars,tftest.hcl,tofutest.hcl}"
-      run: tofu fmt -- {staged_files}
-      stage_fixed: true
-    - name: format Lua
-      glob: "**/*.lua"
-      run: stylua -- {staged_files}
-      stage_fixed: true
-    - name: sort Python imports
-      glob: "**/*.py"
-      run: ruff check --select=I --fix-only -- {staged_files}
-      stage_fixed: true
-    - name: format Python
-      glob: "**/*.py"
-      run: ruff format -- {staged_files}
-      stage_fixed: true
-    - name: format shell scripts
-      file_types: [text/x-sh, text/x-shellscript]
-      exclude: "**/*.tmpl"
-      run: shfmt -w -i 2 -s -- {staged_files}
-      stage_fixed: true
-    - name: check skill contracts
-      glob: "{skills,.agents/skills}/**/*.md"
-      run: go -C dot run ./cmd/tasks skill-contracts
-    - name: safety checks
+    - name: format
       group:
         parallel: true
         jobs:
-          - name: check leaks (staged)
-            run: 'cfg="$(pwd)/.betterleaks.toml" && tmp="$(mktemp -d)" && trap ''rm -rf "$tmp"'' EXIT && git checkout-index -f --prefix="$tmp/" -- {staged_files} && (cd "$tmp" && betterleaks fs --config "$cfg" -l warn --redact=100 --no-banner .)'
-          - name: check privacy
+          - name: docs and configs
+            glob: "**/*.{json,jsonc,md,toml,yaml,yml}"
+            run: dprint fmt --allow-no-files -- {staged_files}
+            stage_fixed: true
+          - name: Go
+            root: dot/
+            glob: "**/*.go"
+            run: golangci-lint fmt -- {staged_files}
+            stage_fixed: true
+          - name: Lua
+            glob: "**/*.lua"
+            run: stylua -- {staged_files}
+            stage_fixed: true
+          - name: OpenTofu
+            glob: "**/*.{tf,tofu,tfvars,tftest.hcl,tofutest.hcl}"
+            run: tofu fmt -- {staged_files}
+            stage_fixed: true
+          - name: Python
+            glob: "**/*.py"
+            group:
+              piped: true
+              jobs:
+                - name: imports
+                  run: ruff check --select=I --fix-only -- {staged_files}
+                  stage_fixed: true
+                - name: code
+                  run: ruff format -- {staged_files}
+                  stage_fixed: true
+          - name: shell
+            file_types: [text/x-sh, text/x-shellscript]
+            exclude: "**/*.tmpl"
+            run: shfmt -w -i 2 -s -- {staged_files}
+            stage_fixed: true
+    - name: check
+      group:
+        parallel: true
+        jobs:
+          - name: leaks
+            run: betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}
+          - name: privacy
             run: go -C dot run ./cmd/dot privacy --staged -q ..
 pre-push:
+  piped: true
   jobs:
-    - name: run check
+    - name: check
       run: mise run check
-    - name: run test
+    - name: test
       run: mise run test

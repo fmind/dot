@@ -33,6 +33,11 @@ Follow [request contracts](request-contracts.md) for cross-provider rules.
 - Mark static system prompts and tool definitions with `cache_control: {"type": "ephemeral"}` at prefix boundaries.
 - Record `gen_ai.*` spans without logging secrets or unapproved bodies.
 
+## Go SDK (`github.com/anthropics/anthropic-sdk-go`)
+
+- Use `anthropic-sdk-go` with Vertex ADC (`option.WithVertex` / platform config) or `dot secret`-injected `ANTHROPIC_API_KEY`.
+- Pass bounded `context.WithTimeout`, structured JSON schemas, and prompt-cache breakpoints matching the Python rules above.
+
 ## Documentation
 
 - [Anthropic Python SDK](https://github.com/anthropics/anthropic-sdk-python)

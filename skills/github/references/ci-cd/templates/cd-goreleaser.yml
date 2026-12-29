@@ -15,6 +15,7 @@ concurrency:
 env:
   GOTOOLCHAIN: local
   MISE_LOCKED: "1"
+  MISE_LOCKED_VERIFY_PROVENANCE: "1"
 jobs:
   ci:
     name: Gate release commit
@@ -42,18 +43,20 @@ jobs:
         with:
           min_version: "2026.12.12"
           minimum_release_age: 2d
-          install_args: --locked -- go goreleaser
+          install_args: --locked -- gh go goreleaser
           cache: false
       - name: Upload draft release artifacts
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: goreleaser release --clean --draft
       - name: Validate and stage package manifests
+        if: ${{ !contains(github.ref_name, '-') }}
         run: |
           set -euo pipefail
           cask="dist/homebrew/Casks/<slug>.rb"
           ruby -c "$cask"
           member_lines="$(sed -nE 's/^[[:space:]]*(binary|bash_completion|zsh_completion|fish_completion)[[:space:]]+"([^"]+)".*/\2/p' "$cask")"
+          test -n "$member_lines"
           mapfile -t members <<<"$member_lines"
           test "${#members[@]}" -gt 0
           shopt -s nullglob
@@ -74,7 +77,7 @@ jobs:
             | (keys_unsorted | sort) == ["architecture", "description", "homepage", "license", "version"]
             and (.version | type == "string" and test("\\A[0-9]+\\.[0-9]+\\.[0-9]+\\z"))
             and (.homepage | type == "string" and test("\\Ahttps://"))
-            and (.license == "MIT")
+            and (.license == "<spdx-license>")
             and (.description | type == "string" and length > 0)
             and (.architecture | type == "object" and (keys_unsorted | sort) == ["64bit", "arm64"])
             and ([
@@ -106,6 +109,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: gh release edit "$TAG" --draft=false --verify-tag
       - name: Upload package manifests
+        if: ${{ !contains(github.ref_name, '-') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-manifests

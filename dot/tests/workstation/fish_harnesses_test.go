@@ -394,6 +394,15 @@ func TestDotHarnessExitCodesAndMiseDataDir(t *testing.T) {
 			t.Fatalf("dot-harness did not restore global [env] while stripping repo [env]: %+v", globalRes)
 		}
 
+		// Cold launch without __MISE_DIFF (e.g. systemd Remote Control) still exports global [env] defaults without overriding caller env.
+		coldRes := testkit.Run(t, testkit.RunOpts{
+			Env:     append(slices.Clone(isoEnv), "EXPLICIT_KEEP=stay", "GLOBAL_OVERRIDDEN=caller"),
+			Timeout: 15 * time.Second,
+		}, dotHarness, "global-probe")
+		if coldRes.ExitCode != 0 || coldRes.Stdout != "1|caller|unset|stay\n" {
+			t.Fatalf("cold dot-harness launch missed global [env]: %+v", coldRes)
+		}
+
 		noMiseRes := testkit.Run(t, testkit.RunOpts{
 			Env: []string{
 				"HOME=" + tmp,

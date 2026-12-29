@@ -3,16 +3,18 @@ return {
   {
     "mason-org/mason.nvim",
     opts = function(_, opts)
-      -- Keep mise/project tools ahead of Mason; inactive shims fall through to appended fallbacks.
+      -- Keep mise/project tools ahead of Mason. options.lua prunes inactive shims in interactive sessions.
       opts.PATH = "append"
       if type(opts.ensure_installed) == "table" then
-        -- dprint owns Markdown; mise owns golangci-lint (and Go formatting/imports).
+        -- Skip tools owned by global mise (golangci-lint, shellcheck, shfmt) or replaced by dprint.
         local unused = {
           ["gofumpt"] = true,
           ["goimports"] = true,
           ["golangci-lint"] = true,
           ["markdown-toc"] = true,
           ["markdownlint-cli2"] = true,
+          ["shellcheck"] = true,
+          ["shfmt"] = true,
         }
         opts.ensure_installed = vim.tbl_filter(function(tool)
           return not unused[tool]

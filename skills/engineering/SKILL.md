@@ -41,4 +41,5 @@ Shared engineering contracts applied across Python, Go, and polyglot projects wi
 - [docs](../docs/SKILL.md)
 - [spec](../docs/references/spec/GUIDE.md)
 - [mise](../mise/SKILL.md)
+- [fmind-repositories](../fmind-repositories/SKILL.md)
 - [subagent](../subagent/SKILL.md)

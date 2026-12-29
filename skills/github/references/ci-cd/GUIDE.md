@@ -13,17 +13,17 @@ CI runs [mise](../../../mise/SKILL.md) `all` to match [lefthook](../../../git-de
 
 - Copy [ci.yml](templates/ci.yml) (Python) or [ci-go.yml](templates/ci-go.yml) (Go) using `jdx/mise-action` with `min_version`, `minimum_release_age: 2d`, and lockfile-only caching.
 - Keep a literal `ci-...` concurrency group with `cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}`.
-- Copy [security.yml](templates/security.yml) or [security-go.yml](templates/security-go.yml) (`cache: false`), adding [trivy](../../../code-security/references/trivy/GUIDE.md) only for containers, IaC, or non-`uv` locks.
+- Copy [security.yml](templates/security.yml) (`cache: false`), adding [trivy](../../../code-security/references/trivy/GUIDE.md) only for containers, IaC, or non-`uv` locks.
 
 ### 2. Add CD, linting, and Dependabot
 
-- Copy package templates via [cd-packages](references/cd-packages.md) or image/Pages templates via [cd-deploy](references/cd-deploy.md).
-- Copy [arbitre.yaml](../../templates/arbitre.yaml) and [dependabot.yml](../../templates/dependabot.yml) (or [dependabot-go.yml](../../templates/dependabot-go.yml)), calling local actions via `$/` per [arbitre](../arbitre.md) and [dependabot](../dependabot.md).
+- Copy package templates via [cd-packages](cd-packages.md) or image/Pages templates via [cd-deploy](cd-deploy.md).
+- Copy [arbitre.yaml](../../templates/arbitre.yaml) and [dependabot.yml](../../templates/dependabot.yml), calling local actions via `$/` per [arbitre](../arbitre.md) and [dependabot](../dependabot.md).
 - Run `mise run all` per the [dirty-tree rule](../../../mise/SKILL.md#gotchas) and risk-gated review per [subagent](../../../subagent/SKILL.md) on workflow or OIDC changes.
 
 ## Principles
 
-- **Simple locked steps**: One short `mise run <task>` per `run:`, `permissions: {}` at top level, `MISE_LOCKED: "1"`, `UV_LOCKED: "1"`, `UV_NO_EDITABLE: "1"`, and `cache: false` on deploy or scan jobs.
+- **Simple locked steps**: One short `mise run <task>` per `run:`, `permissions: {}` at top level, `MISE_LOCKED: "1"`, `MISE_LOCKED_VERIFY_PROVENANCE: "1"` (`cache: false`), `UV_LOCKED: "1"`, and `UV_NO_EDITABLE: "1"`.
 - **Libraries (opt-in)**: Add `compat` (`requires-python` floor) and `lowest` (`--resolution lowest-direct`) jobs on published Python libraries.
 - **Immutable pins**: Pin actions to `<owner>/<repo>@<sha> # vX.Y.Z`, splitting monthly Dependabot bumps from planned [upgrade-tools](../../../mise/references/upgrade-tools/GUIDE.md).
 

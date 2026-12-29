@@ -6,7 +6,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/fmind/dot/dot/internal/app"
+	"github.com/fmind/dot/dot/internal/clix"
 	"github.com/fmind/dot/dot/internal/diffcheck"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/misecheck"
@@ -21,12 +21,7 @@ func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *c
 		Description:  "Read-only static audits without executing untrusted code.\n\nExamples: dot check repo -q · dot check diff --base origin/main · dot check mise --global · dot check skill <dir> --json",
 		Flags:        nil,
 		OnUsageError: onUsage,
-		Action: func(_ context.Context, c *cli.Command) error {
-			if c.Args().Len() > 0 {
-				return errs.NewUsage("unknown check target: " + c.Args().First() + " (expected diff, mise, repo, or skill)")
-			}
-			return errs.NewUsage("missing check target (expected diff, mise, repo, or skill)")
-		},
+		Action:       clix.MissingSubcommandAction("check", []string{"diff", "mise", "repo", "skill"}),
 		Commands: []*cli.Command{
 			{
 				Name:        "diff",
@@ -68,7 +63,7 @@ func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *c
 				},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := app.NoArgs(c, "usage: dot check mise [--dir DIR]... [--global] [--json] [--quiet]"); err != nil {
+					if err := clix.NoArgs(c, "usage: dot check mise [--dir DIR]... [--global] [--json] [--quiet]"); err != nil {
 						return err
 					}
 					return misecheck.RunAudit(ctx, stateFrom(c, stdin, flags), misecheck.AuditOptions{
@@ -113,9 +108,9 @@ func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *c
 				Name:         "skill",
 				Usage:        "Statically audit an untrusted skill directory without executing code",
 				ArgsUsage:    "<dir>",
-				Description:  "Read-only. Flags symlinks, .git metadata, binaries, bytecode, executables outside scripts/, unsafe Unicode, hooks, and risky patterns. Exit 0 clean, 1 findings, 2 usage error.\n\nExamples: dot check skill <dir> · dot check skill --json <dir>",
+				Description:  "Read-only. Flags symlinks, .git metadata, binaries, bytecode, executables outside scripts/, unsafe Unicode, hooks, and risky patterns. Exit 0 clean, 1 findings, 2 usage error.\n\nExamples: dot check skill <dir> · dot check skill -q --json <dir>",
 				Metadata:     fishMeta(true),
-				Flags:        []cli.Flag{jsonFlag()},
+				Flags:        []cli.Flag{jsonFlag(), quietFlag()},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {
 					if c.Args().Len() != 1 {
@@ -124,6 +119,7 @@ func checkCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *c
 					return skillcheck.Run(ctx, stateFrom(c, stdin, flags), skillcheck.Options{
 						Root:   c.Args().First(),
 						AsJSON: c.Bool("json"),
+						Quiet:  c.Bool("quiet"),
 					})
 				},
 			},

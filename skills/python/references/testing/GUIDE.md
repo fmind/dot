@@ -11,9 +11,9 @@ Approved [ty baselines](../foundation/GUIDE.md#ty) only ever shrink.
 
 ## Test Layers
 
-- **Unit and contract tests (`tests/test_<module>.py`)**: Mirror `src/<pkg>/` with plain pytest unit, boundary, error-path, and property tests per [pytest craft](references/pytest.md) and [property tests](references/property-tests.md).
+- **Unit and contract tests (`tests/test_<module>.py`)**: Mirror `src/<pkg>/` with plain pytest unit, boundary, error-path, and property tests per [pytest craft](pytest.md) and [property tests](property-tests.md).
 - **Black-box acceptance tests (`tests/claims/`)**: Prove public CLI, loopback, or `TestClient` boundaries with `pytest-claims` and zero internal `monkeypatch`.
-- Emit `claims/*.md` and `claims/json/*.json` per [acceptance](references/acceptance.md).
+- Emit `claims/*.md` and `claims/json/*.json` per [acceptance](acceptance.md).
 - **Tiny utilities**: Omit `tests/claims/` on small single-purpose utilities.
 
 ## Workflow
@@ -25,7 +25,7 @@ Approved [ty baselines](../foundation/GUIDE.md#ty) only ever shrink.
 
 ### 2. Regenerate claims and escalate
 
-- Regenerate `claims/` artifacts whenever public boundaries change, then escalate via [property tests](references/property-tests.md#verification-ladder) or scoped [mutation probes](#mutation-tests).
+- Regenerate `claims/` artifacts whenever public boundaries change, then escalate via [property tests](property-tests.md#verification-ladder) or scoped [mutation probes](#mutation-tests).
 - Iterate on focused targets with short tracebacks, keeping the pytest header visible on full runs so `Using --randomly-seed=<N>` prints.
 
 ```bash
@@ -61,8 +61,8 @@ Run scoped `mutmut` probes on security, money, or data-loss boundaries rather th
 ```bash
 uv run --with 'mutmut==<version>' mutmut run --max-children 2
 # Inspect survivors with the same flags:
-mutmut results
-mutmut show <mutant>
+uv run --with 'mutmut==<version>' mutmut results
+uv run --with 'mutmut==<version>' mutmut show <mutant>
 ```
 
 ### 2. Add red-capable tests for real survivors
@@ -71,7 +71,7 @@ mutmut show <mutant>
 
 ## Documentation
 
-- [pytest craft and domain recipes](references/pytest.md)
-- [Property tests](references/property-tests.md)
-- [Black-box acceptance specs](references/acceptance.md)
+- [pytest craft and domain recipes](pytest.md)
+- [Property tests](property-tests.md)
+- [Black-box acceptance specs](acceptance.md)
 - [mutmut](https://mutmut.readthedocs.io/en/latest/)

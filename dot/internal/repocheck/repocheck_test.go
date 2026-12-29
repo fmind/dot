@@ -31,6 +31,8 @@ linters:
               desc: "use os/io"
             - pkg: github.com/google/uuid$
               desc: "use stdlib uuid"
+            - pkg: log$
+              desc: "use log/slog"
 `
 
 func writeFile(t *testing.T, path, content string) {
@@ -263,7 +265,7 @@ run = ["echo manual"]
 		t.Fatalf("expected SilentExitError(1), got %v", err)
 	}
 	text := out.String()
-	for _, want := range []string{"PASS", "WARN", "DRIFT", "python,tofu,js", "mise", "drift:", "warn:", "mise.toml: invalid TOML", "dprint: got 0.65.0 < canonical 0.67.1", "dprint: got 0.67.2 > canonical 0.67.1 (ahead of dot lock)", "local context budget exceeded"} {
+	for _, want := range []string{"PASS", "WARN", "DRIFT", "python,tofu,js", "mise", "drift:", "warn:", "mise.toml: invalid TOML", "dprint: got 0.65.0 < canonical 0.67.1", "dprint: got 0.67.2 > canonical 0.67.1 (ahead of dot lock)", "local context 5250 >= 5000"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in text report:\n%s", want, text)
 		}
@@ -936,5 +938,185 @@ dprint = "0.67.1"
 	}
 	if !strings.Contains(strings.Join(byName["bad-yaml"].Drifts, "; "), ".golangci.yml: invalid YAML") {
 		t.Fatalf("bad-yaml missing invalid YAML drift: %+v", byName["bad-yaml"].Drifts)
+	}
+}
+
+func TestRepocheckDynamicMapsAndIsolatedTools(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	src := filepath.Join(home, "dot")
+	makeDotSource(t, src)
+
+	appDir := filepath.Join(home, "app")
+	writeFile(t, filepath.Join(appDir, "go.mod"), "module example.com/app\n\ngo 1.27\n\ntool golang.org/x/vuln/cmd/govulncheck\n")
+	writeFile(t, filepath.Join(appDir, "mise.toml"), `
+min_version = "2026.12.12"
+[settings]
+minimum_release_age = "2d"
+[tool_config]
+locked = true
+[task_config]
+dir = "{{config_root}}"
+[env]
+GOTOOLCHAIN = "local"
+`)
+	writeFile(t, filepath.Join(appDir, "mise.lock"), "")
+	writeFile(t, filepath.Join(appDir, ".betterleaks.toml"), "")
+	writeFile(t, filepath.Join(appDir, "main.go"), "package main\nvar untyped map[string]any\n//allow:dynamic-map dynamic payload\nvar ok map[string]any\n")
+
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git"},
+		RunFn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{Stdout: opts.Dir + "\n"}, nil
+		},
+	}
+	var out bytes.Buffer
+	st := &app.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
+	err := repocheck.Run(t.Context(), st, repocheck.Options{
+		Paths:       []string{appDir},
+		Source:      src,
+		SkipContext: true,
+	})
+	if err == nil {
+		t.Fatal("expected repocheck drift error")
+	}
+	got := out.String()
+	for _, want := range []string{
+		"1 unannotated map[K]any/interface{}",
+		"move tool golang.org/x/vuln/cmd/govulncheck to tools/govulncheck.mod",
+		"missing tools/capslock.mod",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing drift %q in output:\n%s", want, got)
+		}
+	}
+}
+
+func TestRunRepoCheckReportsUnreadableGoAndInvalidPyproject(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	src := filepath.Join(home, "dot")
+	makeDotSource(t, src)
+	writeFile(t, filepath.Join(src, "mise.lock"), `
+[[tools.dprint]]
+version = "0.67.1"
+[[tools.lefthook]]
+version = "2.3.3"
+[[tools.python]]
+version = "3.15.3"
+`)
+
+	appDir := filepath.Join(home, "broken")
+	writeFile(t, filepath.Join(appDir, "go.mod"), "module example.com/broken\n\ngo 1.27\n")
+	writeCleanGoTools(t, appDir)
+	writeFile(t, filepath.Join(appDir, "mise.toml"), `min_version = "2026.12.12"
+[settings]
+minimum_release_age = "2d"
+[tool_config]
+locked = true
+[task_config]
+dir = "{{config_root}}"
+[env]
+GOTOOLCHAIN = "local"
+`)
+	writeFile(t, filepath.Join(appDir, "mise.lock"), "")
+	writeFile(t, filepath.Join(appDir, ".betterleaks.toml"), "")
+	writeFile(t, filepath.Join(appDir, ".golangci.yml"), canonicalGolangciYAML)
+	writeFile(t, filepath.Join(appDir, "pyproject.toml"), "[project\nbad toml\n")
+	// Use a directory named foo.go or unreadable file; symlinked .go is skipped, unreadable file fails closed.
+	unreadable := filepath.Join(appDir, "secret.go")
+	writeFile(t, unreadable, "package broken\n")
+	if err := os.Chmod(unreadable, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(unreadable, 0o600) })
+
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git"},
+		RunFn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{Stdout: opts.Dir + "\n"}, nil
+		},
+	}
+	var out bytes.Buffer
+	st := &app.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
+	err := repocheck.Run(t.Context(), st, repocheck.Options{
+		Paths:       []string{appDir},
+		Source:      src,
+		SkipContext: true,
+	})
+	if err == nil {
+		t.Fatalf("expected drift error, got nil; out=%s", out.String())
+	}
+	got := out.String()
+	if !strings.Contains(got, "pyproject.toml: invalid TOML") {
+		t.Fatalf("expected invalid pyproject.toml drift, got:\n%s", got)
+	}
+	if os.Geteuid() != 0 && !strings.Contains(got, "dynamic map check failed:") {
+		t.Fatalf("expected unreadable .go drift, got:\n%s", got)
+	}
+}
+
+func TestRepoCheckSemverPseudoVersionLogAndMinReleaseAge(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	src := filepath.Join(home, "dot")
+	writeFile(t, filepath.Join(src, "mise.toml"), "min_version = \"2026.12.12\"\n")
+	writeFile(t, filepath.Join(src, "mise.lock"), "[[tools.go]]\nversion = \"1.26.0\"\n[[tools.dprint]]\nversion = \"0.67.1\"\n")
+	writeFile(t, filepath.Join(src, "dot/tools/govulncheck.mod"), "module govulncheck\nrequire golang.org/x/vuln v1.1.0-0.20260101000000-abcdef123456\n")
+	writeFile(t, filepath.Join(src, "dot/tools/capslock.mod"), "module capslock\nrequire github.com/google/capslock v0.0.0-20260101000000-abcdef123456\n")
+	writeFile(t, filepath.Join(src, "dot_agents/AGENTS.md"), "# Global\n")
+	writeFile(t, filepath.Join(src, "skills/demo/SKILL.md"), "---\nname: demo\ndescription: Demo.\n---\n")
+
+	pins, err := repocheck.LoadCanonicalPins(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(pins.GovulncheckVersion, "abcdef123456") || !strings.Contains(pins.CapslockVersion, "abcdef123456") {
+		t.Fatalf("pseudo-versions not captured: %+v", pins)
+	}
+
+	makeRepo := func(name, miseBody, lockBody, golangci string) string {
+		dir := filepath.Join(home, name)
+		writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/"+name+"\n\ngo 1.26\n")
+		writeFile(t, filepath.Join(dir, "tools/govulncheck.mod"), "module g\nrequire golang.org/x/vuln v1.1.0-0.20260101000000-abcdef123456\n")
+		writeFile(t, filepath.Join(dir, "tools/capslock.mod"), "module c\nrequire github.com/google/capslock v0.0.0-20260101000000-abcdef123456\n")
+		writeFile(t, filepath.Join(dir, "mise.toml"), miseBody)
+		writeFile(t, filepath.Join(dir, "mise.lock"), lockBody)
+		writeFile(t, filepath.Join(dir, ".betterleaks.toml"), "")
+		writeFile(t, filepath.Join(dir, ".golangci.yml"), golangci)
+		return dir
+	}
+
+	pre := makeRepo("pre", "min_version = \"2026.12.12\"\n[settings]\nminimum_release_age = 2880\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ngo = \"latest\"\ndprint = \"0.67.1\"\n", "[[tools.go]]\nversion = \"1.26.0-rc1\"\n[[tools.dprint]]\nversion = \"0.67.0\"\n", strings.Replace(canonicalGolangciYAML, "            - pkg: log$\n              desc: \"use log/slog\"\n", "", 1))
+	negAge := makeRepo("negage", "min_version = \"2026.12.12\"\n[settings]\nminimum_release_age = -1\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n", "", canonicalGolangciYAML)
+
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git"},
+		RunFn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{Stdout: opts.Dir + "\n"}, nil
+		},
+	}
+	var out bytes.Buffer
+	st := &app.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
+	_ = repocheck.Run(t.Context(), st, repocheck.Options{Paths: []string{pre, negAge}, Source: src, SkipContext: true, AsJSON: true})
+	var rep repocheck.Report
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatal(err)
+	}
+	byName := make(map[string]repocheck.RepoResult, len(rep.Repositories))
+	for _, item := range rep.Repositories {
+		byName[item.Name] = item
+	}
+	preDrifts := strings.Join(byName["pre"].Drifts, "\n")
+	for _, want := range []string{"1.26.0-rc1 < canonical 1.26.0", "mise.toml 0.67.1 != mise.lock 0.67.0", "missing log$"} {
+		if !strings.Contains(preDrifts, want) {
+			t.Fatalf("pre missing %q in:\n%s", want, preDrifts)
+		}
+	}
+	if strings.Contains(preDrifts, "minimum_release_age") {
+		t.Fatalf("numeric minimum_release_age = 2880 should pass, got:\n%s", preDrifts)
+	}
+	if !strings.Contains(strings.Join(byName["negage"].Drifts, "\n"), "minimum_release_age") {
+		t.Fatalf("negative minimum_release_age should drift, got: %+v", byName["negage"].Drifts)
 	}
 }

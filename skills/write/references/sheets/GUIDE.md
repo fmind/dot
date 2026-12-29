@@ -9,12 +9,12 @@ Create and update Google Sheets via [gws](../../../gws/SKILL.md) (`gws sheets`) 
 
 Follow [humanize](../../../humanize/SKILL.md), [sheets examples](../../../humanize/references/examples/sheets.md), and customer brand or `~/.agents/DESIGN.md` for workbook hierarchy.
 
-See [recipes.md](references/recipes.md) for schema-verified `batchUpdate` payloads and readback checks.
+See [recipes.md](recipes.md) for schema-verified `batchUpdate` payloads and readback checks.
 
 ## Authoring Paths
 
 - **Native Sheets API**: Create with `gws sheets spreadsheets create`, move to `<FOLDER_ID>`, and write `RAW` data plus `USER_ENTERED` formulas.
-- Apply native Tables (`addTable`), `gradientRule` scales, and explicit column widths ([recipes.md](references/recipes.md)).
+- Apply native Tables (`addTable`), `gradientRule` scales, and explicit column widths ([recipes.md](recipes.md)).
 - **CSV or `.xlsx` import via Drive**: Upload an existing workbook via `dot tool gws drive-upload` (`--dry-run --json` first).
 - **Client template copy**: Copy via `gws drive files copy` with explicit `parents: ["<FOLDER_ID>"]` (overrides source ACLs), then update input ranges via `values.batchUpdate`.
 
@@ -43,7 +43,7 @@ umask 077 && SCRATCH="$(mktemp -d)" && trap 'rm -rf "$SCRATCH"' EXIT
 
 ### 3. Structure and format
 
-- Apply formatting via `spreadsheets.batchUpdate` per [sheets examples](../../../humanize/references/examples/sheets.md) and [recipes.md](references/recipes.md), keeping `DRAFT` marks until verified.
+- Apply formatting via `spreadsheets.batchUpdate` per [sheets examples](../../../humanize/references/examples/sheets.md) and [recipes.md](recipes.md), keeping `DRAFT` marks until verified.
 - For simple operational trackers, keep one lean tab with only owner-agreed columns.
 
 ### 4. Read back and verify

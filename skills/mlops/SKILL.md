@@ -24,7 +24,7 @@ Build ML workflows and statistical analyses from exploration to evaluated delive
 - [marimo](references/marimo.md): Reactive marimo Python notebooks and apps, export, and agent pairing.
 - [mlflow](references/mlflow.md): Track MLflow experiments, lineage, and GenAI evals, and evaluate, alias-promote, or roll back models.
 - [polars](references/polars.md): Polars lazy tabular pipelines with handoffs to Pandera, scikit-learn, and DuckDB.
-- [training](references/training.md): Package typed ML jobs, validate Pandera schemas, prevent leakage, and train scikit-learn pipelines.
+- [training](references/training/GUIDE.md): Package typed ML jobs, validate Pandera schemas, prevent leakage, and train scikit-learn pipelines.
 
 <!-- guides:end -->
 

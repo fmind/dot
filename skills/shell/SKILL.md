@@ -49,7 +49,7 @@ fish_indent --check -- <script.fish>
 ### Exits, traps, and globs
 
 - **Masked exits under `set -e`**: Split `local out; out="$(cmd)"` (never `local out="$(cmd)"`), check steps inside `if`/`&&`/`||` conditions explicitly, and collect background PIDs with `wait "$pid"`.
-- **Signal traps**: Clean up and re-raise `INT` and `TERM` so callers see signal termination (`trap 'trap - EXIT; cleanup; trap - INT; kill -INT $$' INT`).
+- **Signal traps**: Clean up and re-raise `INT` and `TERM` so callers see signal termination (`trap 'trap - EXIT; cleanup || true; trap - INT; kill -s INT $$' INT`).
 - **Empty globs and leading dashes**: Guard unmatched globs with `shopt -s nullglob` in Bash or `[ -e "$f" ] || continue` in POSIX, and prefix relative globs (`./*`) or pass `--`.
 
 ## Documentation

@@ -33,10 +33,15 @@ Delegate human effort and SOW pricing to [estimate](../SKILL.md).
 ### 4. Model cloud and AI TCO deterministically
 
 - Fetch current pricing from primary documentation rather than memory.
-- Compute exact decimal monthly and annual totals, `$/1k requests`, P50/P90, and one-time vs run-rate splits with [tco.py](../scripts/tco.py).
+- Compute exact decimal monthly and annual totals, `$/1k requests`, P50/P90, and one-time vs run-rate splits with inline `python3 -I` (`decimal.Decimal`, `ROUND_HALF_UP`).
+- Sum monthly growth iteratively (`term *= 1 + growth`) instead of closed-form division.
 
 ```bash
-python3 -I ~/.agents/skills/estimate/scripts/tco.py scenario.json --months 12 --json
+python3 -I -c '
+from decimal import Decimal as D, ROUND_HALF_UP
+q = lambda x: x.quantize(D("0.01"), ROUND_HALF_UP)
+# Sum term *= (1 + growth) over months; separate one-time from run-rate.
+'
 ```
 
 ### 5. Apply AI cost levers before scaling

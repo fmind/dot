@@ -1149,7 +1149,10 @@ func TestBaselineReleaseSecretsCheckApplyRotateAndFailClosed(t *testing.T) {
 		if len(ghMutations(calls)) != 0 || strings.Contains(stdout+stderr, secretVal) {
 			t.Fatalf("check mutated or leaked: muts=%v", ghMutations(calls))
 		}
-		var rep github.RepoReport
+		var rep struct {
+			State         map[string]any               `json:"state"`
+			PlannedWrites []github.PlannedWriteSummary `json:"planned_writes"`
+		}
 		if uerr := json.Unmarshal([]byte(stdout), &rep); uerr != nil {
 			t.Fatal(uerr)
 		}
@@ -1239,10 +1242,10 @@ func TestBaselineReleaseSecretsCheckApplyRotateAndFailClosed(t *testing.T) {
 		mixedCase["GET "+ghBase+"/environments?per_page=100"] = []any{map[string]any{"environments": []any{
 			map[string]any{"name": "Release", "deployment_branch_policy": map[string]any{"custom_branch_policies": true}},
 		}}}
-		mixedCase["GET "+ghBase+"/environments/release/deployment-branch-policies?per_page=100"] = []any{
+		mixedCase["GET "+ghBase+"/environments/Release/deployment-branch-policies?per_page=100"] = []any{
 			map[string]any{"branch_policies": []any{map[string]any{"id": 11, "name": "main", "type": "branch"}}},
 		}
-		mixedCase["GET "+ghBase+"/environments/release/secrets?per_page=100"] = []any{map[string]any{"secrets": []any{}}}
+		mixedCase["GET "+ghBase+"/environments/Release/secrets?per_page=100"] = []any{map[string]any{"secrets": []any{}}}
 		_, _, mCalls, mSecrets, mErr := runGHBaselineWithHome(t, home, ghScenario{before: mixedCase}, github.BaselineOptions{
 			Apply:   true,
 			Secrets: []string{"SCOOP_BUCKET_TOKEN"},

@@ -36,9 +36,9 @@ return {
             guarded(vim.fs.root(fname, "go.work") or vim.fs.root(fname, "go.mod"))
           end,
         },
-        -- Disabled for RAM (~900 MiB); stylua checks Lua formatting.
+        -- Disabled for RAM (~900 MiB). stylua checks Lua formatting.
         lua_ls = { enabled = false },
-        -- Start outside the repo so dot_config/ doesn't shadow global mise config; inherit
+        -- Start outside the repo so dot_config/ doesn't shadow global mise config. Inherit
         -- nvim-lspconfig's mise-specific root_markers so non-mise TOML files stay unattached.
         mise = {
           mason = false,
@@ -58,4 +58,6 @@ return {
       },
     },
   },
+  -- ty discovers the project .venv itself.
+  { "linux-cultist/venv-selector.nvim", enabled = false },
 }

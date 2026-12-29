@@ -12,7 +12,7 @@ Audit code and delivery controls across Python (`uv`) and Go repos while preserv
 ### 1. Trace and verify controls
 
 - Trace entry points, callers, config, errors, retries, and caches instead of trusting names, types, or prompts.
-- Confirm derived-path writes stay strictly inside an allowlisted root with ownership proof, and enforce [ssrf-egress.md](references/ssrf-egress.md) at connect time.
+- Confirm derived-path writes stay strictly inside an allowlisted root with ownership proof, and enforce [ssrf-egress.md](ssrf-egress.md) at connect time.
 - Prove claims as `confirmed`, `refuted`, or `unresolved` with a reproducer, add a failing-first test for shared fixes, and hunt variants.
 
 ### 2. Scan leaks and remove plaintext secrets
@@ -41,7 +41,7 @@ mise run vuln
 ### 4. Scan IaC, deps, SAST, and licenses
 
 - Use Ruff `S*` and `uv audit` for pure Python repos, and `gosec` plus `govulncheck` for Go repos.
-- Add Trivy inline in `security.yml` per [trivy](../trivy/GUIDE.md) when containers, IaC, or other ecosystems exist.
+- Add Trivy inside `[tasks.secure]` (run weekly by `security.yml`) per [trivy](../trivy/GUIDE.md) when containers, IaC, or other ecosystems exist.
 - Layer [opengrep](../opengrep.md) taint rules or [sonarqube](../sonarqube.md) when project gates require them, and fix or justify `HIGH` and `CRITICAL` hits plus `MEDIUM` IaC and license hits.
 
 ### 5. Audit CI, containers, cloud, and AI boundaries

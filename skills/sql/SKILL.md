@@ -12,6 +12,7 @@ Use DuckDB for local analytics, SQLite for embedded state, and [postgres](refere
 ### 1. Run non-interactive, bounded CLI calls
 
 - Pass `-no-init -light-mode -batch -bail` on DuckDB (`-light-mode` skips PTY probes, and `-json` or `-csv` emits full output).
+- Pass `-no-agent` on DuckDB for non-interactive agent runs, noting `TYPE sqlite` auto-installs the `sqlite` extension on first use unless offline.
 - Pass `-noinit -batch -bail -readonly -ifexists` on SQLite so typos never create empty DBs.
 
 ```bash
@@ -22,7 +23,7 @@ sqlite3 -noinit -batch -bail -readonly -ifexists app.sqlite '.schema'
 
 ### 2. Inspect, bound, and reconcile
 
-- Inspect schemas with `DESCRIBE` and `SUMMARIZE`, bound runtime via `max_execution_time`, and commit `.sql` scripts over DB binaries.
+- Inspect schemas with `DESCRIBE` and `SUMMARIZE`, bound runtime via `SET max_execution_time = <ms>`, and commit `.sql` scripts over DB binaries.
 - Verify pre/post-join counts, use `NOT EXISTS` over `NOT IN (nullable)`, UTC half-open `[start, end)` bounds, `DECIMAL` for money, and `NULLIF(denom, 0)`.
 
 ## Gotchas

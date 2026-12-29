@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"os"
@@ -81,39 +82,43 @@ func unknownProvider(provider string) error {
 	return errors.New(provider + " authentication state is unknown; inspect native auth status or use dot login " + provider + " --force")
 }
 
+type workspaceStatusResp struct {
+	User       string    `json:"user"`
+	AuthMethod string    `json:"auth_method"`
+	TokenValid *bool     `json:"token_valid"`
+	Scopes     *[]string `json:"scopes"`
+}
+
 // WorkspaceStatus returns granted Workspace OAuth scopes, active user email, and whether a valid session exists.
 func WorkspaceStatus(ctx context.Context, s *app.State) (scopes map[string]struct{}, user string, ok bool, err error) {
 	raw, err := probeJSON(ctx, s, workspaceStatusCmd)
 	if err != nil {
 		return nil, "", false, err
 	}
-	var generic map[string]any //allow:dynamic-map decodes external CLI JSON auth probe responses
-	if err := json.Unmarshal(raw, &generic); err != nil || generic == nil {
-		if err != nil {
-			return nil, "", false, errors.New("gws returned invalid status JSON; inspect the provider directly and retry")
-		}
+	var obj jsontext.Value
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return nil, "", false, errors.New("gws returned invalid status JSON; inspect the provider directly and retry")
+	}
+	if obj.Kind() != '{' {
 		return nil, "", false, unknownProvider("workspace")
 	}
-	user, _ = generic["user"].(string)
-	user = strings.TrimSpace(user)
-	if authMethod, ok := generic["auth_method"].(string); ok && authMethod == "none" {
+	var resp workspaceStatusResp
+	if err := json.Unmarshal(obj, &resp); err != nil {
+		return nil, "", false, unknownProvider("workspace")
+	}
+	user = strings.TrimSpace(resp.User)
+	if resp.AuthMethod == "none" {
 		return nil, "", false, nil
 	}
-	tokenValid, hasValid := generic["token_valid"].(bool)
-	if hasValid && !tokenValid {
+	if resp.TokenValid != nil && !*resp.TokenValid {
 		return nil, user, false, nil
 	}
-	if !hasValid {
+	if resp.TokenValid == nil || resp.Scopes == nil {
 		return nil, "", false, unknownProvider("workspace")
 	}
-	rawScopes, ok := generic["scopes"].([]any)
-	if !ok {
-		return nil, "", false, unknownProvider("workspace")
-	}
-	out := make(map[string]struct{}, len(rawScopes))
-	for _, item := range rawScopes {
-		sc, ok := item.(string)
-		if !ok || !policy.ScopeRe.MatchString(sc) {
+	out := make(map[string]struct{}, len(*resp.Scopes))
+	for _, sc := range *resp.Scopes {
+		if !policy.ScopeRe.MatchString(sc) {
 			return nil, "", false, unknownProvider("workspace")
 		}
 		expanded := policy.ExpandGoogleScope(sc)
@@ -141,28 +146,14 @@ func WorkspaceReady(ctx context.Context, s *app.State, grants []string) (bool, e
 	if err != nil {
 		return false, err
 	}
-	for g := range granted {
-		if _, bad := policy.WorkspaceForbiddenScopes[strings.ToLower(g)]; bad {
-			return false, nil
-		}
-	}
-	for _, req := range cfg.Auth.Workspace.Scopes() {
-		if _, ok := granted[policy.ExpandGoogleScope(req)]; !ok {
-			return false, nil
-		}
-	}
-	for _, req := range grants {
-		if _, ok := granted[policy.ExpandGoogleScope(req)]; !ok {
-			return false, nil
-		}
-	}
-	return true, nil
+	diff := WorkspaceScopeDiff(granted, cfg.Auth.Workspace.Scopes(), grants)
+	return len(diff.Missing) == 0 && len(diff.Forbidden) == 0, nil
 }
 
 // ParseGitHubEntry extracts the active github.com entry from `gh auth status --json hosts`.
 func ParseGitHubEntry(raw []byte) (*GitHubEntry, bool, error) {
 	var top struct {
-		Hosts map[string][]map[string]any `json:"hosts"` //allow:dynamic-map decodes external CLI JSON auth probe responses
+		Hosts map[string][]*GitHubEntry `json:"hosts"`
 	}
 	if err := json.Unmarshal(raw, &top); err != nil {
 		return nil, false, unknownProvider("github")
@@ -174,30 +165,17 @@ func ParseGitHubEntry(raw []byte) (*GitHubEntry, bool, error) {
 	if !exists || len(rawEntries) == 0 {
 		return nil, false, nil
 	}
+	var active []GitHubEntry
 	for _, item := range rawEntries {
 		if item == nil {
 			return nil, false, unknownProvider("github")
 		}
-	}
-	var active []GitHubEntry
-	for _, item := range rawEntries {
-		isActive, _ := item["active"].(bool)
-		if !isActive {
+		if !item.Active {
 			continue
 		}
-		stateStr, _ := item["state"].(string)
-		errStr, _ := item["error"].(string)
-		loginStr, _ := item["login"].(string)
-		scopesStr, _ := item["scopes"].(string)
-		tokenSrc, _ := item["tokenSource"].(string)
-		active = append(active, GitHubEntry{
-			Active:      true,
-			State:       stateStr,
-			Error:       errStr,
-			Login:       strings.TrimSpace(loginStr),
-			Scopes:      scopesStr,
-			TokenSource: tokenSrc,
-		})
+		entry := *item
+		entry.Login = strings.TrimSpace(entry.Login)
+		active = append(active, entry)
 	}
 	if len(active) != 1 {
 		return nil, false, unknownProvider("github")
@@ -383,11 +361,7 @@ func IsHeadlessSSH() bool {
 	return runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == ""
 }
 
-func activeGcloudIsServiceAccount(ctx context.Context, s *app.State, provider string) (bool, error) {
-	if !IsGCEVM() || os.Getenv("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE") != "" || os.Getenv("CLOUDSDK_AUTH_ACCESS_TOKEN") != "" {
-		return false, nil
-	}
-	res, err := probe(ctx, s, gcloudActiveAccount)
+func evalGcloudServiceAccount(res runner.CommandResult, err error, provider string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
@@ -398,21 +372,17 @@ func activeGcloudIsServiceAccount(ctx context.Context, s *app.State, provider st
 	return acct != "" && strings.HasSuffix(acct, ".gserviceaccount.com"), nil
 }
 
-// GcloudReady reports whether a gcloud token probe succeeded for a non-metadata user account.
-func GcloudReady(ctx context.Context, s *app.State, args []string) (bool, error) {
-	res, err := probe(ctx, s, args)
+func activeGcloudIsServiceAccount(ctx context.Context, s *app.State, provider string) (bool, error) {
+	if !IsGCEVM() || os.Getenv("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE") != "" || os.Getenv("CLOUDSDK_AUTH_ACCESS_TOKEN") != "" {
+		return false, nil
+	}
+	res, err := probe(ctx, s, gcloudActiveAccount)
+	return evalGcloudServiceAccount(res, err, provider)
+}
+
+func evalGcloudTokenProbe(ctx context.Context, s *app.State, args []string, res runner.CommandResult, err error, acctRes runner.CommandResult, acctErr error, hasAcct bool) (bool, error) {
 	if err != nil {
 		return false, err
-	}
-	if res.ReturnCode == 0 && strings.TrimSpace(res.Stdout) != "" {
-		if slices.Equal(args, gcloudCLIToken) {
-			isSA, err := activeGcloudIsServiceAccount(ctx, s, "gcp")
-			if err != nil {
-				return false, err
-			}
-			return !isSA, nil
-		}
-		return true, nil
 	}
 	if res.ReturnCode != 0 {
 		low := strings.ToLower(res.Stderr)
@@ -421,8 +391,30 @@ func GcloudReady(ctx context.Context, s *app.State, args []string) (bool, error)
 				return false, nil
 			}
 		}
+		return false, unknownProvider("gcp")
 	}
-	return false, unknownProvider("gcp")
+	if strings.TrimSpace(res.Stdout) == "" {
+		return false, unknownProvider("gcp")
+	}
+	if !slices.Equal(args, gcloudCLIToken) || !IsGCEVM() || os.Getenv("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE") != "" || os.Getenv("CLOUDSDK_AUTH_ACCESS_TOKEN") != "" {
+		return true, nil
+	}
+	var isSA bool
+	if hasAcct {
+		isSA, err = evalGcloudServiceAccount(acctRes, acctErr, "gcp")
+	} else {
+		isSA, err = activeGcloudIsServiceAccount(ctx, s, "gcp")
+	}
+	if err != nil {
+		return false, err
+	}
+	return !isSA, nil
+}
+
+// GcloudReady reports whether a gcloud token probe succeeded for a non-metadata user account.
+func GcloudReady(ctx context.Context, s *app.State, args []string) (bool, error) {
+	res, err := probe(ctx, s, args)
+	return evalGcloudTokenProbe(ctx, s, args, res, err, runner.CommandResult{}, nil, false)
 }
 
 // ADCReady reports whether Application Default Credentials satisfy bundled GCP scopes.

@@ -1,10 +1,10 @@
 -- Docs: https://www.lazyvim.org/configuration/general
 
 -- Markdown: no auto-wrap while typing. Soft wrap is set in options.lua (with
--- LazyVim's linebreak default); textwidth stays untouched so EditorConfig drives gq.
+-- LazyVim's linebreak default). Textwidth stays untouched so EditorConfig drives gq.
 vim.api.nvim_create_autocmd("FileType", {
   group = vim.api.nvim_create_augroup("dot_markdown_wrap", { clear = true }),
-  pattern = "markdown",
+  pattern = { "markdown", "markdown.mdx" },
   callback = function()
     vim.opt_local.formatoptions:remove("t")
   end,
@@ -28,27 +28,28 @@ vim.api.nvim_create_autocmd("BufWinEnter", {
     if #indent_wins == 0 then
       return
     end
-    local foldmethod, foldexpr
+    local foldexpr
     local clients = vim.lsp.get_clients({ bufnr = buf, method = "textDocument/foldingRange" })
     if #clients > 0 then
-      foldmethod = "expr"
       foldexpr = "v:lua.vim.lsp.foldexpr()"
     else
       local ft = vim.bo[buf].filetype
       local lang = ft ~= "" and vim.treesitter.language.get_lang(ft) or nil
-      if lang and lang ~= "" and vim.treesitter.query.get(lang, "folds") then
-        local ok, parser = pcall(vim.treesitter.get_parser, buf, lang)
-        if ok and parser then
-          foldmethod = "expr"
-          foldexpr = "v:lua.LazyVim.treesitter.foldexpr()"
+      if lang and lang ~= "" then
+        local ok_q, query = pcall(vim.treesitter.query.get, lang, "folds")
+        if ok_q and query then
+          local ok_p, parser = pcall(vim.treesitter.get_parser, buf, lang)
+          if ok_p and parser then
+            foldexpr = "v:lua.LazyVim.treesitter.foldexpr()"
+          end
         end
       end
     end
-    if not foldmethod then
+    if not foldexpr then
       return
     end
     for _, win in ipairs(indent_wins) do
-      vim.wo[win][0].foldmethod = foldmethod
+      vim.wo[win][0].foldmethod = "expr"
       vim.wo[win][0].foldexpr = foldexpr
     end
   end,
@@ -61,9 +62,9 @@ local secret_templates = {
   [".env.template"] = true,
   [".env.dist"] = true,
 }
-vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile", "BufWritePre", "FileReadPre" }, {
-  group = vim.api.nvim_create_augroup("dot_secret_buffer", { clear = true }),
-  pattern = {
+
+local function build_secret_patterns()
+  local patterns = {
     "*/.aws/credentials",
     "*/.cache/huggingface/*",
     "*/.config/antigravity/plugin-secrets.json",
@@ -71,19 +72,25 @@ vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile", "BufWritePre", "FileRe
     "*/.config/chezmoi/key.txt",
     "*/.config/configstore/firebase-tools.json",
     "*/.config/dot/secrets/*",
-    "*/.config/gcloud/*",
+    "*/.config/gcloud/access_tokens.db",
+    "*/.config/gcloud/application_default_credentials.json",
+    "*/.config/gcloud/credentials.db",
+    "*/.config/gcloud/legacy_credentials/*",
     "*/.config/gh/hosts.yml",
     "*/.config/gws/*",
     "*/.config/gws-*/*",
     "*/.config/pup/*",
-    "*/.copilot/*",
+    "*/.copilot/apps.json",
+    "*/.copilot/hosts.json",
+    "*/.databrickscfg",
     "*/.docker/config.json",
-    "*/.gemini/antigravity-cli/*",
+    "*/.gemini/antigravity-cli/antigravity-oauth-token",
     "*/.gemini/antigravity/mcp_oauth_tokens.json",
     "*/.gemini/oauth_creds.json",
     "*/.git-credentials",
     "*/.gnupg/*",
     "*/.kube/config",
+    "*/.my.cnf",
     "*/.netrc",
     "*/.npmrc",
     "*/.pgpass",
@@ -91,7 +98,7 @@ vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile", "BufWritePre", "FileRe
     "*/.pi/agent/mcp-auth.json",
     "*/.private.fish",
     "*/.pypirc",
-    "*/.sonar/sonarqube-cli/tokens.json",
+    "*/.sonar/sonarqube-cli/*",
     "*/.ssh/id_*",
     "*/.terraform.d/credentials.tfrc.json",
     "*/.vault-token",
@@ -99,7 +106,37 @@ vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile", "BufWritePre", "FileRe
     ".env.*",
     "*.pem",
     "*.key",
-  },
+  }
+  local function add_env(name, suffix)
+    local raw = vim.env[name]
+    if raw and raw ~= "" then
+      local norm = vim.fs.normalize(raw)
+      patterns[#patterns + 1] = norm .. suffix
+    end
+  end
+  add_env("CLOUDSDK_CONFIG", "/*")
+  add_env("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "/*")
+  add_env("GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE", "")
+  add_env("SONARQUBE_CLI_KEYCHAIN_FILE", "")
+  local xdg = vim.env.XDG_CONFIG_HOME
+  if xdg and xdg ~= "" then
+    local norm = vim.fs.normalize(xdg)
+    if vim.fs.basename(norm) ~= ".config" then
+      local base_count = #patterns
+      for i = 1, base_count do
+        local rel = patterns[i]:match("^%*/%.config(/.+)$")
+        if rel then
+          patterns[#patterns + 1] = norm .. rel
+        end
+      end
+    end
+  end
+  return patterns
+end
+
+vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile", "BufWritePre", "FileReadPre" }, {
+  group = vim.api.nvim_create_augroup("dot_secret_buffer", { clear = true }),
+  pattern = build_secret_patterns(),
   callback = function(event)
     local name = vim.fn.fnamemodify(event.match, ":t"):lower()
     if secret_templates[name] or name:sub(-4) == ".pub" then

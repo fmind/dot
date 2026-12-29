@@ -31,6 +31,8 @@ Local `dot tool gws` helpers, file-based request construction, and failure recov
 ```bash
 umask 077
 request_dir=$(mktemp -d)
+trap 'rm -rf "$request_dir"' EXIT
+: > "$request_dir/.env"
 jq -n --arg parent "$SPACE" '{parent: $parent}' > "$request_dir/params.json"
 dot tool gws chat-body "$request_dir/message.txt" > "$request_dir/body.json"
 (

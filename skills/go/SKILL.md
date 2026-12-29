@@ -1,6 +1,6 @@
 ---
 name: go
-description: "Go packages, CLIs, ServeMux/Huma APIs, GOTH UIs, MCP/ADK, databases, testing, releases: golangci-lint v2, gotestsum, GoReleaser."
+description: "Go packages, CLIs, ServeMux/Huma APIs, GOTH UIs, databases, testing, releases: golangci-lint v2, gotestsum, GoReleaser."
 ---
 
 # Go Engineering
@@ -16,12 +16,11 @@ Build lean, static, idiomatic Go libraries, CLIs, APIs, hypermedia web UIs, MCP 
 
 ### Stack defaults
 
-- **Modern stdlib**: Prefer `encoding/json/v2`, stdlib `uuid`, `math/rand/v2`, `new(expr)`, `iter.Seq`, `os.Root`, and `go fix` per [language](references/language.md) over legacy `encoding/json` or `google/uuid`.
-- **CLI and config**: Use [cli](references/cli/GUIDE.md) with `urfave/cli/v3` and `Sources: cli.EnvVars(...)` for zero-transitive-dep entrypoints.
-- **Web and APIs**: Use [http-api](references/http-api/GUIDE.md) (`ServeMux`, adding `huma/v2` via `humago` for OpenAPI 3.1/RFC 9457) for JSON APIs and [web-ui](references/web-ui/GUIDE.md) (stripped-down GOTH) for server-rendered UIs.
+- **Modern stdlib**: Prefer `encoding/json/v2`, stdlib `uuid`, `math/rand/v2`, `new(expr)`, `iter.Seq`, `os.Root`, and `go fix` per [language](references/language.md).
+- **Typed decoding**: Avoid `map[K]any` and `map[K]interface{}` for known schemas. Use typed structs with `jsontext.Value` or `yaml.Node`, reserving `//allow:dynamic-map <reason>` for schema-less boundaries.
+- **CLIs, APIs, and UIs**: Use [cli](references/cli/GUIDE.md) (`urfave/cli/v3`), [http-api](references/http-api/GUIDE.md) (`ServeMux`, opt-in `huma/v2`), and [web-ui](references/web-ui/GUIDE.md) (GOTH).
 - **Persistence and SQLite**: Use `pgx/v5`, `sqlc`, `goose/v3`, and `river` for Postgres, or `modernc.org/sqlite` for CGO-free SQLite.
-- **Testing and releases**: Use stdlib `testing` and `go-cmp` via `gotestsum`, and ship via [release](references/release/GUIDE.md) with GoReleaser v2 and `ko`.
-- **Docs and API reference**: Keep simple repos on `README.md` plus `pkg.go.dev` (`doc.go` and runnable `Example` tests per [craft](references/craft/GUIDE.md)), growing into plain `docs/*.md` and avoiding Zensical by default.
+- **Testing, releases, and docs**: Run `gotestsum`, ship via [release](references/release/GUIDE.md) (GoReleaser v2, `ko`), and keep simple repos on `README.md` plus `pkg.go.dev`.
 
 ## Task guides
 
@@ -52,3 +51,4 @@ Build lean, static, idiomatic Go libraries, CLIs, APIs, hypermedia web UIs, MCP 
 - [infra/containerize](../infra/references/containerize/GUIDE.md)
 - [github/ci-cd](../github/references/ci-cd/GUIDE.md)
 - [mise](../mise/SKILL.md)
+- [fmind-repositories](../fmind-repositories/SKILL.md)

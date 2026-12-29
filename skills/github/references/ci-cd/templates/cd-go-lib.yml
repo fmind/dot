@@ -15,6 +15,7 @@ concurrency:
 env:
   GOTOOLCHAIN: local
   MISE_LOCKED: "1"
+  MISE_LOCKED_VERIFY_PROVENANCE: "1"
 jobs:
   ci:
     name: Run CI gate

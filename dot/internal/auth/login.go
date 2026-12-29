@@ -89,30 +89,12 @@ func notice(s *app.State, msg, tone string) {
 	_, _ = io.WriteString(s.Stderr, report.Style(msg, tone, s.UseColor(s.Stderr))+"\n")
 }
 
-func shellQuote(arg string) string {
-	if arg == "" {
-		return "''"
-	}
-	safe := true
-	for i := range len(arg) {
-		c := arg[i]
-		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && !strings.ContainsRune("_@%+=:,./-", rune(c)) {
-			safe = false
-			break
-		}
-	}
-	if safe {
-		return arg
-	}
-	return "'" + strings.ReplaceAll(arg, "'", `'"'"'`) + "'"
-}
-
 func writeDryRun(s *app.State, commands [][]string, quiet bool) error {
 	prompt := report.Style("$", "dim", s.UseColor(s.Stdout))
 	for _, cmd := range commands {
 		quoted := make([]string, len(cmd))
 		for i, a := range cmd {
-			quoted[i] = shellQuote(a)
+			quoted[i] = runner.ShellQuote(a)
 		}
 		line := strings.Join(quoted, " ") + "\n"
 		if !quiet {
@@ -325,47 +307,55 @@ func inspectCheckProvider(ctx context.Context, s *app.State, p string) (checkPro
 			Remedy:          remedy,
 		}, nil
 	case "gcp":
-		var account, project string
-		var ready bool
-		g, gctx := errgroup.WithContext(ctx)
-		g.Go(func() error {
-			var err error
-			ready, err = gcpReadyParallel(gctx, s)
-			return err
-		})
-		g.Go(func() error {
-			account, project = GcloudIdentity(gctx, s)
-			return nil
-		})
-		if err := g.Wait(); err != nil {
-			return checkProvider{}, err
-		}
-		if ready {
-			return checkProvider{Provider: p, Status: "ready", Account: account, Project: project}, nil
-		}
-		return checkProvider{Provider: p, Status: "login_needed", Account: account, Project: project, Remedy: remedy}, nil
+		return inspectCheckGCP(ctx, s, p, remedy)
 	default:
 		return checkProvider{}, errs.NewUsage("unknown provider: " + p)
 	}
 }
 
-func gcpReadyParallel(ctx context.Context, s *app.State) (bool, error) {
-	var cliOK, adcOK bool
+func inspectCheckGCP(ctx context.Context, s *app.State, p, remedy string) (checkProvider, error) {
+	var (
+		tokRes, acctRes runner.CommandResult
+		tokErr, acctErr error
+		adcOK           bool
+		project         string
+	)
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
-		var err error
-		cliOK, err = GcloudReady(gctx, s, gcloudCLIToken)
-		return err
+		tokRes, tokErr = probe(gctx, s, gcloudCLIToken)
+		return nil
 	})
 	g.Go(func() error {
 		var err error
 		adcOK, err = ADCReady(gctx, s)
 		return err
 	})
+	g.Go(func() error {
+		acctRes, acctErr = probe(gctx, s, gcloudActiveAccount)
+		return nil
+	})
+	g.Go(func() error {
+		res, err := probe(gctx, s, gcloudActiveProject)
+		if err == nil && res.ReturnCode == 0 {
+			project = validGcloudProject(res.Stdout)
+		}
+		return nil
+	})
 	if err := g.Wait(); err != nil {
-		return false, err
+		return checkProvider{}, err
 	}
-	return cliOK && adcOK, nil
+	account := ""
+	if acctErr == nil && acctRes.ReturnCode == 0 {
+		account = validGcloudAccount(acctRes.Stdout)
+	}
+	cliOK, err := evalGcloudTokenProbe(ctx, s, gcloudCLIToken, tokRes, tokErr, acctRes, acctErr, true)
+	if err != nil {
+		return checkProvider{}, err
+	}
+	if cliOK && adcOK {
+		return checkProvider{Provider: p, Status: "ready", Account: account, Project: project}, nil
+	}
+	return checkProvider{Provider: p, Status: "login_needed", Account: account, Project: project, Remedy: remedy}, nil
 }
 
 func runCheck(ctx context.Context, s *app.State, providers []string, remedy string, opts Options) error {

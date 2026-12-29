@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
-	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/contextbudget"
@@ -23,6 +22,7 @@ import (
 	"github.com/fmind/dot/dot/internal/repo"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
+	"github.com/fmind/dot/dot/internal/yamlx"
 )
 
 const concurrency = 16
@@ -102,21 +102,71 @@ func detectStack(rootFS *os.Root) string {
 	return strings.Join(parts, ",")
 }
 
-func toolSpecVersion(val any) string {
-	switch v := val.(type) {
-	case string:
-		return strings.TrimSpace(v)
-	case map[string]any: //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-		if s, ok := v["version"].(string); ok {
-			return strings.TrimSpace(s)
+type miseToolSpec struct {
+	Version string
+}
+
+func toMiseToolSpecs(raw map[string]any) map[string]miseToolSpec { //allow:dynamic-map go-toml/v2 lacks RawMessage for polymorphic string-or-table [tools]
+	out := make(map[string]miseToolSpec, len(raw))
+	for name, val := range raw {
+		switch v := val.(type) {
+		case string:
+			out[name] = miseToolSpec{Version: strings.TrimSpace(v)}
+		case map[string]any: //allow:dynamic-map go-toml/v2 lacks RawMessage for polymorphic string-or-table [tools]
+			if s, ok := v["version"].(string); ok {
+				out[name] = miseToolSpec{Version: strings.TrimSpace(s)}
+			} else {
+				out[name] = miseToolSpec{}
+			}
 		}
 	}
-	return ""
+	return out
+}
+
+func splitSemverCorePre(v string) (core, pre string) {
+	v, _, _ = strings.Cut(strings.TrimPrefix(strings.TrimSpace(v), "v"), "+")
+	core, pre, _ = strings.Cut(v, "-")
+	return core, pre
+}
+
+func comparePrerelease(a, b string) int {
+	if a == b {
+		return 0
+	}
+	if a == "" {
+		return 1
+	}
+	if b == "" {
+		return -1
+	}
+	pa := strings.Split(a, ".")
+	pb := strings.Split(b, ".")
+	for i := range min(len(pa), len(pb)) {
+		va, ea := strconv.Atoi(pa[i])
+		vb, eb := strconv.Atoi(pb[i])
+		switch {
+		case ea == nil && eb == nil:
+			if c := cmp.Compare(va, vb); c != 0 {
+				return c
+			}
+		case ea == nil:
+			return -1
+		case eb == nil:
+			return 1
+		default:
+			if c := cmp.Compare(pa[i], pb[i]); c != 0 {
+				return c
+			}
+		}
+	}
+	return cmp.Compare(len(pa), len(pb))
 }
 
 func compareSemver(a, b string) int {
-	pa := strings.Split(a, ".")
-	pb := strings.Split(b, ".")
+	coreA, preA := splitSemverCorePre(a)
+	coreB, preB := splitSemverCorePre(b)
+	pa := strings.Split(coreA, ".")
+	pb := strings.Split(coreB, ".")
 	for i := range min(len(pa), len(pb)) {
 		va, ea := strconv.Atoi(pa[i])
 		vb, eb := strconv.Atoi(pb[i])
@@ -128,26 +178,82 @@ func compareSemver(a, b string) int {
 			return c
 		}
 	}
-	return cmp.Compare(len(pa), len(pb))
+	if c := cmp.Compare(len(pa), len(pb)); c != 0 {
+		return c
+	}
+	return comparePrerelease(preA, preB)
 }
 
-func loadRepoLock(rootFS *os.Root) (map[string]any, bool, error) { //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
+type miseTOMLDoc struct {
+	MinVersion string `toml:"min_version"`
+	ToolConfig *struct {
+		Locked bool `toml:"locked"`
+	} `toml:"tool_config"`
+	TaskConfig *struct {
+		Dir string `toml:"dir"`
+	} `toml:"task_config"`
+	Settings struct {
+		MinimumReleaseAge any `toml:"minimum_release_age"`
+	} `toml:"settings"`
+	Tasks map[string]any `toml:"tasks"` //allow:dynamic-map mise.toml tasks can be string or table
+	Env   struct {
+		GoToolchain any `toml:"GOTOOLCHAIN"`
+		TrivyConfig any `toml:"TRIVY_CONFIG"`
+		Special     *struct {
+			File any `toml:"file"`
+		} `toml:"_"`
+	} `toml:"env"`
+	Vars struct {
+		GovulncheckVersion string `toml:"govulncheck_version"`
+	} `toml:"vars"`
+	Tools map[string]any `toml:"tools"` //allow:dynamic-map mise.toml tool specs may be string or inline table
+}
+
+type golangciCheckDoc struct {
+	Version string `yaml:"version"`
+	Linters struct {
+		Settings struct {
+			Depguard struct {
+				Rules struct {
+					StdlibModern struct {
+						Deny []struct {
+							Pkg string `yaml:"pkg"`
+						} `yaml:"deny"`
+					} `yaml:"stdlib-modern"`
+				} `yaml:"rules"`
+			} `yaml:"depguard"`
+		} `yaml:"settings"`
+	} `yaml:"linters"`
+}
+
+type pyprojectCheckDoc struct {
+	Project *struct {
+		RequiresPython string `toml:"requires-python"`
+	} `toml:"project"`
+}
+
+func loadRepoLock(rootFS *os.Root) (MiseLockDoc, bool, error) {
 	raw, err := fsx.ReadRootFileBounded(rootFS, "mise.lock", maxRepoCheckFileBytes)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, false, nil
+			return MiseLockDoc{}, false, nil
 		}
-		return nil, false, errors.New("mise.lock: unreadable")
+		return MiseLockDoc{}, false, errors.New("mise.lock: unreadable")
 	}
-	var lockDoc map[string]any //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-	if err := toml.Unmarshal(raw, &lockDoc); err != nil {
-		return nil, false, errors.New("mise.lock: invalid TOML")
+	lockDoc, err := ParseMiseLock(raw)
+	if err != nil {
+		return MiseLockDoc{}, false, errors.New("mise.lock: invalid TOML")
 	}
 	return lockDoc, true, nil
 }
 
-func resolveEffectiveVersion(name, specVer string, lockDoc map[string]any, hasLock bool, res *RepoResult) string { //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
+func resolveEffectiveVersion(name, specVer string, lockDoc MiseLockDoc, hasLock bool, res *RepoResult) string {
 	if exactVerRe.MatchString(specVer) {
+		if hasLock {
+			if locked := ReadSingleLockedVersion(lockDoc, name); locked != "" && locked != specVer {
+				res.Drifts = append(res.Drifts, fmt.Sprintf("tool %s: mise.toml %s != mise.lock %s", name, specVer, locked))
+			}
+		}
 		return specVer
 	}
 	if !hasLock {
@@ -160,9 +266,8 @@ func resolveEffectiveVersion(name, specVer string, lockDoc map[string]any, hasLo
 	return ""
 }
 
-func checkMiseTools(doc, lockDoc map[string]any, hasLock bool, pins CanonicalPins, res *RepoResult) { //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-	tools, ok := doc["tools"].(map[string]any) //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-	if !ok {
+func checkMiseTools(tools map[string]miseToolSpec, lockDoc MiseLockDoc, hasLock bool, pins CanonicalPins, res *RepoResult) {
+	if len(tools) == 0 {
 		return
 	}
 	names := make([]string, 0, len(tools))
@@ -175,7 +280,7 @@ func checkMiseTools(doc, lockDoc map[string]any, hasLock bool, pins CanonicalPin
 		if !tracked {
 			continue
 		}
-		specVer := toolSpecVersion(tools[name])
+		specVer := tools[name].Version
 		ver := resolveEffectiveVersion(name, specVer, lockDoc, hasLock, res)
 		if ver == "" || ver == want {
 			continue
@@ -188,40 +293,46 @@ func checkMiseTools(doc, lockDoc map[string]any, hasLock bool, pins CanonicalPin
 	}
 }
 
+func isValidMinReleaseAge(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return strings.TrimSpace(x) != ""
+	case int64:
+		return x >= 0
+	case uint64:
+		return true
+	case int:
+		return x >= 0
+	default:
+		return false
+	}
+}
+
 func checkMiseFile(rootFS *os.Root, hasGoMod bool, pins CanonicalPins, res *RepoResult) {
 	raw, err := fsx.ReadRootFileBounded(rootFS, "mise.toml", maxRepoCheckFileBytes)
 	if err != nil {
 		res.Drifts = append(res.Drifts, "mise.toml: unreadable")
 		return
 	}
-	var doc map[string]any //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
+	var doc miseTOMLDoc
 	if err := toml.Unmarshal(raw, &doc); err != nil {
 		res.Drifts = append(res.Drifts, "mise.toml: invalid TOML")
 		return
 	}
-	if pins.MinMiseVersion != "" {
-		if got, _ := doc["min_version"].(string); got != pins.MinMiseVersion {
-			res.Drifts = append(res.Drifts, fmt.Sprintf("mise.toml min_version: got %q != canonical %q", got, pins.MinMiseVersion))
-		}
+	if pins.MinMiseVersion != "" && doc.MinVersion != pins.MinMiseVersion {
+		res.Drifts = append(res.Drifts, fmt.Sprintf("mise.toml min_version: got %q != canonical %q", doc.MinVersion, pins.MinMiseVersion))
 	}
-	tc, hasTC := doc["tool_config"].(map[string]any) //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-	locked, _ := tc["locked"].(bool)
-	if !hasTC || !locked {
+	if doc.ToolConfig == nil || !doc.ToolConfig.Locked {
 		res.Drifts = append(res.Drifts, "mise.toml: missing [tool_config] locked = true")
 	}
-	taskCfg, hasTaskCfg := doc["task_config"].(map[string]any) //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-	taskDir, _ := taskCfg["dir"].(string)
-	if !hasTaskCfg || strings.TrimSpace(taskDir) != "{{config_root}}" {
+	if doc.TaskConfig == nil || strings.TrimSpace(doc.TaskConfig.Dir) != "{{config_root}}" {
 		res.Drifts = append(res.Drifts, `mise.toml: missing [task_config] dir = "{{config_root}}"`)
 	}
-	settings, _ := doc["settings"].(map[string]any) //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-	minAge, _ := settings["minimum_release_age"].(string)
-	if strings.TrimSpace(minAge) == "" {
+	if !isValidMinReleaseAge(doc.Settings.MinimumReleaseAge) {
 		res.Drifts = append(res.Drifts, "mise.toml: missing [settings] minimum_release_age")
 	}
 	if hasFile(rootFS, ".github/workflows/security.yml") {
-		tasks, _ := doc["tasks"].(map[string]any) //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-		if _, hasSecure := tasks["secure"]; !hasSecure {
+		if _, hasSecure := doc.Tasks["secure"]; !hasSecure {
 			res.Drifts = append(res.Drifts, "mise.toml: missing [tasks.secure]")
 		}
 	}
@@ -235,9 +346,9 @@ func checkMiseFile(rootFS *os.Root, hasGoMod bool, pins CanonicalPins, res *Repo
 	} else if !hasLock {
 		res.Drifts = append(res.Drifts, "missing mise.lock")
 	}
-	checkMiseTools(doc, lockDoc, hasLock, pins, res)
-	if vars, ok := doc["vars"].(map[string]any); ok && pins.GovulncheckVersion != "" { //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-		if gv, ok := vars["govulncheck_version"].(string); ok && strings.TrimSpace(gv) != pins.GovulncheckVersion {
+	checkMiseTools(toMiseToolSpecs(doc.Tools), lockDoc, hasLock, pins, res)
+	if pins.GovulncheckVersion != "" {
+		if gv := strings.TrimSpace(doc.Vars.GovulncheckVersion); gv != "" && gv != pins.GovulncheckVersion {
 			res.Drifts = append(res.Drifts, fmt.Sprintf("vars.govulncheck_version: got %s != canonical %s", gv, pins.GovulncheckVersion))
 		}
 	}
@@ -253,17 +364,14 @@ func checkRepoContext(dir, home string, global contextbudget.GlobalScope, global
 		res.Drifts = append(res.Drifts, "local context check failed: "+err.Error())
 		return
 	}
-	if b := ctxRep.Budgets["local"]; !b.Passed {
-		res.Drifts = append(res.Drifts, fmt.Sprintf("local context budget exceeded (%d >= %d)", b.EstimatedTokens, b.LimitExclusive))
-	}
-	if sb := ctxRep.SubagentBudgets["local"]; !sb.Passed {
-		res.Drifts = append(res.Drifts, fmt.Sprintf("local subagent budget exceeded (%d >= %d)", sb.EstimatedTokens, sb.LimitExclusive))
-	}
-	if len(ctxRep.Duplicates) > 0 {
-		res.Drifts = append(res.Drifts, fmt.Sprintf("%d duplicate skill(s)", len(ctxRep.Duplicates)))
-	}
-	if len(ctxRep.DuplicateSubagents) > 0 {
-		res.Drifts = append(res.Drifts, fmt.Sprintf("%d duplicate subagent(s)", len(ctxRep.DuplicateSubagents)))
+	if !ctxRep.Passed {
+		for _, reason := range ctxRep.FailureReasons("local") {
+			if strings.HasPrefix(reason, "context ") || strings.HasPrefix(reason, "subagents ") {
+				res.Drifts = append(res.Drifts, "local "+reason)
+			} else {
+				res.Drifts = append(res.Drifts, reason)
+			}
+		}
 	}
 	for _, w := range ctxRep.Warnings {
 		if strings.HasPrefix(w, "Local AGENTS.md") {
@@ -295,22 +403,17 @@ func listWorkflowFiles(rootFS *os.Root) []string {
 	return names
 }
 
-func checkMiseEnv(hasGoMod bool, doc map[string]any, res *RepoResult) { //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-	envMap, _ := doc["env"].(map[string]any) //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
+func checkMiseEnv(hasGoMod bool, doc miseTOMLDoc, res *RepoResult) {
 	if hasGoMod {
-		if gt, _ := envMap["GOTOOLCHAIN"].(string); strings.TrimSpace(gt) != "local" {
+		gt, _ := doc.Env.GoToolchain.(string)
+		if strings.TrimSpace(gt) != "local" {
 			res.Drifts = append(res.Drifts, `mise.toml: missing [env] GOTOOLCHAIN = "local"`)
 		}
 	}
-	if envMap == nil {
-		return
+	if doc.Env.Special != nil && doc.Env.Special.File != nil {
+		res.Drifts = append(res.Drifts, "mise.toml: avoid [env] _.file (shadows callers and disables env_cache)")
 	}
-	if underscore, ok := envMap["_"].(map[string]any); ok { //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-		if _, hasFileEnv := underscore["file"]; hasFileEnv {
-			res.Drifts = append(res.Drifts, "mise.toml: avoid [env] _.file (shadows callers and disables env_cache)")
-		}
-	}
-	if tc, ok := envMap["TRIVY_CONFIG"].(string); ok && strings.TrimSpace(tc) != "" {
+	if tc, ok := doc.Env.TrivyConfig.(string); ok && strings.TrimSpace(tc) != "" {
 		res.Drifts = append(res.Drifts, "mise.toml: avoid [env] TRIVY_CONFIG (leaks into trivy image)")
 	}
 }
@@ -321,29 +424,27 @@ func checkGolangciFile(rootFS *os.Root, res *RepoResult) {
 		res.Drifts = append(res.Drifts, ".golangci.yml: unreadable")
 		return
 	}
-	var doc map[string]any //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
+	node, ok, yerr := yamlx.DecodeSingleDocument(raw, ".golangci.yml")
+	if yerr != nil {
 		res.Drifts = append(res.Drifts, ".golangci.yml: invalid YAML")
 		return
 	}
-	ver, _ := doc["version"].(string)
-	if strings.TrimSpace(ver) != "2" {
-		res.Drifts = append(res.Drifts, fmt.Sprintf(".golangci.yml: version %q != \"2\"", ver))
-	}
-	linters, _ := doc["linters"].(map[string]any)              //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-	settings, _ := linters["settings"].(map[string]any)        //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-	depguard, _ := settings["depguard"].(map[string]any)       //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-	rules, _ := depguard["rules"].(map[string]any)             //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-	stdlibModern, _ := rules["stdlib-modern"].(map[string]any) //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-	rawDeny, _ := stdlibModern["deny"].([]any)
-	denied := make(map[string]bool, len(rawDeny))
-	for _, item := range rawDeny {
-		entry, _ := item.(map[string]any) //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-		if pkg, ok := entry["pkg"].(string); ok {
-			denied[strings.TrimSpace(pkg)] = true
+	var doc golangciCheckDoc
+	if ok {
+		if err := node.Decode(&doc); err != nil {
+			res.Drifts = append(res.Drifts, ".golangci.yml: invalid YAML")
+			return
 		}
 	}
-	for _, want := range []string{"encoding/json$", "math/rand$", "io/ioutil$", "github.com/google/uuid$"} {
+	if strings.TrimSpace(doc.Version) != "2" {
+		res.Drifts = append(res.Drifts, fmt.Sprintf(".golangci.yml: version %q != \"2\"", doc.Version))
+	}
+	rawDeny := doc.Linters.Settings.Depguard.Rules.StdlibModern.Deny
+	denied := make(map[string]bool, len(rawDeny))
+	for _, entry := range rawDeny {
+		denied[strings.TrimSpace(entry.Pkg)] = true
+	}
+	for _, want := range []string{"encoding/json$", "math/rand$", "io/ioutil$", "github.com/google/uuid$", "log$"} {
 		if !denied[want] {
 			res.Drifts = append(res.Drifts, ".golangci.yml: depguard stdlib-modern missing "+want)
 		}
@@ -356,6 +457,7 @@ func checkGoFloor(rootFS *os.Root, hasGoMod bool, pins CanonicalPins, res *RepoR
 	}
 	raw, err := fsx.ReadRootFileBounded(rootFS, "go.mod", maxRepoCheckFileBytes)
 	if err != nil {
+		res.Drifts = append(res.Drifts, "go.mod: unreadable")
 		return
 	}
 	text := string(raw)
@@ -412,6 +514,7 @@ func checkWorkflows(rootFS *os.Root, wfNames []string, tier string, res *RepoRes
 	for _, name := range wfNames {
 		raw, rerr := fsx.ReadRootFileBounded(rootFS, filepath.Join(".github", "workflows", name), maxRepoCheckFileBytes)
 		if rerr != nil {
+			res.Drifts = append(res.Drifts, fmt.Sprintf(".github/workflows/%s: unreadable", name))
 			continue
 		}
 		if legacyRunnerRe.Match(raw) {
@@ -456,17 +559,18 @@ func checkPythonFloor(rootFS *os.Root, pins CanonicalPins, res *RepoResult) {
 	}
 	raw, err := fsx.ReadRootFileBounded(rootFS, "pyproject.toml", maxRepoCheckFileBytes)
 	if err != nil {
+		res.Drifts = append(res.Drifts, "pyproject.toml: unreadable")
 		return
 	}
-	var doc map[string]any //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
+	var doc pyprojectCheckDoc
 	if err := toml.Unmarshal(raw, &doc); err != nil {
+		res.Drifts = append(res.Drifts, "pyproject.toml: invalid TOML")
 		return
 	}
-	proj, ok := doc["project"].(map[string]any) //allow:dynamic-map decodes arbitrary mise.toml, mise.lock, golangci.yml, and pyproject.toml
-	if !ok {
+	if doc.Project == nil {
 		return
 	}
-	reqPy, _ := proj["requires-python"].(string)
+	reqPy := doc.Project.RequiresPython
 	if strings.TrimSpace(reqPy) == "" {
 		res.Drifts = append(res.Drifts, "pyproject.toml: missing project.requires-python")
 		return
@@ -541,8 +645,10 @@ func inspectRepo(dir, home string, global contextbudget.GlobalScope, globalErr e
 		} else {
 			checkGolangciFile(rootFS, &res)
 		}
-		if violations, derr := CheckDynamicMaps(dir); derr == nil && len(violations) > 0 {
-			res.Drifts = append(res.Drifts, formatDynamicMapDrift(violations))
+		if violations, derr := CheckDynamicMaps(dir); derr != nil {
+			res.Drifts = append(res.Drifts, "dynamic map check failed: "+derr.Error())
+		} else if len(violations) > 0 {
+			res.Drifts = append(res.Drifts, FormatDynamicMapViolations(violations))
 		}
 	}
 	if tier == "standard" && hasWf && !hasFile(rootFS, ".github/arbitre.yaml") {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -79,20 +80,23 @@ func newServer() *mcp.Server {
 			OpenWorldHint:   new(false),
 		},
 	}, func(_ context.Context, _ *mcp.CallToolRequest, args GreetArgs) (*mcp.CallToolResult, GreetResult, error) {
-		if args.Name == "" {
+		name := strings.TrimSpace(args.Name)
+		if name == "" {
 			return nil, GreetResult{}, errors.New("name must not be empty")
 		}
-		return nil, GreetResult{Message: "Hello, " + args.Name + "!"}, nil
+		return nil, GreetResult{Message: "Hello, " + name + "!"}, nil
 	})
 	return s
 }
 
-func run(args []string) int {
+func run(args []string, stdout, stderr io.Writer) int {
 	ver := effectiveVersion()
 	cmd := &cli.Command{
 		Name:           "<slug>",
 		Usage:          "MCP server over stdio",
 		Version:        ver,
+		Writer:         stdout,
+		ErrWriter:      stderr,
 		ExitErrHandler: func(_ context.Context, _ *cli.Command, _ error) {},
 		OnUsageError: func(_ context.Context, _ *cli.Command, err error, _ bool) error {
 			return cli.Exit(err, 2)
@@ -120,7 +124,7 @@ func run(args []string) int {
 			return 130
 		}
 	}
-	_, _ = fmt.Fprintf(os.Stderr, "mcp error: %v\n", err)
+	_, _ = fmt.Fprintf(stderr, "mcp error: %v\n", err)
 	if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
 		return exitErr.ExitCode()
 	}
@@ -128,7 +132,7 @@ func run(args []string) int {
 }
 
 func main() {
-	// Convert broken stdout pipes to EPIPE errors so run exits 0 quietly.
-	signal.Ignore(syscall.SIGPIPE)
-	os.Exit(run(os.Args))
+	// Handle SIGPIPE in Go so broken stdout pipes return EPIPE without leaking SIG_IGN to children.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	os.Exit(run(os.Args, os.Stdout, os.Stderr))
 }

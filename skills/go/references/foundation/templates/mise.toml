@@ -5,10 +5,11 @@
 min_version = "2026.12.12"
 
 [settings]
+disable_backends = ["asdf"]
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64", "windows-x64"]
 locked_require_checksum = true
-# 48h supply-chain cooldown; temporarily set "0d" only when patching a fresh CVE.
+# 48h supply-chain cooldown. Temporarily set "0d" only when patching a fresh CVE.
 minimum_release_age = "2d"
 task.quiet = true
 task.run_auto_install = false
@@ -19,10 +20,6 @@ task.run_auto_install = false
 
 [task_config]
 dir = "{{config_root}}"
-
-[vars]
-capslock_version = "v0.3.4"
-govulncheck_version = "v1.11.0"
 
 [env]
 GOTOOLCHAIN = "local"
@@ -41,8 +38,9 @@ lychee = { version = "latest", os = ["linux", "macos"] }
 shellcheck = { version = "latest", os = ["linux", "macos"] }
 
 [tasks.all]
-description = "Run check, test, and build"
-run = [{ task = "check" }, { task = "test" }, { task = "build" }]
+description = "Run check and test in parallel, then build"
+depends = ["check", "test"]
+run = [{ task = "build" }]
 
 [tasks.build]
 description = "Compile all Go packages"
@@ -93,7 +91,9 @@ output = "summary"
 run = [
   { task = "vuln" },
   { task = "caps" },
+  "mise audit --no-global",
   "arbitre --online=strict --strict-exit",
+  "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 --extensions md .",
 ]
 
 [tasks.test]
@@ -105,6 +105,8 @@ run = "gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shu
 description = "Upgrade Go deps, mise pins, GitHub Actions SHAs, and dprint plugins"
 run = [
   "go get -u ./...",
+  "go get -modfile=tools/capslock.mod -u tool",
+  "go get -modfile=tools/govulncheck.mod -u tool",
   "go mod tidy",
   "dot tool mise upgrade",
   "arbitre update --apply",

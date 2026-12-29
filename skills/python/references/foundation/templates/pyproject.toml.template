@@ -20,7 +20,6 @@ Issues = "https://github.com/<owner>/<slug>/issues"
 
 [dependency-groups]
 dev = [
-  "pytest-claims>=0.1.3",
   "pytest-randomly>=5.1.0",
   "pytest-socket>=0.8.1",
   "pytest-timeout>=2.4.0",
@@ -34,7 +33,7 @@ requires = ["uv_build>=0.14.0,<0.15"]
 build-backend = "uv_build"
 
 [tool.uv]
-# 48h supply-chain cooldown matching mise.toml; override per package only for urgent CVE fixes or timestamp-bounded first-party releases.
+# 48h supply-chain cooldown matching mise.toml. Override per package only for urgent CVE fixes or timestamp-bounded first-party releases.
 exclude-newer = "2d"
 no-build = true
 preview-features = ["audit-command", "malware-check"]
@@ -128,7 +127,7 @@ convention = "google"
 output-format = "concise"
 
 [tool.ty.analysis]
-respect-type-ignore-comments = false # require explicit `ty: ignore[<rule>]`; reject `# type: ignore`
+respect-type-ignore-comments = false # require explicit `ty: ignore[<rule>]` and reject `# type: ignore`
 return-type-inference = "always" # infer returns on unannotated helpers (e.g. tests where ANN is off)
 
 [tool.ty.rules]
@@ -147,5 +146,5 @@ empty_parameter_set_mark = "fail_at_collect"
 filterwarnings = ["error"]
 # Umbrella for strict_config, strict_markers, strict_xfail, and strict_parametrization_ids.
 strict = true
-# Fail a hung test instead of stalling the agent; a plugin string option rejects a bare TOML integer.
+# Fail a hung test instead of stalling the agent. A plugin string option rejects a bare TOML integer.
 timeout = "60"

@@ -53,7 +53,7 @@ agy conversations clean --dry-run --older-than 14d --keep-recent 50
 ## Prevention
 
 - **Check before heavy jobs**: Audit before large builds, images, models, or datasets, using [scheduled-jobs](scheduled-jobs/GUIDE.md) only on request and preferring a 20 GiB alert over auto-deletion.
-- **Share caches, isolate envs**: Reuse mise installs and uv or browser caches, keep project `.venv`s isolated, and follow [docker](../../infra/references/docker/GUIDE.md) for container teardown.
+- **Share caches, isolate envs**: Reuse mise installs and uv or browser caches, keep project `.venv`s isolated, and follow [docker](../../infra/references/docker.md) for container teardown.
 
 ## Documentation
 

@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 # check=error=true
 # Docs: https://docs.docker.com/reference/dockerfile/
-# The directive above fails every build on a build-check violation (https://docs.docker.com/build/checks/);
-# `docker buildx build --check .` lints without building but needs Buildx 0.15+; distro Buildx 0.13 lacks it.
+# The directive above fails every build on a build-check violation (https://docs.docker.com/build/checks/).
+# `docker buildx build --check .` lints without building but needs Buildx 0.15+. Distro Buildx 0.13 lacks it.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS build
 ENV UV_COMPILE_BYTECODE=1
 ENV UV_LINK_MODE=copy

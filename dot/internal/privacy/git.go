@@ -3,7 +3,6 @@ package privacy
 import (
 	"context"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,14 +14,17 @@ import (
 )
 
 func runGit(ctx context.Context, r runner.Runner, root string, args []string, extraEnv map[string]string, input string) (runner.CommandResult, error) {
-	env := map[string]string{"LC_ALL": "C"}
-	maps.Copy(env, extraEnv)
 	unset := runner.LocalGitEnvVars()
 	if len(args) >= 2 && args[0] == "diff" && args[1] == "--cached" {
 		unset = runner.LocalGitDirEnvVars()
 	}
-	cmd := append([]string{"git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.pager=cat", "-C", root}, args...)
-	return r.Run(ctx, cmd, runner.RunOptions{Env: env, UnsetEnv: unset, Input: input, Timeout: gitTimeout, Check: false})
+	return runner.RunGit(ctx, r, root, runner.RunOptions{
+		Env:      extraEnv,
+		UnsetEnv: unset,
+		Input:    input,
+		Timeout:  gitTimeout,
+		Check:    false,
+	}, args...)
 }
 
 func gitErr(action, detail string) string {
@@ -215,7 +217,75 @@ func scanGitCommits(ctx context.Context, r runner.Runner, root string, matcher t
 	return findings, nil
 }
 
-func scanStagedBlobs(ctx context.Context, r runner.Runner, root string, blobs [][2]string, matcher tokenMatcher) ([]string, error) {
+const maxBatchBlobBytes = 32 << 20
+
+type stagedBlobMeta struct {
+	sha  string
+	rels []string
+	size int
+}
+
+func partitionStagedBlobs(shaOrder []string, grouped map[string][]string, lines []string, maxBlob int) (findings []string, oversized, small []stagedBlobMeta) {
+	for i, sha := range shaOrder {
+		rels := grouped[sha]
+		line := lines[i]
+		if strings.HasSuffix(line, " missing") {
+			for _, rel := range rels {
+				findings = append(findings, rel+": unreadable staged blob (missing)")
+			}
+			continue
+		}
+		parts := strings.Fields(line)
+		if len(parts) != 3 || parts[1] != "blob" {
+			findings = append(findings, rels[0]+": unreadable staged blob (unexpected git cat-file header)")
+			continue
+		}
+		sz, perr := strconv.Atoi(parts[2])
+		if perr != nil || sz < 0 {
+			findings = append(findings, rels[0]+": unreadable staged blob (unexpected git cat-file header)")
+			continue
+		}
+		if sz == 0 {
+			continue
+		}
+		item := stagedBlobMeta{sha: sha, rels: rels, size: sz}
+		if sz > maxBlob {
+			oversized = append(oversized, item)
+		} else {
+			small = append(small, item)
+		}
+	}
+	return findings, oversized, small
+}
+
+func scanOversizedBlobs(ctx context.Context, r runner.Runner, root string, oversized []stagedBlobMeta) ([]string, error) {
+	if len(oversized) == 0 {
+		return nil, nil
+	}
+	perOver, oerr := runner.RunParallel(ctx, scanConcurrency(), oversized, func(c context.Context, item stagedBlobMeta) ([]string, error) {
+		if isStagedBlobBinary(c, r, root, item.sha) {
+			return nil, nil
+		}
+		if cerr := c.Err(); cerr != nil {
+			return nil, cerr
+		}
+		hits := make([]string, 0, len(item.rels))
+		for _, rel := range item.rels {
+			hits = append(hits, rel+": staged text blob exceeds size limit")
+		}
+		return hits, nil
+	})
+	if oerr != nil {
+		return nil, oerr
+	}
+	var findings []string
+	for _, hits := range perOver {
+		findings = append(findings, hits...)
+	}
+	return findings, nil
+}
+
+func scanStagedBlobsWithLimit(ctx context.Context, r runner.Runner, root string, blobs [][2]string, matcher tokenMatcher, maxBlob int) ([]string, error) {
 	if len(blobs) == 0 {
 		return nil, nil
 	}
@@ -238,25 +308,80 @@ func scanStagedBlobs(ctx context.Context, r runner.Runner, root string, blobs []
 	if len(lines) != len(shaOrder) {
 		return []string{gitErr("cat-file --batch-check", "unexpected output line count")}, nil
 	}
-	type blobJob struct {
-		sha  string
-		line string
+	findings, oversized, small := partitionStagedBlobs(shaOrder, grouped, lines, maxBlob)
+	overHits, oerr := scanOversizedBlobs(ctx, r, root, oversized)
+	if oerr != nil {
+		return nil, oerr
 	}
-	jobs := make([]blobJob, len(shaOrder))
-	for i, sha := range shaOrder {
-		jobs[i] = blobJob{sha: sha, line: lines[i]}
+	findings = append(findings, overHits...)
+	batchHits, berr := scanBatchedSmallBlobs(ctx, r, root, small, matcher)
+	if berr != nil {
+		return nil, berr
 	}
-	perBlob, err := runner.RunParallel(ctx, scanConcurrency(), jobs, func(c context.Context, job blobJob) ([]string, error) {
-		return inspectStagedBlob(c, r, root, job.sha, job.line, grouped[job.sha], matcher)
-	})
-	if err != nil {
-		return nil, err
-	}
+	return append(findings, batchHits...), nil
+}
+
+func scanBatchedSmallBlobs(ctx context.Context, r runner.Runner, root string, small []stagedBlobMeta, matcher tokenMatcher) ([]string, error) {
 	var findings []string
-	for _, hits := range perBlob {
-		findings = append(findings, hits...)
+	for i := 0; i < len(small); {
+		totalBytes := 0
+		end := i
+		for end < len(small) {
+			if end > i && totalBytes+small[end].size > maxBatchBlobBytes {
+				break
+			}
+			totalBytes += small[end].size
+			end++
+		}
+		chunk := small[i:end]
+		i = end
+		var batchIn strings.Builder
+		for _, item := range chunk {
+			batchIn.WriteString(item.sha + "\n")
+		}
+		res, err := runGit(ctx, r, root, []string{"cat-file", "--batch"}, nil, batchIn.String())
+		if err != nil {
+			if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+				return nil, cerr
+			}
+			findings = append(findings, gitErr("cat-file --batch", err.Error()))
+			continue
+		}
+		if res.ReturnCode != 0 {
+			findings = append(findings, gitErr("cat-file --batch", gitDetail(res)))
+			continue
+		}
+		chunkHits := parseCatFileBatchOutput(res.Stdout, chunk, matcher)
+		findings = append(findings, chunkHits...)
 	}
 	return findings, nil
+}
+
+func parseCatFileBatchOutput(raw string, chunk []stagedBlobMeta, matcher tokenMatcher) []string {
+	var findings []string
+	pos := 0
+	for _, item := range chunk {
+		nl := strings.IndexByte(raw[pos:], '\n')
+		if nl < 0 {
+			return append(findings, item.rels[0]+": unreadable staged blob (truncated git cat-file --batch header)")
+		}
+		header := raw[pos : pos+nl]
+		pos += nl + 1
+		parts := strings.Fields(header)
+		if len(parts) != 3 || parts[0] != item.sha || parts[1] != "blob" {
+			return append(findings, item.rels[0]+": unreadable staged blob (unexpected git cat-file --batch header)")
+		}
+		sz, err := strconv.Atoi(parts[2])
+		if err != nil || sz != item.size || pos+sz+1 > len(raw) || raw[pos+sz] != '\n' {
+			return append(findings, item.rels[0]+": unreadable staged blob (truncated git cat-file --batch payload)")
+		}
+		content := raw[pos : pos+sz]
+		pos += sz + 1
+		for _, rel := range item.rels {
+			findings = append(findings, scanBlobBytes(rel, []byte(content), matcher)...)
+		}
+	}
+	return findings
 }
 
 func groupStagedBlobs(blobs [][2]string) ([]string, map[string][]string) {
@@ -281,17 +406,11 @@ func groupStagedBlobs(blobs [][2]string) ([]string, map[string][]string) {
 // isStagedBlobBinary sniffs the first 8 KiB of the actual Git blob object for NUL bytes,
 // avoiding `.gitattributes` `-diff`/`binary` spoofing of `git diff --numstat`.
 func isStagedBlobBinary(ctx context.Context, r runner.Runner, root, sha string) bool {
-	cmd := []string{
-		"git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.pager=cat",
-		"-C", root, "cat-file", "blob", sha,
-	}
-	res, err := r.Run(ctx, cmd, runner.RunOptions{
-		Env:                  map[string]string{"LC_ALL": "C"},
-		UnsetEnv:             runner.LocalGitEnvVars(),
+	res, err := runner.RunGit(ctx, r, root, runner.RunOptions{
 		Timeout:              gitTimeout,
 		StopAfterStdoutBytes: 8192,
 		Check:                false,
-	})
+	}, "cat-file", "blob", sha)
 	if err != nil || res.ReturnCode != 0 {
 		return false
 	}
@@ -302,56 +421,11 @@ func isStagedBlobBinary(ctx context.Context, r runner.Runner, root, sha string) 
 	return strings.IndexByte(head, 0) >= 0
 }
 
-func inspectStagedBlob(ctx context.Context, r runner.Runner, root, sha, line string, rels []string, matcher tokenMatcher) ([]string, error) {
-	if strings.HasSuffix(line, " missing") {
-		findings := make([]string, 0, len(rels))
-		for _, rel := range rels {
-			findings = append(findings, rel+": unreadable staged blob (missing)")
-		}
-		return findings, nil
-	}
-	parts := strings.Fields(line)
-	if len(parts) != 3 || parts[1] != "blob" {
-		return []string{rels[0] + ": unreadable staged blob (unexpected git cat-file header)"}, nil
-	}
-	sz, err := strconv.Atoi(parts[2])
-	if err != nil {
-		return []string{rels[0] + ": unreadable staged blob (unexpected git cat-file header)"}, nil //nolint:nilerr // malformed header reported as a scan finding
-	}
-	if sz == 0 {
-		return nil, nil
-	}
-	if sz > maxTextBlobSize {
-		if isStagedBlobBinary(ctx, r, root, sha) {
-			return nil, nil
-		}
-		if cerr := ctx.Err(); cerr != nil {
-			return nil, cerr
-		}
-		findings := make([]string, 0, len(rels))
-		for _, rel := range rels {
-			findings = append(findings, rel+": staged text blob exceeds size limit")
-		}
-		return findings, nil
-	}
-	blob, err := runGit(ctx, r, root, []string{"cat-file", "blob", sha}, nil, "")
-	if err != nil {
-		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
-			return nil, cerr
-		}
-		return []string{gitErr("cat-file blob", err.Error())}, nil
-	}
-	if blob.ReturnCode != 0 {
-		return []string{gitErr("cat-file blob", gitDetail(blob))}, nil
-	}
-	var findings []string
-	for _, rel := range rels {
-		findings = append(findings, scanBlobBytes(rel, []byte(blob.Stdout), matcher)...)
-	}
-	return findings, nil
+func scanStagedFiles(ctx context.Context, r runner.Runner, root string, matcher tokenMatcher) ([]string, error) {
+	return scanStagedFilesWithLimit(ctx, r, root, matcher, maxTextBlobSize)
 }
 
-func scanStagedFiles(ctx context.Context, r runner.Runner, root string, matcher tokenMatcher) ([]string, error) {
+func scanStagedFilesWithLimit(ctx context.Context, r runner.Runner, root string, matcher tokenMatcher, maxBlob int) ([]string, error) {
 	diff, err := runGit(ctx, r, root, []string{"diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "--relative", "--diff-filter=AMT", "-z", "--", "."}, nil, "")
 	if err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
@@ -391,7 +465,7 @@ func scanStagedFiles(ctx context.Context, r runner.Runner, root string, matcher 
 			blobs = append(blobs, [2]string{rel, fields[3]})
 		}
 	}
-	blobHits, err := scanStagedBlobs(ctx, r, root, blobs, matcher)
+	blobHits, err := scanStagedBlobsWithLimit(ctx, r, root, blobs, matcher, maxBlob)
 	if err != nil {
 		return nil, err
 	}

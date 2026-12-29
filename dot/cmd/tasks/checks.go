@@ -8,13 +8,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 
-	"go.yaml.in/yaml/v4"
-
 	"github.com/fmind/dot/dot/internal/app"
+	"github.com/fmind/dot/dot/internal/configsync"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/misecheck"
 	"github.com/fmind/dot/dot/internal/privacy"
@@ -74,17 +74,27 @@ func checkFish(ctx context.Context, root string, r runner.Runner) error {
 		return err
 	}
 	slices.Sort(files)
-	var errsList []error
-	for _, f := range files {
+	type fishCheckOutcome struct{ err error }
+	perFile, err := runner.RunParallel(ctx, max(1, runtime.NumCPU()), files, func(c context.Context, f string) (fishCheckOutcome, error) {
 		rel, rerr := filepath.Rel(root, f)
 		if rerr != nil {
 			rel = f
 		}
-		if _, err := runCheckedTask(ctx, r, []string{"fish", "--no-config", "--no-execute", "--", f}, runner.RunOptions{Timeout: 30 * time.Second}, "fish "+filepath.ToSlash(rel)); err != nil {
-			if cerr := runner.CanceledErr(ctx, err); cerr != nil {
-				return cerr
+		if _, err := runCheckedTask(c, r, []string{"fish", "--no-config", "--no-execute", "--", f}, runner.RunOptions{Timeout: 30 * time.Second}, "fish "+filepath.ToSlash(rel)); err != nil {
+			if cerr := runner.CanceledErr(c, err); cerr != nil {
+				return fishCheckOutcome{}, cerr
 			}
-			errsList = append(errsList, err)
+			return fishCheckOutcome{err: err}, nil
+		}
+		return fishCheckOutcome{}, nil
+	})
+	if err != nil {
+		return err
+	}
+	errsList := make([]error, 0, len(perFile))
+	for _, out := range perFile {
+		if out.err != nil {
+			errsList = append(errsList, out.err)
 		}
 	}
 	return errors.Join(errsList...)
@@ -106,11 +116,11 @@ func checkShell(ctx context.Context, root string, r runner.Runner) error {
 	}
 	slices.Sort(scripts)
 	if len(scripts) > 0 {
-		scArgs := append([]string{"shellcheck", "--format=gcc", "--rcfile", rcfile}, scripts...)
+		scArgs := append([]string{"shellcheck", "--format=gcc", "--rcfile", rcfile, "--"}, scripts...)
 		if _, err := runCheckedTask(ctx, r, scArgs, runner.RunOptions{Dir: root, Timeout: 60 * time.Second}, "shellcheck"); err != nil {
 			return err
 		}
-		fmtArgs := append([]string{"shfmt", "-d", "-i", "2", "-s"}, scripts...)
+		fmtArgs := append([]string{"shfmt", "-d", "-i", "2", "-s", "--"}, scripts...)
 		if _, err := runCheckedTask(ctx, r, fmtArgs, runner.RunOptions{Dir: root, Timeout: 30 * time.Second}, "shfmt -d"); err != nil {
 			return err
 		}
@@ -179,17 +189,8 @@ func checkShellYAML(ctx context.Context, root string, r runner.Runner) error {
 	if !isFile(filepath.Join(root, shellRel)) {
 		return nil
 	}
-	data, err := fsx.ReadRootFile(root, shellRel)
+	entries, err := configsync.LoadShellSpecs(filepath.Join(root, shellRel))
 	if err != nil {
-		return err
-	}
-	var entries []struct {
-		Target string `yaml:"target"`
-		Blocks []struct {
-			Body string `yaml:"body"`
-		} `yaml:"blocks"`
-	}
-	if err := yaml.Unmarshal(data, &entries); err != nil {
 		return err
 	}
 	rcfile := filepath.Join(root, "dot_config", "shellcheckrc")
@@ -290,54 +291,72 @@ func resolveTofuPluginCache(tmp string) (string, error) {
 	return cacheDir, nil
 }
 
-func stageTofuDir(srcDir, lockPath, stage, rel string) error {
+func copyStagedTofuFile(stageRoot *os.Root, srcDir, name, rel, dstRel string) error {
+	data, err := os.ReadFile(filepath.Join(srcDir, name)) //nolint:gosec // G304: bounded repo template files
+	if err != nil {
+		return fmt.Errorf("%s/%s: %w", rel, name, err)
+	}
+	return stageRoot.WriteFile(dstRel, data, 0o600)
+}
+
+func stageTofuFile(stageRoot *os.Root, srcDir, name, rel string, hasVersions, hasProviders, hasTests *bool) error {
+	if strings.HasSuffix(name, ".tftest.hcl") {
+		if !*hasTests {
+			if err := stageRoot.Mkdir("tests", 0o700); err != nil {
+				return err
+			}
+			*hasTests = true
+		}
+		return copyStagedTofuFile(stageRoot, srcDir, name, rel, filepath.Join("tests", name))
+	}
+	if !strings.HasSuffix(name, ".tf") {
+		return nil
+	}
+	if name == "versions.tf" {
+		*hasVersions = true
+	}
+	if name == "providers.tf" {
+		*hasProviders = true
+	}
+	return copyStagedTofuFile(stageRoot, srcDir, name, rel, name)
+}
+
+func stageTofuDir(srcDir, lockPath, stage, rel string) (bool, error) {
 	if err := os.MkdirAll(stage, 0o700); err != nil {
-		return err
+		return false, err
 	}
 	lockData, err := os.ReadFile(lockPath) //nolint:gosec // G304: canonical repo OpenTofu lockfile
 	if err != nil {
-		return fmt.Errorf("%s: read .terraform.lock.hcl: %w", rel, err)
+		return false, fmt.Errorf("%s: read .terraform.lock.hcl: %w", rel, err)
 	}
 	stageRoot, err := os.OpenRoot(stage)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer func() { _ = stageRoot.Close() }()
 	if err := stageRoot.WriteFile(".terraform.lock.hcl", lockData, 0o600); err != nil {
-		return err
+		return false, err
 	}
 	entries, err := os.ReadDir(srcDir)
 	if err != nil {
-		return fmt.Errorf("%s: %w", rel, err)
+		return false, fmt.Errorf("%s: %w", rel, err)
 	}
-	hasVersions := false
-	hasProviders := false
+	var hasVersions, hasProviders, hasTests bool
 	for _, e := range entries {
-		name := filepath.Base(e.Name())
-		if e.IsDir() || !strings.HasSuffix(name, ".tf") {
+		if e.IsDir() {
 			continue
 		}
-		if name == "versions.tf" {
-			hasVersions = true
-		}
-		if name == "providers.tf" {
-			hasProviders = true
-		}
-		data, rerr := os.ReadFile(filepath.Join(srcDir, name)) //nolint:gosec // G304: bounded repo template files
-		if rerr != nil {
-			return fmt.Errorf("%s/%s: %w", rel, name, rerr)
-		}
-		if werr := stageRoot.WriteFile(name, data, 0o600); werr != nil {
-			return werr
+		if err := stageTofuFile(stageRoot, srcDir, filepath.Base(e.Name()), rel, &hasVersions, &hasProviders, &hasTests); err != nil {
+			return false, err
 		}
 	}
 	if !hasVersions && !hasProviders {
 		stub := "terraform {\n  required_providers {\n    google = {\n      source  = \"hashicorp/google\"\n      version = \"~> 8.0\"\n    }\n  }\n}\n"
 		if werr := stageRoot.WriteFile("providers.tf", []byte(stub), 0o600); werr != nil {
-			return werr
+			return false, werr
 		}
 	}
-	return nil
+	return hasTests, nil
 }
 
 // checkTofuValidate stages each OpenTofu template directory with the canonical hash-locked provider file
@@ -365,8 +384,9 @@ func checkTofuValidate(ctx context.Context, root string, r runner.Runner) error 
 	}
 	for i, rel := range templateDirs {
 		stage := filepath.Join(tmp, fmt.Sprintf("t%d", i))
-		if err := stageTofuDir(filepath.Join(root, filepath.FromSlash(rel)), lockPath, stage, rel); err != nil {
-			return err
+		hasTests, serr := stageTofuDir(filepath.Join(root, filepath.FromSlash(rel)), lockPath, stage, rel)
+		if serr != nil {
+			return serr
 		}
 		if _, err := runCheckedTask(ctx, r, []string{"tofu", "-chdir=" + stage, "init", "-backend=false", "-input=false", "-lockfile=readonly", "-no-color"}, runner.RunOptions{
 			Dir:     root,
@@ -381,6 +401,15 @@ func checkTofuValidate(ctx context.Context, root string, r runner.Runner) error 
 			Timeout: 60 * time.Second,
 		}, rel+": tofu validate"); err != nil {
 			return err
+		}
+		if hasTests {
+			if _, err := runCheckedTask(ctx, r, []string{"tofu", "-chdir=" + stage, "test", "-no-color"}, runner.RunOptions{
+				Dir:     root,
+				Env:     env,
+				Timeout: 120 * time.Second,
+			}, rel+": tofu test"); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

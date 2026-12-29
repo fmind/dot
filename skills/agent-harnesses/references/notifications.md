@@ -13,9 +13,10 @@ Restart open harnesses after config changes.
 
 ### Zellij configuration
 
-- **Canonical source**: [dot_config/zellij/config.kdl](https://github.com/fmind/dot/blob/main/dot_config/zellij/config.kdl) enables `attention` desktop notifications (`needs_you`, `failed`, `done`) with command tracking and startup card.
-- **Protocol default**: It leaves `host_notification_protocol` at Zellij's default `"auto"` (omitting any override) so pane OSC alerts forward to Ghostty.
-- **PTY colors and bindings**: It forces `TERM "xterm-256color"` and binds attention navigation in `shared` mode so shortcuts work inside Locked mode (`Ctrl g`).
+- **Canonical source**: [dot_config/zellij/config.kdl](https://github.com/fmind/dot/blob/main/dot_config/zellij/config.kdl) sets `attention` with `idle_rule "watched"` and `track_commands true`.
+- It relies on Zellij defaults for `desktop_notifications`, `startup_card`, and `host_notification_protocol` (`"auto"`) so pane OSC alerts forward to Ghostty.
+- **PTY colors and bindings**: It forces `TERM "xterm-256color"` and binds `Alt i` (`GoToNextAttention`) and `Alt Shift i` (`ToggleSessionCard`) in `shared_among "normal" "locked"`.
+- It unbinds `Alt i` outside Normal and Locked modes and unbinds `Alt o` outside Locked mode.
 
 ### Inside Zellij (`OSC 7501` and `OSC 9;4`)
 

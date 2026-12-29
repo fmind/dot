@@ -31,14 +31,14 @@ trivy --config trivy.yaml image --skip-dirs '' --scanners '' --format cyclonedx 
 trivy --config trivy.yaml fs --tf-vars terraform.example.tfvars .
 ```
 
-### 2. Wire `security.yml` and periodic audits
+### 2. Wire `[tasks.secure]` and periodic audits
 
-- Run Trivy inline in `.github/workflows/security.yml` ([github/ci-cd](../../../github/references/ci-cd/GUIDE.md)), not hidden in `mise.toml`.
+- Run Trivy inside `[tasks.secure]` (called weekly in `security.yml` per [github/ci-cd](../../../github/references/ci-cd/GUIDE.md)).
 - Run periodic unfixed-CVE and `MEDIUM` misconfig audits under `umask 077` to a `0600` path outside the repo.
 
-```yaml
-- name: Scan IaC and non-uv locks with Trivy
-  run: trivy --quiet --config trivy.yaml fs .
+```toml
+# mise.toml [tasks.secure]
+run = ["trivy --quiet --config trivy.yaml fs ."]
 ```
 
 ```bash

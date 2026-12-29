@@ -7,7 +7,7 @@ description: "Set GitHub repo description, homepage, topics, merge policy, and s
 
 Set repository description, homepage, and topics via `gh` per [github](../../SKILL.md).
 
-Run the [settings baseline](references/settings-baseline.md) only for new solo-maintained repos or explicit settings passes, never on metadata-only requests.
+Run the [settings baseline](settings-baseline.md) only for new solo-maintained repos or explicit settings passes, never on metadata-only requests.
 
 ## Workflow
 
@@ -25,7 +25,7 @@ jq -nc '{names: ["tag1", "tag2", "tag3"]}' | gh api --method PUT "repos/$reposit
 ### 2. Verify live metadata
 
 - Re-read `gh repo view --json nameWithOwner,visibility,description,homepageUrl,repositoryTopics` to confirm changes.
-- Run [settings-baseline.md](references/settings-baseline.md) only when requested.
+- Run [settings-baseline.md](settings-baseline.md) only when requested.
 
 ## Gotchas
 

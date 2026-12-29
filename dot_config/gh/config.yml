@@ -1,5 +1,4 @@
 # Docs: https://cli.github.com/manual/gh_config
-
 aliases:
   co: pr checkout
   pv: pr view

@@ -34,7 +34,7 @@ goreleaser build --single-target --snapshot --clean -o dist/<slug>
 
 ### 4. Package managers, `ko` images, and libraries
 
-- **Homebrew and Scoop**: Configure `homebrew_casks:` and `scoops:` with `skip_upload: true` and no inline token so GoReleaser renders manifests locally for [cd-packages](../../../github/references/ci-cd/references/cd-packages.md#go-library-and-goreleaser-pipelines) to publish.
+- **Homebrew and Scoop**: Configure `homebrew_casks:` and `scoops:` with `skip_upload: true` and no inline token so GoReleaser renders manifests locally for [cd-packages](../../../github/references/ci-cd/cd-packages.md#go-library-and-goreleaser-pipelines) to publish.
 - **Container images**: Add `kos:` (`repositories`, `platforms`) for multi-arch distroless server images without a Dockerfile.
 - **Libraries**: Skip GoReleaser, tag `vX.Y.Z` (or `v2.0.0` with `/v2` suffix), and copy [cd-go-lib.yml](../../../github/references/ci-cd/templates/cd-go-lib.yml) to warm `proxy.golang.org` and `pkg.go.dev`.
 

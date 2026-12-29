@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -96,7 +97,7 @@ func resolveCompletionPath(ctx context.Context, r runner.Runner, home string) (p
 	if res.ReturnCode != 0 {
 		return cur, miseBin, nil
 	}
-	// Active mise tools come from `mise bin-paths`; exclude shims so inactive or retired shims are skipped.
+	// Active mise tools come from `mise bin-paths`. Exclude shims so inactive or retired shims are skipped.
 	base := stripDirFromPath(cur, miseShimsDir(home))
 	misePath := fsx.ParseMiseBinPaths(res.Stdout)
 	if misePath == "" {
@@ -227,7 +228,7 @@ func runOneCompletion(ctx context.Context, r runner.Runner, spec completionSpec,
 	if genErr != "" {
 		return completionOutcome{tool: spec.tool, failed: true, detail: genErr}, nil
 	}
-	if len(data) == 0 {
+	if len(bytes.TrimSpace(data)) == 0 {
 		return completionOutcome{tool: spec.tool, failed: true, detail: "empty completion output"}, nil
 	}
 	stage := filepath.Join(tmpDir, spec.tool+".fish")

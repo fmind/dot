@@ -25,6 +25,7 @@ XML_NS = "http://www.w3.org/XML/1998/namespace"
 NS_SEP = "\x01"
 MIN_FONT_PX = 12.0
 MAX_SVG_BYTES = 5 * 1024 * 1024
+MAX_SVG_DEPTH = 256
 MAX_VIEWBOX_DIM = 16384
 SYSTEM_SYMLINKS = frozenset({"/var", "/etc"})
 MAC_CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
@@ -65,12 +66,12 @@ CSS_PRES_ATTRS = frozenset(
         "stroke",
     }
 )
-UNSAFE_DTD_RE = re.compile(r"<!(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
+CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 CSS_URL_PREFIX_RE = re.compile(r"url\(\s*['\"]?\s*", re.IGNORECASE)
 CSS_UNSAFE_WORD_RE = re.compile(r"\\|@import|@font-face|(?:(?:-webkit-)?image-set|src)\s*\(", re.IGNORECASE)
 FONT_SIZE_DECL_RE = re.compile(r"font-size\s*:\s*([0-9.]+)(px|pt)?", re.IGNORECASE)
 FONT_SIZE_ATTR_RE = re.compile(r"^\s*([0-9.]+)(px|pt)?\s*$", re.IGNORECASE)
-BRAND_FONTS_RE = re.compile(r"(?:,\s*)?[\"']?Google Sans(?: Text| Code)?[\"']?(?:\s*,\s*|\s*)")
+BRAND_FONTS_RE = re.compile(r"(?:,\s*)?[\"']?Google Sans(?: Text| Code)?[\"']?(?:\s*,\s*|\s*)", re.IGNORECASE)
 FONT_FAMILY_DECL_RE = re.compile(r"(font-family\s*:\s*)([^;}]+)", re.IGNORECASE)
 
 
@@ -95,15 +96,17 @@ def _split_expat_name(name: str) -> tuple[str, str]:
     return "", name
 
 
-def _has_unsafe_pi(text: str) -> bool:
-    idx = 0
-    while (pos := text.find("<?", idx)) >= 0:
-        after = text[pos + 2 : pos + 7].lower()
-        is_xml = after.startswith("xml") and len(after) > 3 and after[3] in " \t\r\n?"
-        if not is_xml:
-            return True
-        idx = pos + 2
-    return False
+def _push_node(stack: list[_Node], root: list[_Node], name: str, attrs: dict[str, str]) -> None:
+    if len(stack) >= MAX_SVG_DEPTH:
+        raise _UnsafeXMLError(f"SVG nesting exceeds max depth ({MAX_SVG_DEPTH})")
+    ns, local = _split_expat_name(name)
+    node = _Node(ns=ns, local=local, attrs=dict(attrs))
+    if not stack:
+        root.append(node)
+    else:
+        stack[-1].children.append(node)
+        stack[-1].parts.append(node)
+    stack.append(node)
 
 
 def _parse_svg_tree(text: str) -> _Node:
@@ -118,14 +121,7 @@ def _parse_svg_tree(text: str) -> _Node:
         raise _UnsafeXMLError("XML processing instruction (such as <?xml-stylesheet?>) is forbidden in SVG files")
 
     def on_start(name: str, attrs: dict[str, str]) -> None:
-        ns, local = _split_expat_name(name)
-        node = _Node(ns=ns, local=local, attrs=dict(attrs))
-        if not stack:
-            root.append(node)
-        else:
-            stack[-1].children.append(node)
-            stack[-1].parts.append(node)
-        stack.append(node)
+        _push_node(stack, root, name, attrs)
 
     def on_end(_name: str) -> None:
         if stack:
@@ -150,7 +146,15 @@ def _parse_svg_tree(text: str) -> _Node:
 
 
 def _iter_text(node: _Node) -> str:
-    return "".join(part if isinstance(part, str) else _iter_text(part) for part in node.parts)
+    chunks: list[str] = []
+    stack: list[str | _Node] = [node]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            chunks.append(item)
+        else:
+            stack.extend(reversed(item.parts))
+    return "".join(chunks)
 
 
 def _strip_brand_font_value(val: str) -> str:
@@ -158,7 +162,7 @@ def _strip_brand_font_value(val: str) -> str:
         lambda m: ", " if m.group(0).strip().startswith(",") and m.group(0).strip().endswith(",") else "",
         val,
     )
-    return cleaned.strip(" ,\t\r\n")
+    return cleaned.strip(" ,\t\r\n") or "sans-serif"
 
 
 def _strip_css_font_families(css: str) -> str:
@@ -169,9 +173,13 @@ def _strip_css_font_families(css: str) -> str:
 
 
 def _has_xlink(node: _Node) -> bool:
-    if any(_split_expat_name(k)[0] == XLINK_NS for k in node.attrs):
-        return True
-    return any(_has_xlink(ch) for ch in node.children)
+    stack: list[_Node] = [node]
+    while stack:
+        cur = stack.pop()
+        if any(_split_expat_name(k)[0] == XLINK_NS for k in cur.attrs):
+            return True
+        stack.extend(cur.children)
+    return False
 
 
 def _format_attr(raw_name: str, val: str, *, strip_brand: bool) -> str:
@@ -192,29 +200,36 @@ def _format_attr(raw_name: str, val: str, *, strip_brand: bool) -> str:
     return f'{attr_name}="{html.escape(val, quote=True)}"'
 
 
-def _serialize_node(node: _Node, *, strip_brand: bool, is_root: bool, needs_xlink: bool) -> str:
-    attrs: list[str] = []
-    if is_root:
-        attrs.append(f'xmlns="{SVG_NS}"')
-        if needs_xlink:
-            attrs.append(f'xmlns:xlink="{XLINK_NS}"')
-    attrs.extend(_format_attr(k, v, strip_brand=strip_brand) for k, v in node.attrs.items())
-    attr_str = f" {' '.join(attrs)}" if attrs else ""
-    if not node.parts:
-        return f"<{node.local}{attr_str}/>"
-    is_style = strip_brand and node.local.lower() == "style"
-    body: list[str] = []
-    for part in node.parts:
-        if isinstance(part, _Node):
-            body.append(_serialize_node(part, strip_brand=strip_brand, is_root=False, needs_xlink=False))
-        else:
-            chunk = _strip_css_font_families(part) if is_style else part
-            body.append(html.escape(chunk, quote=False))
-    return f"<{node.local}{attr_str}>{''.join(body)}</{node.local}>"
-
-
 def _serialize_svg(root: _Node, *, strip_brand: bool) -> str:
-    return _serialize_node(root, strip_brand=strip_brand, is_root=True, needs_xlink=_has_xlink(root))
+    out: list[str] = []
+    needs_xlink = _has_xlink(root)
+    stack: list[tuple[_Node, bool] | str] = [(root, True)]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            out.append(item)
+            continue
+        node, is_root = item
+        attrs: list[str] = []
+        if is_root:
+            attrs.append(f'xmlns="{SVG_NS}"')
+            if needs_xlink:
+                attrs.append(f'xmlns:xlink="{XLINK_NS}"')
+        attrs.extend(_format_attr(k, v, strip_brand=strip_brand) for k, v in node.attrs.items())
+        attr_str = f" {' '.join(attrs)}" if attrs else ""
+        if not node.parts:
+            out.append(f"<{node.local}{attr_str}/>")
+            continue
+        out.append(f"<{node.local}{attr_str}>")
+        is_style = strip_brand and node.local.lower() == "style"
+        stack.append(f"</{node.local}>")
+        for part in reversed(node.parts):
+            if isinstance(part, _Node):
+                stack.append((part, False))
+            else:
+                chunk = _strip_css_font_families(part) if is_style else part
+                stack.append(html.escape(chunk, quote=False))
+    return "".join(out)
 
 
 def _plain_attr(node: _Node, name: str) -> str | None:
@@ -222,9 +237,15 @@ def _plain_attr(node: _Node, name: str) -> str | None:
 
 
 def _has_unsafe_css(block: str) -> bool:
-    if CSS_UNSAFE_WORD_RE.search(block):
-        return True
-    return any(match.end() >= len(block) or block[match.end()] != "#" for match in CSS_URL_PREFIX_RE.finditer(block))
+    for candidate in (block, CSS_COMMENT_RE.sub("", block)):
+        if CSS_UNSAFE_WORD_RE.search(candidate):
+            return True
+        if any(
+            match.end() >= len(candidate) or candidate[match.end()] != "#"
+            for match in CSS_URL_PREFIX_RE.finditer(candidate)
+        ):
+            return True
+    return False
 
 
 def _parse_viewbox(raw: str) -> tuple[float, float] | None:
@@ -247,15 +268,13 @@ def _parse_viewbox(raw: str) -> tuple[float, float] | None:
 
 def _collect_ids(root: _Node) -> dict[str, int]:
     counts: dict[str, int] = {}
-
-    def walk(node: _Node) -> None:
+    stack: list[_Node] = [root]
+    while stack:
+        node = stack.pop()
         nid = _plain_attr(node, "id")
         if nid:
             counts[nid] = counts.get(nid, 0) + 1
-        for child in node.children:
-            walk(child)
-
-    walk(root)
+        stack.extend(node.children)
     return counts
 
 
@@ -286,6 +305,9 @@ def _check_root_a11y(root: _Node, expected_width: float) -> list[str]:
 def _check_attr(tag: str, raw_name: str, val: str) -> list[str]:
     problems: list[str] = []
     ns, name = _split_expat_name(raw_name)
+    if ns and ns != XLINK_NS and not (ns == XML_NS and name in {"space", "lang"}):
+        attr_label = f"xml:{name}" if ns == XML_NS else f"{ns}:{name}"
+        problems.append(f"<{tag}> uses unsupported attribute namespace '{attr_label}'")
     low = name.lower()
     if low.startswith("on"):
         problems.append(f"<{tag}> has event-handler attribute '{name}'; remove executable content")
@@ -344,7 +366,7 @@ def _check_styles(tag: str, node: _Node) -> list[str]:
         if _has_unsafe_css(style_text):
             problems.append("<style> imports, escapes, embeds fonts, or loads non-fragment URLs; <img> drops them")
         css_parts.append(style_text)
-    css = "\n".join(css_parts)
+    css = CSS_COMMENT_RE.sub("", "\n".join(css_parts))
     for m in FONT_SIZE_DECL_RE.finditer(css):
         if m.end() < len(css) and css[m.end()] not in ";}! \t\r\n":
             continue
@@ -352,38 +374,40 @@ def _check_styles(tag: str, node: _Node) -> list[str]:
     return problems + _check_font_sizes(tag, sizes)
 
 
-def _walk_svg(node: _Node, problems: list[str]) -> None:
-    if node.ns and node.ns != SVG_NS:
-        problems.append(f"<{node.local}> uses non-SVG namespace '{node.ns}'; remove foreign XML content")
-    if node.local.lower() in FORBIDDEN_TAGS:
-        problems.append(f"<{node.local}> is ignored or unsafe when the SVG is embedded through <img>")
-    for k, v in node.attrs.items():
-        problems.extend(_check_attr(node.local, k, v))
-    problems.extend(_check_styles(node.local, node))
-    for ch in node.children:
-        _walk_svg(ch, problems)
+def _walk_svg(root: _Node, problems: list[str]) -> None:
+    stack: list[_Node] = [root]
+    while stack:
+        node = stack.pop()
+        if node.ns and node.ns != SVG_NS:
+            problems.append(f"<{node.local}> uses non-SVG namespace '{node.ns}'; remove foreign XML content")
+        if node.local.lower() in FORBIDDEN_TAGS:
+            problems.append(f"<{node.local}> is ignored or unsafe when the SVG is embedded through <img>")
+        for k, v in node.attrs.items():
+            problems.extend(_check_attr(node.local, k, v))
+        problems.extend(_check_styles(node.local, node))
+        stack.extend(reversed(node.children))
 
 
-def check_svg_text(text: str, expected_width: float) -> tuple[list[str], tuple[float, float] | None]:
-    """Validate SVG markup text and return findings plus parsed viewBox dimensions."""
+def _validate_svg_text(text: str, expected_width: float) -> tuple[list[str], tuple[float, float] | None, _Node | None]:
+    """Validate SVG markup text and return findings, viewBox dimensions, and parsed root."""
     problems: list[str] = []
-    if _has_unsafe_pi(text):
-        problems.append("XML processing instruction (such as <?xml-stylesheet?>) is forbidden in SVG files")
-    if UNSAFE_DTD_RE.search(text):
-        problems.append("<!DOCTYPE> or <!ENTITY> declaration is forbidden in SVG files")
-    if problems:
-        return problems, None
     try:
         root = _parse_svg_tree(text)
     except (expat.ExpatError, _UnsafeXMLError) as exc:
-        return [f"not well-formed XML: {exc}"], None
+        return [f"not well-formed XML: {exc}"], None, None
     if root.local != "svg":
-        return [f"root element is <{root.local}>, not <svg>"], None
+        return [f"root element is <{root.local}>, not <svg>"], None, None
     if root.ns != SVG_NS:
         problems.append(f'root <svg> needs xmlns="{SVG_NS}"')
     problems.extend(_check_root_a11y(root, expected_width))
     _walk_svg(root, problems)
-    return problems, _parse_viewbox(_plain_attr(root, "viewBox") or "")
+    return problems, _parse_viewbox(_plain_attr(root, "viewBox") or ""), root
+
+
+def check_svg_text(text: str, expected_width: float) -> tuple[list[str], tuple[float, float] | None]:
+    """Validate SVG markup text and return findings plus parsed viewBox dimensions."""
+    problems, vb, _ = _validate_svg_text(text, expected_width)
+    return problems, vb
 
 
 def _is_system_symlink(parent: Path) -> bool:
@@ -414,8 +438,9 @@ def _check_svg_stat(path: Path) -> str | None:
 
 
 def _non_system_parents(path: Path) -> list[Path]:
+    normalized = Path(os.path.abspath(path))  # noqa: PTH100 - resolve() would follow symlinked ancestors
     out: list[Path] = []
-    for parent in path.parents:
+    for parent in normalized.parents:
         if _is_system_symlink(parent):
             break
         out.append(parent)
@@ -505,14 +530,16 @@ def _screenshot(binary: str, source: Path, out: Path, size: tuple[int, int], pro
         raise RuntimeError(f"failed to render {source.name}: {tail[0]}")
 
 
-def _render_svg(path: Path, out_dir: Path, text: str, vb: tuple[float, float] | None) -> list[str]:
+def _render_svg(
+    path: Path, out_dir: Path, payload: tuple[str, tuple[float, float] | None, _Node], binary: str
+) -> list[str]:
+    text, vb, root = payload
     _check_render_dir(out_dir)
-    binary = _resolve_chrome()
     out_dir.mkdir(parents=True, exist_ok=True)
     w, h = vb if vb is not None else (960.0, 540.0)
     size = (max(1, min(math.ceil(w), MAX_VIEWBOX_DIM)), max(1, min(math.ceil(h), MAX_VIEWBOX_DIM)))
     stem = path.stem
-    fallback_text = _serialize_svg(_parse_svg_tree(text), strip_brand=True)
+    fallback_text = _serialize_svg(root, strip_brand=True)
     fb_problems, _ = check_svg_text(fallback_text, 0.0)
     if fb_problems:
         raise RuntimeError(f"fallback SVG failed safety validation: {fb_problems[0]}")
@@ -554,11 +581,17 @@ def _check_duplicate_stems(files: list[str]) -> str | None:
 
 
 def _run_render_step(
-    path: Path, render_dir: Path, payload: tuple[str, tuple[float, float] | None], *, as_json: bool
+    path: Path,
+    render_dir: Path,
+    payload: tuple[str, tuple[float, float] | None, _Node],
+    chrome_cache: list[str],
+    *,
+    as_json: bool,
 ) -> tuple[bool, list[str], list[str]]:
-    text, vb = payload
     try:
-        shots = _render_svg(path, render_dir, text, vb)
+        if not chrome_cache:
+            chrome_cache.append(_resolve_chrome())
+        shots = _render_svg(path, render_dir, payload, chrome_cache[0])
         if not as_json:
             for shot in shots:
                 sys.stdout.write(f"{path}: rendered {shot}\n")
@@ -569,12 +602,15 @@ def _run_render_step(
         return False, [f"render error: {exc}"], []
 
 
-def _check_one_file(item: str, width: float, render_dir: Path | None, *, as_json: bool) -> dict[str, Any]:
+def _check_one_file(
+    item: str, width: float, render_dir: Path | None, chrome_cache: list[str], *, as_json: bool
+) -> dict[str, Any]:
     path = Path(item)
     text, problems = _read_svg(path)
     vb: tuple[float, float] | None = None
+    root: _Node | None = None
     if text is not None:
-        problems, vb = check_svg_text(text, width)
+        problems, vb, root = _validate_svg_text(text, width)
     rec: dict[str, Any] = {"path": item, "passed": not problems, "findings": problems}
     if problems:
         if not as_json:
@@ -583,9 +619,9 @@ def _check_one_file(item: str, width: float, render_dir: Path | None, *, as_json
         return rec
     if not as_json:
         sys.stdout.write(f"{item}: ok\n")
-    if render_dir is None or text is None:
+    if render_dir is None or text is None or root is None:
         return rec
-    ok, findings, shots = _run_render_step(path, render_dir, (text, vb), as_json=as_json)
+    ok, findings, shots = _run_render_step(path, render_dir, (text, vb, root), chrome_cache, as_json=as_json)
     rec["passed"] = ok
     if findings:
         rec["findings"] = findings
@@ -604,9 +640,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         args = parser.parse_args(argv)
         if args.render is not None and (dup := _check_duplicate_stems(args.files)):
-            sys.stderr.write(f"{dup}\n")
+            if args.json:
+                sys.stdout.write(json.dumps({"passed": False, "error": dup, "files": []}) + "\n")
+                sys.stdout.flush()
+            else:
+                sys.stderr.write(f"{dup}\n")
             return 1
-        reports = [_check_one_file(item, args.width, args.render, as_json=args.json) for item in args.files]
+        chrome_cache: list[str] = []
+        reports = [
+            _check_one_file(item, args.width, args.render, chrome_cache, as_json=args.json) for item in args.files
+        ]
         failed = any(not rec["passed"] for rec in reports)
         if args.json:
             sys.stdout.write(json.dumps({"passed": not failed, "files": reports}) + "\n")

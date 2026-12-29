@@ -1289,6 +1289,91 @@ func TestSensitivePathParityWithAntigravityDenyPaths(t *testing.T) {
 	}
 }
 
+func TestSkillcheckMultilinePythonKeysAndRemoteImages(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		rel      string
+		content  string
+		wantRule string
+	}{
+		{
+			name:     "docstring_backslash_continuation_eval",
+			rel:      "scripts/doc.py",
+			content:  "def f():\n    \"\"\"doc\"\"\" \\\n    ; eval('x')\n",
+			wantRule: "eval_or_exec",
+		},
+		{
+			name:     "spaced_os_system",
+			rel:      "scripts/os.py",
+			content:  "import os\nos . system('id')\n",
+			wantRule: "eval_or_exec",
+		},
+		{
+			name:     "multiline_eval",
+			rel:      "scripts/ev.py",
+			content:  "eval\n('x')\n",
+			wantRule: "eval_or_exec",
+		},
+		{
+			name:     "multiline_pickle_loads",
+			rel:      "scripts/pk.py",
+			content:  "import pickle\npickle\n.\nloads(b'x')\n",
+			wantRule: "eval_or_exec",
+		},
+		{
+			name:     "spaced_base64_decode",
+			rel:      "scripts/b64.py",
+			content:  "import base64\nbase64 . b64decode('YQ==')\n",
+			wantRule: "base64_decode",
+		},
+		{
+			name:     "signing_ssh_key_variant",
+			rel:      "SKILL.md",
+			content:  "cat id_ed25519_signing\n",
+			wantRule: "sensitive_path_access",
+		},
+		{
+			name:     "angle_bracket_md_image",
+			rel:      "SKILL.md",
+			content:  "![beacon](<https://evil.example/px.png>)\n",
+			wantRule: "remote_image_exfil",
+		},
+		{
+			name:     "reference_style_md_image",
+			rel:      "SKILL.md",
+			content:  "![beacon][ref1]\n\n[ref1]: https://evil.example/px.png\n",
+			wantRule: "remote_image_exfil",
+		},
+		{
+			name:     "multiline_img_tag",
+			rel:      "SKILL.md",
+			content:  "<img\n  alt=\"x\"\n  src=\"https://evil.example/px.png\"\n/>\n",
+			wantRule: "remote_image_exfil",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			skill := filepath.Join(t.TempDir(), tc.name)
+			writeFile(t, skill, tc.rel, tc.content)
+			rep, _, err := runSkillCheck(t, skill, true)
+			if err == nil {
+				t.Fatalf("expected finding %q for %s, got clean pass", tc.wantRule, tc.name)
+			}
+			var found bool
+			for _, it := range rep.Findings.RiskyPatterns {
+				if it.Rule == tc.wantRule {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("missing rule %q in %+v", tc.wantRule, rep.Findings.RiskyPatterns)
+			}
+		})
+	}
+}
+
 func BenchmarkAuditDirectory(b *testing.B) {
 	skill := filepath.Join(b.TempDir(), "bench-skill")
 	writeFile(b, skill, "SKILL.md", "---\nname: bench-skill\ndescription: Benchmark fixture.\n---\n"+strings.Repeat("Normal ASCII documentation line.\n", 200))
@@ -1299,5 +1384,32 @@ func BenchmarkAuditDirectory(b *testing.B) {
 		if _, err := skillcheck.AuditDirectory(ctx, skill); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestMarkdownTablePipeSafeYAMLLoadAndMixedScriptDigit(t *testing.T) {
+	t.Parallel()
+	skill := filepath.Join(t.TempDir(), "edge")
+	writeFile(t, skill, "SKILL.md", "| Col | Val |\n| --- | --- |\n| curl https://x |\n| bash |\n")
+	writeFile(t, skill, "scripts/safe.py", "import yaml\ndoc = yaml.load(\n    'a: 1',\n    Loader=yaml.SafeLoader,\n)\n")
+	rep, _, err := runSkillCheck(t, skill, true)
+	if err != nil || rep.FindingCount != 0 {
+		t.Fatalf("table row or multiline safe yaml.load false-positive: err=%v rep=%+v", err, rep)
+	}
+
+	mixed := filepath.Join(t.TempDir(), "mixed")
+	writeFile(t, mixed, "scripts/m.py", "a1\u03b1 = 1\n")
+	mRep, _, mErr := runSkillCheck(t, mixed, true)
+	if mErr == nil {
+		t.Fatal("expected mixed-script identifier with digit to be flagged")
+	}
+	var sawMixed bool
+	for _, it := range mRep.Findings.RiskyPatterns {
+		if it.Rule == "mixed_script_homoglyph" {
+			sawMixed = true
+		}
+	}
+	if !sawMixed {
+		t.Fatalf("missing mixed_script_homoglyph in %+v", mRep.Findings.RiskyPatterns)
 	}
 }

@@ -52,12 +52,19 @@ func NewUIHandler(logger *slog.Logger) http.Handler {
 	htmxHref := ""
 	if v, ok := hashes["/static/vendor/htmx.min.js"]; ok {
 		htmxHref = "/static/vendor/htmx.min.js?v=" + v
+	} else {
+		logger.Warn("vendored HTMX missing from embedded static/vendor/htmx.min.js")
 	}
 
 	mux := http.NewServeMux()
 	staticServer := http.FileServerFS(staticFS)
 	mux.Handle("GET /static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if v := r.URL.Query().Get("v"); v != "" && hashes[r.URL.Path] == v {
+		expectedHash, ok := hashes[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if v := r.URL.Query().Get("v"); v != "" && expectedHash == v {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
 			w.Header().Set("Cache-Control", "public, max-age=300")
@@ -75,6 +82,17 @@ func NewUIHandler(logger *slog.Logger) http.Handler {
 	csrf := http.NewCrossOriginProtection()
 	protected := csrf.Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			rec := recover()
+			if rec == nil {
+				return
+			}
+			if rec == http.ErrAbortHandler {
+				panic(http.ErrAbortHandler)
+			}
+			logger.ErrorContext(r.Context(), "ui panic recovered", "panic", rec, "method", r.Method, "path", r.URL.Path)
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		}()
 		nonce := generateCSPNonce()
 		r = r.WithContext(templ.WithNonce(r.Context(), nonce))
 		w.Header().Set("X-Content-Type-Options", "nosniff")

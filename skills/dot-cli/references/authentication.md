@@ -25,7 +25,7 @@ gcloud services enable drive.googleapis.com docs.googleapis.com sheets.googleapi
 
 - **50-scope hard limit**: Google's consent screen hangs above 50 scopes, so `dot login workspace` bundles [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) scopes and rejects >50 total.
 - **Extra and temporary scopes**: Set `auth.workspace.extra_scopes` for persistent additions, or pass `--grant <scope>` once and revert via `dot login workspace --force` or `dot login github`.
-- **Forbidden scopes**: [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) blocks enterprise-admin GitHub scopes, `https://mail.google.com/`, and `cloud-platform`.
+- **Forbidden scopes**: [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) blocks enterprise-admin GitHub scopes, `https://mail.google.com/`, `cloud-platform`, and `gmail.settings.sharing`.
 
 ## GCP ADC
 

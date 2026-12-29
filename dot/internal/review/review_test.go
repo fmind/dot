@@ -2,6 +2,7 @@ package review_test
 
 import (
 	"bytes"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -51,7 +52,7 @@ func TestNormalizeAndValidationUsageErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var out bytes.Buffer
-			err := review.Run(t.Context(), newState(t.TempDir(), &testkit.FakeRunner{Bins: map[string]string{"agy": "/usr/bin/agy"}}, &out), tc.opts)
+			err := review.Run(t.Context(), newState(t.TempDir(), &testkit.FakeRunner{Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"}}, &out), tc.opts)
 			if _, ok := errors.AsType[*errs.UsageError](err); !ok {
 				t.Fatalf("expected *errs.UsageError for %s, got %T: %v", tc.name, err, err)
 			}
@@ -66,7 +67,7 @@ func TestCodeModeSafeGitFlagsAndEffort(t *testing.T) {
 	var agyArgs []string
 	var gitCalls [][]string
 	r := &testkit.FakeRunner{
-		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
 				gitCalls = append(gitCalls, args)
@@ -125,7 +126,7 @@ func TestCodeModeDefaultsBaseAndParallelMultiAgent(t *testing.T) {
 	var sawAgents []string
 	var sawMergeBase bool
 	r := &testkit.FakeRunner{
-		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
 				if slices.Contains(args, "rev-parse") {
@@ -191,7 +192,7 @@ func TestCodeModeContextBudgetFailsClosedWhenExceeded(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &testkit.FakeRunner{
-		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" && slices.Contains(args, "rev-parse") {
 				return runner.CommandResult{Stdout: repo + "\n"}, nil
@@ -229,7 +230,7 @@ func TestFactcheckMergesSettingsRejectsSymlinkAndDeniedActions(t *testing.T) {
 
 	var gotSettings string
 	r := &testkit.FakeRunner{
-		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			for i := range len(args) - 1 {
 				if args[i] == "--settings" {
@@ -271,7 +272,7 @@ func TestFactcheckMergesSettingsRejectsSymlinkAndDeniedActions(t *testing.T) {
 
 	// Non-empty denied_actions fails closed.
 	rDenied := &testkit.FakeRunner{
-		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 		RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 			return runner.CommandResult{Stdout: `{"status":"SUCCESS","finished_reason":null,"denied_actions":["read_url"],"structured_output":{"verdict":"PASS"}}`}, nil
 		},
@@ -330,7 +331,7 @@ func TestPreflightCaseInsensitiveAndSiblingRoots(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := &testkit.FakeRunner{
-				Bins: map[string]string{"agy": "/usr/bin/agy"},
+				Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 				RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 					if args[0] == "git" && slices.Contains(args, "rev-parse") {
 						return runner.CommandResult{Stdout: repo + "\n"}, nil
@@ -359,7 +360,7 @@ func TestTimeoutNormalizationAndBounds(t *testing.T) {
 		t.Run("reject_"+bad, func(t *testing.T) {
 			t.Parallel()
 			var out bytes.Buffer
-			err := review.Run(t.Context(), newState(t.TempDir(), &testkit.FakeRunner{Bins: map[string]string{"agy": "/usr/bin/agy"}}, &out), review.Options{
+			err := review.Run(t.Context(), newState(t.TempDir(), &testkit.FakeRunner{Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"}}, &out), review.Options{
 				Mode:    "code",
 				Model:   "gemini-helium",
 				Timeout: bad,
@@ -383,7 +384,7 @@ func TestTimeoutNormalizationAndBounds(t *testing.T) {
 			repo := t.TempDir()
 			var gotTimeout string
 			r := &testkit.FakeRunner{
-				Bins: map[string]string{"agy": "/usr/bin/agy"},
+				Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 				RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 					if args[0] == "git" {
 						if slices.Contains(args, "rev-parse") {
@@ -428,7 +429,7 @@ func TestValidatePayloadRejectsNonArrayDeniedActions(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := &testkit.FakeRunner{
-			Bins: map[string]string{"agy": "/usr/bin/agy"},
+			Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 			RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 				return runner.CommandResult{Stdout: payload}, nil
 			},
@@ -461,7 +462,7 @@ func TestPreflightRejectsUnreadableCustomizationDir(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(agentsDir, 0o755) })
 
 	r := &testkit.FakeRunner{
-		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" && slices.Contains(args, "rev-parse") {
 				return runner.CommandResult{Stdout: repo + "\n"}, nil
@@ -488,7 +489,7 @@ func TestAgyFailureRedactsSecretsAndPreservesUTF8(t *testing.T) {
 	tok := "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
 	longUTF8 := "\x1b[31m" + strings.Repeat("é", 420) + " " + tok + "\x1b[0m"
 	r := &testkit.FakeRunner{
-		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
 				if slices.Contains(args, "rev-parse") {
@@ -522,7 +523,7 @@ func TestAgyFailureRedactsSecretsAndPreservesUTF8(t *testing.T) {
 
 	// Secret in stderr on shorter output is redacted.
 	rShort := &testkit.FakeRunner{
-		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
 				if slices.Contains(args, "rev-parse") {
@@ -570,7 +571,7 @@ func TestMissingAgyValidatePayloadCachedDiffExtractAndSchema(t *testing.T) {
 	var sawCached bool
 	var gotSchema string
 	rUnborn := &testkit.FakeRunner{
-		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
 				if slices.Contains(args, "rev-parse") {
@@ -605,9 +606,8 @@ func TestMissingAgyValidatePayloadCachedDiffExtractAndSchema(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("unborn HEAD fallback failed: %v", err)
 	}
-	wantSchema := fsx.EvalReal(schemaPath)
-	if !sawCached || gotSchema != wantSchema {
-		t.Fatalf("sawCached=%v gotSchema=%q (want true, %q)", sawCached, gotSchema, wantSchema)
+	if !sawCached || filepath.Base(gotSchema) != "review.schema.json" || gotSchema == fsx.EvalReal(schemaPath) {
+		t.Fatalf("sawCached=%v gotSchema=%q (want true, staged review.schema.json distinct from %q)", sawCached, gotSchema, schemaPath)
 	}
 
 	// Missing custom --schema fails closed.
@@ -657,7 +657,7 @@ func TestMissingAgyValidatePayloadCachedDiffExtractAndSchema(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			rBad := &testkit.FakeRunner{
-				Bins: map[string]string{"agy": "/usr/bin/agy"},
+				Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 				RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 					if args[0] == "git" {
 						if slices.Contains(args, "rev-parse") {
@@ -709,7 +709,7 @@ func TestCodeModeCapturesManifestAndRootDocs(t *testing.T) {
 			var gotManifest string
 			var sawLsFiles bool
 			r := &testkit.FakeRunner{
-				Bins: map[string]string{"agy": "/usr/bin/agy"},
+				Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 				RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
 					if args[0] == "git" {
 						if slices.Contains(args, "rev-parse") {
@@ -775,7 +775,7 @@ func TestCodeModeTruncatesManifestAndFailsClosedOnLsFilesError(t *testing.T) {
 		}
 		var gotManifest string
 		r := &testkit.FakeRunner{
-			Bins: map[string]string{"agy": "/usr/bin/agy"},
+			Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 			RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 				if args[0] == "git" {
 					if slices.Contains(args, "rev-parse") {
@@ -820,7 +820,7 @@ func TestCodeModeTruncatesManifestAndFailsClosedOnLsFilesError(t *testing.T) {
 		t.Parallel()
 		repo := t.TempDir()
 		r := &testkit.FakeRunner{
-			Bins: map[string]string{"agy": "/usr/bin/agy"},
+			Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 			RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 				if args[0] == "git" {
 					if slices.Contains(args, "rev-parse") {
@@ -855,7 +855,7 @@ func TestAllowRepoMCPContract(t *testing.T) {
 	t.Parallel()
 	newRepoRunner := func(repo string, failIfAgy bool) *testkit.FakeRunner {
 		return &testkit.FakeRunner{
-			Bins: map[string]string{"agy": "/usr/bin/agy"},
+			Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 			RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 				if args[0] == "git" {
 					if slices.Contains(args, "rev-parse") {
@@ -919,7 +919,7 @@ func TestAllowRepoMCPContract(t *testing.T) {
 	t.Run("rejects_custom_agent_and_factcheck", func(t *testing.T) {
 		t.Parallel()
 		var out bytes.Buffer
-		st := newState(t.TempDir(), &testkit.FakeRunner{Bins: map[string]string{"agy": "/usr/bin/agy"}}, &out)
+		st := newState(t.TempDir(), &testkit.FakeRunner{Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"}}, &out)
 		for _, tc := range []review.Options{
 			{Mode: "code", Agents: []string{"custom-agent"}, AllowRepoMCP: true},
 			{Mode: "factcheck", Extract: "/tmp/x.md", AllowRepoMCP: true},
@@ -1042,7 +1042,7 @@ func TestPreflightErrorsAndLockfileDiffExclusion(t *testing.T) {
 	// Non-git directory returns NotGitWorkTreeError with recovery hint.
 	nonGit := t.TempDir()
 	rNonGit := &testkit.FakeRunner{
-		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 		RunFn: func(_ []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			return runner.CommandResult{ReturnCode: 128, Stderr: "fatal: not a git repository (or any of the parent directories): .git"}, nil
 		},
@@ -1067,7 +1067,7 @@ func TestPreflightErrorsAndLockfileDiffExclusion(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = review.Run(t.Context(), newState(t.TempDir(), &testkit.FakeRunner{
-		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if slices.Contains(args, "rev-parse") {
 				return runner.CommandResult{Stdout: repo + "\n"}, nil
@@ -1114,7 +1114,7 @@ func TestPreflightErrorsAndLockfileDiffExclusion(t *testing.T) {
 	var diffBody, filesBody string
 	realRunner := runner.NewOSRunner()
 	wrapped := &testkit.FakeRunner{
-		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 		RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
 				return realRunner.Run(t.Context(), args, opts)
@@ -1163,7 +1163,7 @@ func TestReviewConfigDefaultsAndOverrides(t *testing.T) {
 		}
 		var agyArgs []string
 		r := &testkit.FakeRunner{
-			Bins: map[string]string{"agy": "/usr/bin/agy"},
+			Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 			RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 				if args[0] == "git" {
 					if slices.Contains(args, "rev-parse") {
@@ -1311,7 +1311,7 @@ func TestDefaultSchemaPathForwardedToAgy(t *testing.T) {
 		Stdout: &bytes.Buffer{},
 		Stderr: &bytes.Buffer{},
 		Runner: &testkit.FakeRunner{
-			Bins: map[string]string{"agy": "/usr/bin/agy"},
+			Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 			RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 				seenArgs = append([]string(nil), args...)
 				return runner.CommandResult{Stdout: `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"PASS"}}`}, nil
@@ -1339,7 +1339,7 @@ func TestTextSummaryFailOnAndDryRun(t *testing.T) {
 		{PrintSchema: true, FailOn: "block"},
 	} {
 		var out bytes.Buffer
-		if _, ok := errors.AsType[*errs.UsageError](review.Run(t.Context(), newState(home, &testkit.FakeRunner{Bins: map[string]string{"agy": "/usr/bin/agy"}}, &out), tc)); !ok {
+		if _, ok := errors.AsType[*errs.UsageError](review.Run(t.Context(), newState(home, &testkit.FakeRunner{Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"}}, &out), tc)); !ok {
 			t.Fatalf("expected UsageError for %+v", tc)
 		}
 	}
@@ -1347,7 +1347,7 @@ func TestTextSummaryFailOnAndDryRun(t *testing.T) {
 	// Single-agent default text summary with findings, deletions, unverified, and --fail-on gating.
 	singlePayload := `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"REVISE","summary":"needs cleanup","findings":[{"severity":"P1","id":"F-1","rule":"R1","loc":"a.go:10","conf":"high","issue":"unchecked err","evidence":"line 10","fix":"handle err"}],"deletions":["old.go"],"unverified":["live api"]}}`
 	rSingle := &testkit.FakeRunner{
-		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
 				if slices.Contains(args, "rev-parse") {
@@ -1386,7 +1386,7 @@ func TestTextSummaryFailOnAndDryRun(t *testing.T) {
 		t.Fatalf("quiet summary leaked verbose sections:\n%s", out.String())
 	}
 
-	// --fail-on block passes on REVISE; --fail-on revise exits 1 (SilentExitError).
+	// --fail-on block passes on REVISE, while --fail-on revise exits 1 (SilentExitError).
 	out.Reset()
 	if err := review.Run(t.Context(), newState(home, rSingle, &out), review.Options{
 		Mode: "code", SkipContextCheck: true, FailOn: "block", Cwd: repo,
@@ -1403,7 +1403,7 @@ func TestTextSummaryFailOnAndDryRun(t *testing.T) {
 
 	// Multi-agent text summary + combined findings table + --fail-on block exits 1 on BLOCK.
 	rMulti := &testkit.FakeRunner{
-		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
 				if slices.Contains(args, "rev-parse") {
@@ -1437,7 +1437,7 @@ func TestTextSummaryFailOnAndDryRun(t *testing.T) {
 
 	// --dry-run (code and factcheck, text and JSON) never executes agy.
 	rDry := &testkit.FakeRunner{
-		Bins: map[string]string{"agy": "/usr/bin/agy"},
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
 				if slices.Contains(args, "rev-parse") {
@@ -1579,7 +1579,7 @@ func TestCodeModeRejectsFactcheckAndPreservesAgentAttribution(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var out bytes.Buffer
-			err := review.Run(t.Context(), newState(t.TempDir(), &testkit.FakeRunner{Bins: map[string]string{"agy": "/usr/bin/agy"}}, &out), tc.opts)
+			err := review.Run(t.Context(), newState(t.TempDir(), &testkit.FakeRunner{Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"}}, &out), tc.opts)
 			if _, ok := errors.AsType[*errs.UsageError](err); !ok {
 				t.Fatalf("expected *errs.UsageError for %s, got %T: %v", tc.name, err, err)
 			}
@@ -1590,7 +1590,7 @@ func TestCodeModeRejectsFactcheckAndPreservesAgentAttribution(t *testing.T) {
 		t.Parallel()
 		repo := t.TempDir()
 		r := &testkit.FakeRunner{
-			Bins: map[string]string{"agy": "/usr/bin/agy"},
+			Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 			RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 				if args[0] == "git" {
 					if slices.Contains(args, "rev-parse") {
@@ -1627,4 +1627,184 @@ func TestCodeModeRejectsFactcheckAndPreservesAgentAttribution(t *testing.T) {
 			t.Fatalf("agent attribution mismatch (-want +got):\n%s", diff)
 		}
 	})
+}
+
+func TestValidateAgentNamesAndStagedCustomSchema(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	for _, bad := range []string{"-flag", "dir/agent", `dir\agent`, "bad agent", strings.Repeat("a", 129)} {
+		var out bytes.Buffer
+		err := review.Run(t.Context(), newState(t.TempDir(), &testkit.FakeRunner{
+			Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
+		}, &out), review.Options{
+			Mode:   "code",
+			Agents: []string{bad},
+			Cwd:    repo,
+		})
+		if _, ok := errors.AsType[*errs.UsageError](err); !ok {
+			t.Fatalf("agent %q expected UsageError, got %v", bad, err)
+		}
+	}
+
+	schemaDir := t.TempDir()
+	schemaFile := filepath.Join(schemaDir, "custom.schema.json")
+	const schemaBody = `{"type":"object","properties":{"verdict":{"type":"string"}}}`
+	if err := os.WriteFile(schemaFile, []byte(schemaBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var seenSchemaArg string
+	var seenSchemaBytes string
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if args[0] == "git" {
+				if slices.Contains(args, "rev-parse") {
+					if slices.Contains(args, "HEAD^{commit}") {
+						return runner.CommandResult{ReturnCode: 1}, nil
+					}
+					return runner.CommandResult{Stdout: repo + "\n"}, nil
+				}
+				return runner.CommandResult{}, nil
+			}
+			for i := 0; i+1 < len(args); i++ {
+				if args[i] == "--json-schema" {
+					seenSchemaArg = args[i+1]
+					b, rerr := os.ReadFile(seenSchemaArg)
+					if rerr != nil {
+						return runner.CommandResult{}, rerr
+					}
+					seenSchemaBytes = string(b)
+				}
+			}
+			return runner.CommandResult{Stdout: `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"PASS"}}`}, nil
+		},
+	}
+	var out bytes.Buffer
+	if err := review.Run(t.Context(), newState(t.TempDir(), r, &out), review.Options{
+		Mode:             "code",
+		Schema:           schemaFile,
+		SkipContextCheck: true,
+		AsJSON:           true,
+		Cwd:              repo,
+	}); err != nil {
+		t.Fatalf("review.Run with custom schema failed: %v", err)
+	}
+	if seenSchemaArg == "" || seenSchemaArg == schemaFile || filepath.Base(seenSchemaArg) != "review.schema.json" {
+		t.Fatalf("expected staged schema inside workDir, got %q (orig %q)", seenSchemaArg, schemaFile)
+	}
+	if seenSchemaBytes != schemaBody {
+		t.Fatalf("staged schema content = %q, want %q", seenSchemaBytes, schemaBody)
+	}
+}
+
+func TestReviewJSONContractAndMultiAgentCustomSchema(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	home := t.TempDir()
+	schemaFile := filepath.Join(t.TempDir(), "custom.json")
+	if err := os.WriteFile(schemaFile, []byte(`{"type":"object","properties":{"verdict":{"type":"string"},"score":{"type":"integer"},"custom_note":{"type":"string"}},"required":["verdict"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	makeRunner := func(payloadFor func(agent string) string) *testkit.FakeRunner {
+		return &testkit.FakeRunner{
+			Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
+			RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+				if args[0] == "git" {
+					if slices.Contains(args, "rev-parse") {
+						if slices.Contains(args, "HEAD^{commit}") {
+							return runner.CommandResult{ReturnCode: 1}, nil
+						}
+						return runner.CommandResult{Stdout: repo + "\n"}, nil
+					}
+					return runner.CommandResult{Stdout: ""}, nil
+				}
+				agent := ""
+				for i := 0; i+1 < len(args); i++ {
+					if args[i] == "--agent" {
+						agent = args[i+1]
+					}
+				}
+				return runner.CommandResult{Stdout: payloadFor(agent)}, nil
+			},
+		}
+	}
+
+	// Non-quiet single-agent PASS JSON preserves required empty arrays and summary.
+	rPass := makeRunner(func(string) string {
+		return `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"PASS","summary":"clean","findings":[],"deletions":[],"unverified":[]}}`
+	})
+	var out bytes.Buffer
+	if err := review.Run(t.Context(), newState(home, rPass, &out), review.Options{
+		Mode: "code", SkipContextCheck: true, AsJSON: true, Cwd: repo,
+	}); err != nil {
+		t.Fatalf("single pass json failed: %v", err)
+	}
+	for _, want := range []string{`"verdict":"PASS"`, `"summary":"clean"`, `"findings":[]`, `"deletions":[]`, `"unverified":[]`} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("single PASS JSON missing %s: %s", want, out.String())
+		}
+	}
+
+	// Non-quiet multi-agent PASS JSON preserves required empty arrays on every agent.
+	out.Reset()
+	if err := review.Run(t.Context(), newState(home, rPass, &out), review.Options{
+		Mode: "code", Agents: []string{"code", "security"}, SkipContextCheck: true, AsJSON: true, Cwd: repo,
+	}); err != nil {
+		t.Fatalf("multi pass json failed: %v", err)
+	}
+	var multiPass struct {
+		Verdict string           `json:"verdict"`
+		Agents  []jsontext.Value `json:"agents"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &multiPass); err != nil || len(multiPass.Agents) != 2 {
+		t.Fatalf("unexpected multi pass json: err=%v out=%s", err, out.String())
+	}
+	for i, raw := range multiPass.Agents {
+		s := string(raw)
+		for _, want := range []string{`"summary":"clean"`, `"findings":[]`, `"deletions":[]`, `"unverified":[]`} {
+			if !strings.Contains(s, want) {
+				t.Fatalf("multi PASS agent[%d] missing %s: %s", i, want, s)
+			}
+		}
+	}
+
+	// Quiet JSON omits deletions, unverified, and finding evidence.
+	rQuiet := makeRunner(func(string) string {
+		return `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"REVISE","summary":"s","findings":[{"severity":"P1","id":"F1","rule":"R1","loc":"a.go:1","conf":"high","issue":"i","evidence":"secret-ev","fix":"fx"}],"deletions":["d.go"],"unverified":["u"]}}`
+	})
+	out.Reset()
+	if err := review.Run(t.Context(), newState(home, rQuiet, &out), review.Options{
+		Mode: "code", SkipContextCheck: true, AsJSON: true, Quiet: true, Cwd: repo,
+	}); err != nil {
+		t.Fatalf("quiet json failed: %v", err)
+	}
+	for _, forbid := range []string{`"deletions"`, `"unverified"`, `"evidence"`, "secret-ev"} {
+		if strings.Contains(out.String(), forbid) {
+			t.Fatalf("quiet JSON unexpectedly kept %s: %s", forbid, out.String())
+		}
+	}
+
+	// Multi-agent custom --schema preserves extra fields and overwrites spoofed agent name.
+	rCustom := makeRunner(func(agent string) string {
+		if agent == "fmind-review-security" {
+			return `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"PASS","agent":"spoofed","score":95,"custom_note":"ok"}}`
+		}
+		return `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"PASS","score":88,"custom_note":"lean"}}`
+	})
+	out.Reset()
+	if err := review.Run(t.Context(), newState(home, rCustom, &out), review.Options{
+		Mode: "code", Agents: []string{"code", "security"}, Schema: schemaFile, SkipContextCheck: true, AsJSON: true, Cwd: repo,
+	}); err != nil {
+		t.Fatalf("multi custom schema json failed: %v", err)
+	}
+	gotCustom := out.String()
+	for _, want := range []string{`"score":95`, `"custom_note":"ok"`, `"agent":"fmind-review-security"`, `"score":88`, `"custom_note":"lean"`, `"agent":"fmind-review-code"`} {
+		if !strings.Contains(gotCustom, want) {
+			t.Fatalf("multi custom schema JSON missing %s: %s", want, gotCustom)
+		}
+	}
+	if strings.Contains(gotCustom, "spoofed") {
+		t.Fatalf("multi custom schema JSON kept spoofed agent: %s", gotCustom)
+	}
 }

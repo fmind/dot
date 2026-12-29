@@ -7,11 +7,12 @@ description: "Inspect PostgreSQL and pgvector safely via psql and Cloud SQL Auth
 
 Inspect PostgreSQL and `pgvector` instances safely via `psql` without blocking traffic, hanging on pagers, or leaking credentials.
 
-Application pools, SQLAlchemy, and Alembic migrations live in [python/database](../../python/references/database.md), and vector schema design lives in [rag-and-vectors](../../agent-frameworks/references/rag-and-vectors.md).
+Application pools, SQLAlchemy, and Alembic migrations live in [python/database](../../python/references/database.md), Go drivers in [go/database-and-jobs](../../go/references/database-and-jobs.md), and vector schema design in [rag-and-vectors](../../agent-frameworks/references/rag-and-vectors.md).
 
 ## Safe Read-Only Invocation
 
 - Pin `-X` (skips `~/.psqlrc`), `-v ON_ERROR_STOP=1 --pset=pager=off`, and `PGOPTIONS` read-only plus statement (10s) and lock (2s) timeouts on every ad-hoc call.
+- PgBouncer transaction pooling rejects startup `PGOPTIONS`, so issue `SET LOCAL statement_timeout` inside the transaction instead.
 - Never pass passwords via `PGPASSWORD` or `postgresql://user:pass@...` on argv or history, preferring IAM auth or a `0600` `~/.pgpass` per [authentication](../../dot-cli/references/authentication.md#scoped-credentials).
 
 ```bash
@@ -31,7 +32,8 @@ PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=10000 -c loc
 
 ### 2. Inspect query plans safely
 
-- Wrap `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` in `BEGIN READ ONLY` and `ROLLBACK` so mutating DML never persists.
+- Wrap `SELECT` `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` in `BEGIN READ ONLY` and `ROLLBACK`.
+- Use plain `EXPLAIN` (without `ANALYZE`) for production DML, and run DML `EXPLAIN ANALYZE` inside `BEGIN ... ROLLBACK` only on staging.
 - Watch for sequential scans on large tables, row-estimate skew, high shared buffer reads, or disk temp spills.
 
 ### 3. Check active sessions, locks, bloat, and `pgvector` indexes

@@ -14,8 +14,8 @@ import (
 )
 
 var (
-	goToolReqCapslockRe = regexp.MustCompile(`(?m)\bgithub\.com/google/capslock\s+(v\d+\.\d+\.\d+)\b`)
-	goToolReqGovulnRe   = regexp.MustCompile(`(?m)\bgolang\.org/x/vuln\s+(v\d+\.\d+\.\d+)\b`)
+	goToolReqCapslockRe = regexp.MustCompile(`(?m)\bgithub\.com/google/capslock\s+(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b`)
+	goToolReqGovulnRe   = regexp.MustCompile(`(?m)\bgolang\.org/x/vuln\s+(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b`)
 )
 
 var canonicalTools = []string{
@@ -68,22 +68,35 @@ func isValidDotSource(dir string) bool {
 	return true
 }
 
-// ReadSingleLockedVersion returns the locked version string when lock contains exactly one entry for name.
-func ReadSingleLockedVersion(lock map[string]any, name string) string { //allow:dynamic-map decodes dynamic mise.toml and mise.lock TOML tables
-	tools, _ := lock["tools"].(map[string]any) //allow:dynamic-map decodes dynamic mise.toml and mise.lock TOML tables
-	entries, ok := tools[name].([]any)
-	if !ok || len(entries) != 1 {
-		return ""
-	}
-	entry, ok := entries[0].(map[string]any) //allow:dynamic-map decodes dynamic mise.toml and mise.lock TOML tables
-	if !ok {
-		return ""
-	}
-	ver, _ := entry["version"].(string)
-	return strings.TrimSpace(ver)
+// MiseLockEntry holds the version field from a `[[tools.<name>]]` entry in mise.lock.
+type MiseLockEntry struct {
+	Version string `toml:"version"`
 }
 
-// LoadCanonicalPins reads min_version, vars.govulncheck_version, and canonical tool pins from a dot source directory.
+// MiseLockDoc represents the subset of mise.lock needed for canonical version checks.
+type MiseLockDoc struct {
+	Tools map[string][]MiseLockEntry `toml:"tools"`
+}
+
+// ParseMiseLock decodes raw mise.lock TOML bytes into a typed MiseLockDoc.
+func ParseMiseLock(raw []byte) (MiseLockDoc, error) {
+	var doc MiseLockDoc
+	if err := toml.Unmarshal(raw, &doc); err != nil {
+		return MiseLockDoc{}, err
+	}
+	return doc, nil
+}
+
+// ReadSingleLockedVersion returns the locked version string when lock contains exactly one entry for name.
+func ReadSingleLockedVersion(lock MiseLockDoc, name string) string {
+	entries := lock.Tools[name]
+	if len(entries) != 1 {
+		return ""
+	}
+	return strings.TrimSpace(entries[0].Version)
+}
+
+// LoadCanonicalPins reads min_version, Go audit tool pins from dot/tools/*.mod, and canonical tool pins from a dot source checkout.
 func LoadCanonicalPins(source string) (CanonicalPins, error) {
 	if !isValidDotSource(source) {
 		hint := "Pass --source <dir> or set CHEZMOI_SOURCE_DIR to your fmind/dot checkout."
@@ -105,19 +118,14 @@ func LoadCanonicalPins(source string) (CanonicalPins, error) {
 	if err != nil {
 		return CanonicalPins{}, fmt.Errorf("read %s/mise.toml: %w", source, err)
 	}
-	var miseDoc map[string]any //allow:dynamic-map decodes dynamic mise.toml and mise.lock TOML tables
+	var miseDoc struct {
+		MinVersion string `toml:"min_version"`
+	}
 	if err := toml.Unmarshal(miseRaw, &miseDoc); err != nil {
 		return CanonicalPins{}, fmt.Errorf("parse %s/mise.toml: %w", source, err)
 	}
 	pins := CanonicalPins{Tools: make(map[string]string, len(canonicalTools))}
-	if mv, ok := miseDoc["min_version"].(string); ok {
-		pins.MinMiseVersion = strings.TrimSpace(mv)
-	}
-	if vars, ok := miseDoc["vars"].(map[string]any); ok { //allow:dynamic-map TOML config table decoded dynamically
-		if gv, ok := vars["govulncheck_version"].(string); ok {
-			pins.GovulncheckVersion = strings.TrimSpace(gv)
-		}
-	}
+	pins.MinMiseVersion = strings.TrimSpace(miseDoc.MinVersion)
 	if raw, err := rootFS.ReadFile(filepath.FromSlash("dot/tools/govulncheck.mod")); err == nil {
 		if m := goToolReqGovulnRe.FindSubmatch(raw); m != nil {
 			pins.GovulncheckVersion = string(m[1])
@@ -133,8 +141,8 @@ func LoadCanonicalPins(source string) (CanonicalPins, error) {
 	if err != nil {
 		return CanonicalPins{}, fmt.Errorf("read %s/mise.lock: %w", source, err)
 	}
-	var lockDoc map[string]any //allow:dynamic-map decodes dynamic mise.toml and mise.lock TOML tables
-	if err := toml.Unmarshal(lockRaw, &lockDoc); err != nil {
+	lockDoc, err := ParseMiseLock(lockRaw)
+	if err != nil {
 		return CanonicalPins{}, fmt.Errorf("parse %s/mise.lock: %w", source, err)
 	}
 	for _, tool := range canonicalTools {

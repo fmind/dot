@@ -263,7 +263,7 @@ func TestRunCLIInProcess(t *testing.T) {
 		t.Fatalf("trust check --json = (%q, %q, %d)", trustOut, trustErr, trustRC)
 	}
 
-	// dot review defaults to text errors; --json/-j emits structured JSON error envelopes.
+	// dot review defaults to text errors, while --json/-j emits structured JSON error envelopes.
 	for _, args := range [][]string{{"review", "--base", "-bad"}, {"review", "--mode", "bogus", "--model", "gemini-helium"}} {
 		rOut, rErr, rRC := execCLI(args...)
 		if rRC != 2 || rOut != "" || !strings.HasPrefix(rErr, "dot: ") || strings.HasPrefix(strings.TrimSpace(rErr), "{") {
@@ -403,7 +403,7 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 		return out.String(), errBuf.String(), code
 	}
 
-	// Global --color=always overrides NO_COLOR=1; invalid/conflicting combinations fail with exit 2.
+	// Global --color=always overrides NO_COLOR=1. Invalid/conflicting combinations fail with exit 2.
 	colorOut, colorErr, colorRC := execCLI("--color=always", "config")
 	if colorRC != 0 || colorErr != "" || !strings.Contains(colorOut, "\x1b[") {
 		t.Fatalf("--color=always config = (%q, %q, %d), want ANSI escapes and exit 0", colorOut, colorErr, colorRC)
@@ -446,8 +446,11 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 	if showTxt, showTxtErr, showTxtRC := execCLI("config", "show"); showTxtRC != 0 || showTxtErr != "" || !strings.Contains(showTxt, "defaults") {
 		t.Fatalf("config show = (%q, %q, %d)", showTxt, showTxtErr, showTxtRC)
 	}
-	if out, _, rc := execCLI("config", "--quiet"); rc != 2 || out != "" {
-		t.Fatalf("config --quiet without --check = (%q, %d), want empty/2", out, rc)
+	if out, errOut, rc := execCLI("config", "--quiet"); rc != 0 || errOut != "" || strings.Contains(out, "POLICY (READ-ONLY)") {
+		t.Fatalf("config --quiet = (%q, %q, %d), want exit 0 without policy table", out, errOut, rc)
+	}
+	if out, errOut, rc := execCLI("config", "show", "-q", "--json"); rc != 0 || errOut != "" || strings.Contains(out, `"policy"`) {
+		t.Fatalf("config show -q --json = (%q, %q, %d), want exit 0 without policy", out, errOut, rc)
 	}
 	chkOut, chkErr, chkRC := execCLI("config", "--check", "--json")
 	if chkRC != 0 || chkErr != "" || !strings.Contains(chkOut, `"status":"defaults"`) {
@@ -577,7 +580,7 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 	if rootHelp, _, rc := execCLI("--help"); rc != 0 ||
 		!strings.Contains(rootHelp, "(diff, mise, repo, skill)") ||
 		!strings.Contains(rootHelp, "(gcp, github, workspace)") ||
-		!strings.Contains(rootHelp, "(covcheck, github, gws, mise)") {
+		!strings.Contains(rootHelp, "(github, go, gws, mise)") {
 		t.Fatalf("root --help missing subcommand summaries: rc=%d\n%s", rc, rootHelp)
 	}
 	for _, tc := range []struct {
@@ -590,7 +593,7 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 		{[]string{"status", "--help"}, "[PATH...]"},
 		{[]string{"trust", "--help"}, "[PATH...|all]"},
 		{[]string{"review", "--help"}, "code, design, factcheck, human, project, security, uiux, visuals"},
-		{[]string{"tool", "covcheck", "--help"}, "Examples:"},
+		{[]string{"tool", "go", "covcheck", "--help"}, "Examples:"},
 		{[]string{"tool", "github", "baseline", "--help"}, "(default; no-op)"},
 		{[]string{"tool", "gws", "chat-body", "--help"}, "(default; no-op)"},
 		{[]string{"tool", "gws", "docs-text", "--help"}, "(default; no-op)"},
@@ -620,6 +623,21 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 	} {
 		if out, errOut, rc := execCLI(args...); rc != 2 || out != "" || !strings.Contains(errOut, "--config is not supported") {
 			t.Fatalf("dot %v = (%q, %q, %d), want --config usage error (exit 2)", args, out, errOut, rc)
+		}
+	}
+	for _, args := range [][]string{
+		{"-c", absentCfg, "tool", "github", "baseline", "owner/repo"},
+		{"-c", absentCfg, "tool", "go", "covcheck", "--json"},
+		{"-c", absentCfg, "tool", "gws", "chat-body", "-"},
+		{"-c", absentCfg, "secret", "list", "--json"},
+	} {
+		out, errOut, rc := execCLI(args...)
+		if rc != 2 || out != "" {
+			t.Fatalf("dot %v = (%q, %q, %d), want empty stdout and exit 2", args, out, errOut, rc)
+		}
+		var env report.ErrorEnvelope
+		if err := json.Unmarshal([]byte(errOut), &env); err != nil || env.ErrorCode != "usage_error" || !strings.Contains(env.Message, "--config is not supported") {
+			t.Fatalf("dot %v stderr = %q (err=%v, env=%+v), want JSON usage_error", args, errOut, err, env)
 		}
 	}
 	t.Setenv("DOT_CONFIG_PATH", absentCfg)

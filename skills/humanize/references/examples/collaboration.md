@@ -1,8 +1,3 @@
----
-name: collaboration
-description: "Teammate updates, humble pushback, and GitHub PR prose examples."
----
-
 # Teammate Updates, Pushback, and GitHub PR Examples
 
 Targets: lead with the takeaway, challenge humbly, link by human name, skip emojis, em dashes, praise openers, and chronological logs.

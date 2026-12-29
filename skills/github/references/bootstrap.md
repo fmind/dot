@@ -9,19 +9,19 @@ Canonical owner of repository tiers and shared scaffolding. Stack skills add sta
 
 ## Repository Tiers (Canonical Model)
 
-Public repos inherit community health files from `<owner>/.github` per [baseline](repository/references/settings-baseline.md#gotchas).
+Public repos inherit community health files from `<owner>/.github` per [baseline](repository/settings-baseline.md#gotchas).
 
-| Tier               | Typical repos                      | Local files and checks                                                                                                                                        | Opt-in layers                                                           |
-| :----------------- | :--------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ | :---------------------------------------------------------------------- |
-| **Lean / Solo**    | Scripts, private infra, small CLIs | `README.md`, `LICENSE`, lean `mise.toml`, optional `AGENTS.md`                                                                                                | Omit `dprint`, `lefthook`, `SECURITY`, `docs/`                          |
-| **Standard**       | Public CLIs, libraries, services   | [repo-core.toml](../../mise/templates/repo-core.toml), `ci`, `security`, `dependabot`, [acceptance](../../python/references/testing/references/acceptance.md) | `README.md`, plain `docs/*.md`, Releases notes                          |
-| **Complex / Team** | Multi-capability OSS, client apps  | Standard plus local [SECURITY.md](../templates/SECURITY.md) (15-25L)                                                                                          | [site](../../docs/references/site/GUIDE.md), `.agents/skills/`, `trivy` |
+| Tier               | Typical repos                      | Local files and checks                                                                                                                             | Opt-in layers                                                           |
+| :----------------- | :--------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------- |
+| **Lean / Solo**    | Scripts, private infra, small CLIs | `README.md`, `LICENSE`, lean `mise.toml`, `mise.lock`, `.betterleaks.toml`, optional `AGENTS.md`                                                   | Omit `dprint`, `lefthook`, `SECURITY`, `docs/`                          |
+| **Standard**       | Public CLIs, libraries, services   | [repo-core.toml](../../mise/templates/repo-core.toml), `ci`, `security`, `dependabot`, [acceptance](../../python/references/testing/acceptance.md) | `README.md`, plain `docs/*.md`, Releases notes                          |
+| **Complex / Team** | Multi-capability OSS, client apps  | Standard plus local [SECURITY.md](../templates/SECURITY.md) (15-25L)                                                                               | [site](../../docs/references/site/GUIDE.md), `.agents/skills/`, `trivy` |
 
 ### Opt-in gates
 
 - **Agent files**: Add `AGENTS.md` when earned, and `.agents/skills/` on the 2nd workflow (group `> 8`).
 - **Docs**: Start with `README.md`, add plain `docs/*.md` and [adr-rfc](../../docs/references/adr-rfc.md) when earned, and reserve [site](../../docs/references/site/GUIDE.md) for hosted multi-page sites.
-- **Scanners and tests**: Add `trivy` only for containers, IaC, or non-`uv` locks, and default tests to [pytest-claims](../../python/references/testing/references/acceptance.md), [go-claims](../../go/references/testing/references/acceptance.md), `tofu test`, Playwright, or dbt.
+- **Scanners and tests**: Add `trivy` only for containers, IaC, or non-`uv` locks, and default tests to [pytest-claims](../../python/references/testing/acceptance.md), [go-claims](../../go/references/testing/acceptance.md), `tofu test`, Playwright, or dbt.
 - **Team protections**: Protect `.github/`, `lefthook.yml`, `mise.toml`, and `pyproject.toml` with `CODEOWNERS` and branch protection.
 
 ## Workflow
@@ -50,4 +50,5 @@ gh repo create <owner>/<slug> --private --source . --push
 ## Documentation
 
 - [gh repo create manual](https://cli.github.com/manual/gh_repo_create)
+- [fmind-repositories](../../fmind-repositories/SKILL.md)
 - [Agent Skills](https://agentskills.io)

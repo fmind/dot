@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
 # Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
 # Cloud Run continuous deployment. Authentication uses Workload Identity
-# Federation; the workflow stores no service-account key.
+# Federation, so the workflow stores no service-account key.
 name: CD
 on:
   push:
@@ -18,6 +18,7 @@ env:
   # Each deploy moves this traffic tag to the new no-traffic candidate revision.
   CANDIDATE_TAG: candidate
   MISE_LOCKED: "1"
+  MISE_LOCKED_VERIFY_PROVENANCE: "1"
 jobs:
   ci:
     name: Validate tagged revision
@@ -47,12 +48,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install the project toolchain and image tools
+      - name: Install image tools
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           min_version: "2026.12.12"
           minimum_release_age: 2d
-          install_args: --locked
+          install_args: --locked -- cosign trivy
           cache: false
           # The project's mise.toml and mise.lock own the exact cosign and Trivy versions.
       - name: Authenticate to Google Cloud
@@ -64,7 +65,7 @@ jobs:
       - name: Install the pinned Cloud SDK
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         with:
-          # The action installs latest otherwise; keep it equal to gcloud_version below.
+          # The action installs latest otherwise. Keep it equal to gcloud_version below.
           version: 596.0.2
       - name: Configure Artifact Registry
         env:
@@ -86,7 +87,7 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           cache-binary: false
-      - name: Build and push the Python image
+      - name: Build and push the container image
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -132,11 +133,10 @@ jobs:
           env_vars: |
             HOST=0.0.0.0
             ENVIRONMENT=production
-          # Required by the Python database-backed starter; adapt to the app.
-          # Pin the Secret Manager version; rotation adds a version and redeploys.
-          secrets: |
-            DATABASE_URL=database-url:<version>
-          # Serving traffic stays on the current revision; the candidate is reachable only on its tag URL.
+          # Uncomment for database-backed services; pin the Secret Manager version (never latest).
+          # secrets: |
+          #   DATABASE_URL=database-url:<version>
+          # Serving traffic stays on the current revision. The candidate is reachable only on its tag URL.
           # --no-traffic fails on a service that does not exist yet: create it once by hand first.
           no_traffic: true
           tag: ${{ env.CANDIDATE_TAG }}
@@ -177,7 +177,7 @@ jobs:
           SERVICE_URL: ${{ steps.candidate.outputs.service_url }}
           ID_TOKEN: ${{ steps.probe_auth.outputs.id_token }}
         # Assert unauthenticated /health and /ready fail (401/403), then verify both with an invoker ID token.
-        run: printf '%s' "$ID_TOKEN" | python3 -I .github/scripts/probe-candidate.py --check-unauth --audience "$SERVICE_URL" --token-stdin "$CANDIDATE_URL"
+        run: printf '%s' "$ID_TOKEN" | bash .github/scripts/probe-candidate.sh --check-unauth --audience "$SERVICE_URL" --token-stdin "$CANDIDATE_URL"
       - name: Promote the verified revision
         id: promote
         env:

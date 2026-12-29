@@ -2,7 +2,7 @@
 # Docs: https://mise.jdx.dev/configuration.html
 
 [settings]
-# Locked installs verify lockfile checksums; provenance is verified at lock time (tasks mise-refresh enforces lockfile digests).
+# Locked installs verify lockfile checksums. Lock time verifies provenance (tasks mise-refresh enforces digests).
 # asdf plugins lack lockfile checksums.
 disable_backends = ["asdf"]
 disable_update_warning = true
@@ -16,7 +16,7 @@ locked_scopes = ["global"]
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 locked_require_checksum = true
-# 48h supply-chain cooldown for third-party upgrades; exempt first-party fmind tools.
+# 48h supply-chain cooldown for third-party upgrades. Exempt first-party fmind tools.
 minimum_release_age = "2d"
 minimum_release_age_excludes = ["github:fmind/brain-framework", "github:fmind/cli", "github:fmind/supagents"]
 # Auto-update mise weekly after the 48h minimum_release_age cooldown with signature verification (skipped in CI/non-interactive).
@@ -27,12 +27,13 @@ task.ls_global = false
 task.quiet = true
 
 [tool_alias]
-# aqua pins release checksums; vfox does not.
+# aqua pins release checksums, whereas vfox does not.
 neovim = "aqua:neovim/neovim"
 
 [env]
 AGENTS_CLI_TELEMETRY = "0"
 AWS_CLI_AGENT_TOOLKIT_HINT_DISABLED = "true"
+AZURE_CORE_COLLECT_TELEMETRY = "false"
 BF_BRAIN = "{{env.HOME}}/brain/fmind"
 CF_SEND_TELEMETRY = "0"
 CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS = "1"
@@ -56,14 +57,15 @@ RIPGREP_CONFIG_PATH = "{{env.HOME}}/.config/ripgrep/config"
 TRIVY_DISABLE_TELEMETRY = "true"
 TRIVY_SKIP_VERSION_CHECK = "true"
 
-# Global baseline: cross-project CLIs, harnesses, and core tools only; comment project tools kept global and non-obvious picks.
+# Global baseline: cross-project CLIs, harnesses, and core tools only.
+# Projects pin their own versions. Comment only non-obvious global picks.
 [tools]
-# eza ships no macOS release archives on GitHub; conda-forge binary has zero transitive deps.
+# eza ships no macOS release archives on GitHub. The conda-forge binary has zero transitive deps.
 "conda:eza" = { version = "latest", os = ["macos"] }
-# Neovim's Mason invokes unzip for .zip packages (stylua, tofu-ls); macOS ships /usr/bin/unzip.
+# Neovim's Mason invokes unzip for .zip packages (stylua, tofu-ls). macOS ships /usr/bin/unzip.
 "conda:unzip" = { version = "latest", os = ["linux"] }
-# github, not aqua: aqua names the binary docker-cli-plugin-docker-buildx, which Docker does not
-# discover; Docker plugins must be named docker-<name>. See colima below.
+# Use github, not aqua: aqua names the binary docker-cli-plugin-docker-buildx, which Docker
+# does not discover because plugins must be named docker-<name>. See colima below.
 "github:docker/buildx" = { version = "latest", os = ["macos"], bin = "docker-buildx" }
 "github:fmind/brain-framework" = "latest" # Plain-file second brain CLI (bf)
 "github:fmind/cli" = "latest" # Public portfolio and daily tech news CLI (fmind)
@@ -75,7 +77,7 @@ atuin = "latest"
 bat = "latest"
 betterleaks = "latest" # Secret scanning across repos and pre-commit hooks
 chezmoi = "latest"
-# macOS container runtime (Linux uses native Docker Engine); ~/.docker/config.json resolves Compose/Buildx via shims.
+# macOS container runtime (Linux uses native Docker Engine). ~/.docker/config.json resolves Compose/Buildx via shims.
 colima = { version = "latest", os = ["macos"] }
 copilot = "latest"
 delta = "latest"
@@ -90,25 +92,25 @@ fish = "latest"
 fzf = "latest"
 gcloud = "latest"
 gh = "latest"
-go = "1.27" # Scratch Go prototyping and project toolchains; projects pin their own
-golangci-lint = "latest" # Scratch Go linting and formatting; projects pin their own
+go = "1.27" # Scratch Go prototyping and project toolchains
+golangci-lint = "latest" # Scratch Go linting and formatting
 gotestsum = "latest" # Formatted Go test runner across projects
 jq = "latest"
 lazygit = "latest"
 lima = { version = "latest", os = ["macos"] }
 neovim = "latest"
-node = "lts" # Runtime for MCP servers and third-party npm CLIs only; active project authoring is Python and Go
+node = "lts" # Runtime for MCP servers and third-party npm CLIs only
 pi = "latest" # Minimal terminal coding agent (pi)
 python = "3.15"
 ripgrep = "latest"
-ruff = "latest" # Scratch Python linting/formatting outside projects; projects pin their own
+ruff = "latest" # Scratch Python linting and formatting outside projects
 shellcheck = "latest" # Shell linting matching ~/.config/shellcheckrc across projects
 shfmt = "latest" # Shell formatting across projects
 starship = "latest"
 tree-sitter = "latest" # Parser CLI backing nvim-treesitter (Linux binary requires glibc 2.39+)
 trivy = "latest" # Ad-hoc container and repo security scans across projects
-ty = "latest" # Editor LSP and ad-hoc Python type checking; projects pin their own
-typst = "latest" # Composed diagrams and standalone PDFs outside projects; projects pin their own
+ty = "latest" # Editor LSP and ad-hoc Python type checking
+typst = "latest" # Composed diagrams and standalone PDFs outside projects
 usage = "latest" # Powers mise CLI completions
 uv = "latest"
 vale = "latest" # Deterministic anti-slop prose linter across projects and drafts
@@ -120,9 +122,9 @@ zellij = "latest"
 zoxide = "latest"
 
 [tools."github:googleworkspace/cli"]
-# Community gws retained for multi-profile GOOGLE_WORKSPACE_CLI_CONFIG_DIR and deterministic scripts;
+# Community gws retained for multi-profile GOOGLE_WORKSPACE_CLI_CONFIG_DIR and deterministic scripts.
 # Google's official @googleworkspace/gwscli is single-account and dynamic-schema (interactive agent use).
-# Upstream ships glibc and musl assets side by side; select musl explicitly for portability.
+# Upstream ships glibc and musl assets side by side. Select musl explicitly for portability.
 version = "latest" # Google Workspace CLI (gws)
 
 [tools."github:googleworkspace/cli".platforms]

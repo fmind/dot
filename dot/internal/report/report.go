@@ -14,6 +14,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/term"
+
+	"github.com/fmind/dot/dot/internal/fsx"
 )
 
 var styles = map[string]string{
@@ -88,7 +90,7 @@ func IsReaderTTY(r io.Reader) bool {
 }
 
 // UseColorMode resolves whether ANSI styling should be emitted for w under mode.
-// ColorAlways overrides NO_COLOR and non-TTY streams; ColorNever overrides FORCE_COLOR and TTYs.
+// ColorAlways overrides NO_COLOR and non-TTY streams. ColorNever overrides FORCE_COLOR and TTYs.
 func UseColorMode(w io.Writer, mode ColorMode) bool {
 	if mode == ColorNever {
 		return false
@@ -109,14 +111,6 @@ func UseColorMode(w io.Writer, mode ColorMode) bool {
 		return false
 	}
 	return IsTTY(w)
-}
-
-// UseColor enables ANSI styling for interactive terminals, honoring --no-color, NO_COLOR, FORCE_COLOR, CLICOLOR_FORCE, CLICOLOR=0, and TERM=dumb.
-func UseColor(w io.Writer, noColor bool) bool {
-	if noColor {
-		return false
-	}
-	return UseColorMode(w, ColorAuto)
 }
 
 // Style wraps text in an ANSI SGR sequence when enabled and tone is known.
@@ -184,22 +178,17 @@ func WriteTable(w io.Writer, headers []string, rows [][]string, opts TableOption
 		mode = ColorAuto
 	}
 	color := UseColorMode(w, mode)
-	tty := IsTTY(w)
-	safeHeaders := headers
-	safeRows := rows
-	if tty || color {
-		safeHeaders = make([]string, len(headers))
-		for i, h := range headers {
-			safeHeaders[i] = SanitizeText(h)
+	safeHeaders := make([]string, len(headers))
+	for i, h := range headers {
+		safeHeaders[i] = SanitizeText(h)
+	}
+	safeRows := make([][]string, len(rows))
+	for rIdx, row := range rows {
+		clean := make([]string, len(row))
+		for cIdx, cell := range row {
+			clean[cIdx] = SanitizeText(cell)
 		}
-		safeRows = make([][]string, len(rows))
-		for rIdx, row := range rows {
-			clean := make([]string, len(row))
-			for cIdx, cell := range row {
-				clean[cIdx] = SanitizeText(cell)
-			}
-			safeRows[rIdx] = clean
-		}
+		safeRows[rIdx] = clean
 	}
 	widths := computeColWidths(safeHeaders, safeRows)
 	last := len(safeHeaders) - 1
@@ -240,14 +229,14 @@ func DisplayPathInHome(p, home string) string {
 	if home == "" {
 		return p
 	}
-	if rel, ok := relWithin(home, p); ok {
+	if rel, ok := fsx.RelWithin(home, p); ok {
 		if rel == "." {
 			return "~"
 		}
 		return filepath.Join("~", rel)
 	}
 	if resolved := resolveNoErr(home); resolved != "" && resolved != home {
-		if rel, ok := relWithin(resolved, p); ok {
+		if rel, ok := fsx.RelWithin(resolved, p); ok {
 			if rel == "." {
 				return "~"
 			}
@@ -263,14 +252,6 @@ func resolveNoErr(p string) string {
 		return ""
 	}
 	return r
-}
-
-func relWithin(base, target string) (string, bool) {
-	rel, err := filepath.Rel(base, target)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return "", false
-	}
-	return rel, true
 }
 
 // WriteJSON emits one deterministic UTF-8 JSON document (indented on interactive TTYs, compact on pipes and dumb terminals) followed by a newline.

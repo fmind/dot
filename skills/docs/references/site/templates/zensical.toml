@@ -29,7 +29,7 @@ nav = [
 variant = "modern"
 language = "en"
 features = [
-  "content.action.copy", # Copy as Markdown; requires llmstxt below
+  "content.action.copy", # Copy as Markdown (requires llmstxt below)
   "content.action.edit",
   "content.action.view",
   "content.code.copy",
@@ -80,12 +80,14 @@ pymdownx.details = {}
 pymdownx.highlight.anchor_linenums = true
 pymdownx.highlight.pygments_lang_class = true
 pymdownx.inlinehilite = {}
+pymdownx.mark = {}
 pymdownx.snippets.base_path = ["."]
 pymdownx.snippets.check_paths = true
 # Opt-in glossary tooltips (copy templates/abbreviations.md to includes/abbreviations.md):
 # abbr = {}
 # pymdownx.snippets.auto_append = ["includes/abbreviations.md"]
 pymdownx.tabbed.alternate_style = true
+pymdownx.tasklist = { custom_checkbox = true, clickable_checkbox = true }
 
 [project.markdown_extensions.pymdownx.superfences]
 # Native Mermaid fences (mirrored locally via privacy.assets_include below).
@@ -93,7 +95,7 @@ custom_fences = [
   { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
 ]
 
-# llms.txt index plus Markdown copies for agents; only listed pages get Copy as Markdown.
+# llms.txt index plus Markdown copies for agents. Only listed pages get Copy as Markdown.
 [project.plugins.llmstxt]
 markdown_description = "<description>"
 sections = { "Documentation" = ["*.md", "**/*.md"] }
@@ -102,7 +104,7 @@ sections = { "Documentation" = ["*.md", "**/*.md"] }
 [project.plugins.privacy]
 assets_include = ["fonts.googleapis.com/*", "fonts.gstatic.com/*", "unpkg.com/mermaid@*"]
 
-# Opt-in Python API reference (add `mkdocstrings-python` to dev deps; renders without importing):
+# Opt-in Python API reference (add `mkdocstrings-python` to dev deps, renders without importing):
 # [project.plugins.mkdocstrings.handlers.python]
 # paths = ["src"]
 #

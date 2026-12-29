@@ -4,20 +4,21 @@ if not vim.env.CC and vim.fn.executable("clang") == 1 then
   vim.env.CC = "clang"
 end
 
--- Neovim lacks built-in .tofu filetype detection required by LSPs and syntax highlighting.
+-- Neovim detects .tf as TinyFugue (tf) and lacks built-in .tofu detection required by LSPs and syntax highlighting.
 vim.filetype.add({
   extension = {
+    tf = "terraform",
     tofu = "opentofu",
   },
 })
-vim.treesitter.language.register("terraform", "opentofu")
+vim.treesitter.language.register("terraform", { "opentofu", "opentofu-vars" })
 
 return {
   {
     "nvim-treesitter/nvim-treesitter",
     opts = function(_, opts)
       if type(opts.ensure_installed) == "table" then
-        -- Drop unused JSX/TSX default; keep sql without lang.sql and add hcl/terraform for OpenTofu and kdl for Zellij.
+        -- Drop unused JSX/TSX default. Keep sql without lang.sql, add hcl/terraform for OpenTofu, kdl for Zellij, and mermaid for diagrams.
         local retired = { tsx = true }
         opts.ensure_installed = vim.tbl_filter(function(language)
           return not retired[language]

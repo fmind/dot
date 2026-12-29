@@ -30,7 +30,7 @@ if status is-interactive
     abbr -a d docker
     # e:zellij
     abbr -a e zellij
-    abbr -a ea "zellij a -c"
+    abbr -a ea "zellij a -bc"
     abbr -a ed "zellij d"
     abbr -a ek "zellij k"
     # f:bf
@@ -47,7 +47,6 @@ if status is-interactive
     abbr -a gor "go run"
     abbr -a gos "go test ./..."
     abbr -a got "go tool"
-    abbr -a gov "mise run vuln"
     abbr -a goz gotestsum
     # h:dot
     abbr -a h dot

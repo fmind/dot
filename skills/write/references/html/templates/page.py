@@ -229,11 +229,30 @@ def build_body() -> h.Element:
     ]
 
 
+SYSTEM_SYMLINKS = frozenset({"/var", "/etc"})
+
+
+def _is_system_symlink(parent: Path) -> bool:
+    return str(parent) in SYSTEM_SYMLINKS or (
+        sys.platform == "darwin" and parent.parent == Path("/") and parent.name == "tmp"
+    )
+
+
+def _check_no_symlink_ancestors(path: Path, label: str) -> None:
+    normalized = Path(os.path.abspath(path))  # noqa: PTH100 - resolve() would follow symlinked ancestors
+    for parent in normalized.parents:
+        if _is_system_symlink(parent):
+            break
+        if parent.is_symlink():
+            raise ValueError(f"Refusing symlinked {label} ancestor: {path}")
+
+
 def _escape_inline(text: str, tag: str) -> str:
-    return re.sub(rf"</({tag})", r"<\\/\1", text, flags=re.IGNORECASE).replace("<!--", r"<\!--")
+    return re.sub(rf"</({tag})", r"<\/\1", text, flags=re.IGNORECASE)
 
 
 def _write_atomic(path: Path, content: str) -> None:
+    _check_no_symlink_ancestors(path, "output")
     if path.is_symlink():
         raise ValueError(f"Refusing to overwrite symlinked output: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -260,11 +279,11 @@ def _resolve_theme(theme: str, plugin_ref: str) -> tuple[str, str, str, str]:
         css = (
             tw_path.read_text(encoding="utf-8")
             + "\n"
-            + (_THEME_PLUGIN_RE.sub(plugin_ref, daisy_css) if plugin_ref else daisy_css)
+            + (_THEME_PLUGIN_RE.sub(lambda _: plugin_ref, daisy_css) if plugin_ref else daisy_css)
         )
         return "fmind", css, BASE_RULES_FMIND, FMIND_FAVICON
     if theme == "neutral":
-        css = _THEME_PLUGIN_RE.sub(plugin_ref, NEUTRAL_THEME) if plugin_ref else NEUTRAL_THEME
+        css = _THEME_PLUGIN_RE.sub(lambda _: plugin_ref, NEUTRAL_THEME) if plugin_ref else NEUTRAL_THEME
         return "neutral", css, BASE_RULES_NEUTRAL, NEUTRAL_FAVICON
     custom = Path(theme)
     if custom.is_symlink() or not custom.is_file():
@@ -272,7 +291,12 @@ def _resolve_theme(theme: str, plugin_ref: str) -> tuple[str, str, str, str]:
     raw = custom.read_text(encoding="utf-8")
     match = _THEME_NAME_RE.search(raw)
     name = str(match.group(1)) if match else "custom"
-    return name, (_THEME_PLUGIN_RE.sub(plugin_ref, raw) if plugin_ref else raw), BASE_RULES_NEUTRAL, NEUTRAL_FAVICON
+    return (
+        name,
+        (_THEME_PLUGIN_RE.sub(lambda _: plugin_ref, raw) if plugin_ref else raw),
+        BASE_RULES_NEUTRAL,
+        NEUTRAL_FAVICON,
+    )
 
 
 def _compile_tailwind(scan_paths: list[Path], theme: str, daisyui_dir: Path | None) -> tuple[str, str, str]:
@@ -291,6 +315,10 @@ def _compile_tailwind(scan_paths: list[Path], theme: str, daisyui_dir: Path | No
             raise ValueError("tailwindcss-extra not found on PATH; pass --daisyui-dir with plain tailwindcss")
         daisy_ref, plugin_ref = '@plugin "daisyui"', ""
     theme_name, theme_css, font_rules, favicon = _resolve_theme(theme, plugin_ref)
+    for scan in scan_paths:
+        _check_no_symlink_ancestors(scan, "scan")
+        if scan.is_symlink() or not scan.exists():
+            raise ValueError(f"--scan path must exist and not be a symlink: {scan}")
     sources = "\n".join(f"@source {json.dumps(p.resolve().as_posix())};" for p in scan_paths)
     css_in = "\n".join(
         [
@@ -323,7 +351,7 @@ def _compile_tailwind(scan_paths: list[Path], theme: str, daisyui_dir: Path | No
 
 def build_app_js(spec: dict[str, Any]) -> str:
     """Emit the inline JavaScript snippet that renders the chart and modal."""
-    spec_json = _escape_inline(json.dumps(spec).replace("</", "<\\/"), "script")
+    spec_json = json.dumps(spec).replace("<", r"\u003c")
     return (
         "(() => {\n"
         f"  const spec = {spec_json};\n"
@@ -364,7 +392,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         theme_name, css, favicon = _compile_tailwind(scan_paths, args.theme, args.daisyui_dir)
         accent = args.accent or THEME_PRIMARY.get(args.theme, THEME_PRIMARY["neutral"])
         vega_js = _escape_inline(vlc.javascript_bundle("window.vegaEmbed = vegaEmbed;"), "script")
-        app_js = _escape_inline(build_app_js(build_chart_spec(accent=accent)), "script")
+        app_js = build_app_js(build_chart_spec(accent=accent))
         lang_esc = html.escape(args.lang, quote=True)
         theme_esc = html.escape(theme_name, quote=True)
         title_esc = html.escape(args.title, quote=True)

@@ -12,7 +12,7 @@ Shared red-green-refactor, characterization, diff-audit, operational-edge, and v
 ## Test Layers
 
 - **Unit and contract tests (`package <pkg>_test`)**: Prefer external `_test` packages to enforce public-API testing, keeping internal `package <pkg>` tests strictly for small private algorithms.
-- **Black-box acceptance tests ([acceptance](references/acceptance.md))**: Default on CLIs, HTTP APIs, web UIs, and MCP servers using real binaries in `t.TempDir()`, `httptest.NewServer`, or in-memory MCP transports.
+- **Black-box acceptance tests ([acceptance](acceptance.md))**: Default on CLIs, HTTP APIs, web UIs, and MCP servers using real binaries in `t.TempDir()`, `httptest.NewServer`, or in-memory MCP transports.
 
 ## Workflow
 
@@ -53,13 +53,12 @@ go test -fuzz=FuzzParse -fuzztime=30s ./...
 
 - **Table-driven tests**: Name cases clearly, use `t.Run(tc.name, ...)`, and include happy-path, boundary, and error-path rows.
 - **Permanent fuzz regressions**: Commit any crash inputs discovered under `testdata/fuzz/` so future `go test` runs replay them automatically.
-- **Acceptance specs (`go-claims`)**: Pair stdlib `-fuzz` (`testing.F`) for invariants (round-trips, diffs, parsers) with `github.com/fmind/go-claims` on `package <pkg>_test` ([acceptance](references/acceptance.md)).
-- **Black-box binary coverage (`GOCOVERDIR`)**: Compile acceptance binaries with `go build -cover` and run suites with `GOCOVERDIR=<dir>`.
-- **Merge coverage data**: Merge reports via `go tool covdata` to measure real CLI coverage without importing internals.
+- **Acceptance specs (`go-claims`)**: Pair stdlib `-fuzz` (`testing.F`) for invariants (round-trips, diffs, parsers) with `github.com/fmind/go-claims` on `package <pkg>_test` ([acceptance](acceptance.md)).
+- **Black-box binary coverage**: Run `dot tool go covcheck` (auto-detects module, runs `-race -cover`, enforces total and per-package floors), or fall back to `GOCOVERDIR` + `go tool covdata`.
 - **Optional JUnit and flake replay**: Pass `--junitfile tmp/junit.xml` in CI when needed, and never silence flakes with retries or sleeps.
 
 ## Documentation
 
 - [testing package](https://pkg.go.dev/testing)
 - [testing/synctest](https://pkg.go.dev/testing/synctest)
-- [acceptance](references/acceptance.md)
+- [acceptance](acceptance.md)

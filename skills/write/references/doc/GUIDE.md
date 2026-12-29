@@ -17,8 +17,8 @@ Ask the user to pick `.gdoc` or `.md` when unstated.
 
 On Drive updates, match the existing `mimeType` and convert only as a new sibling file.
 
-- **Standard `.gdoc` (`application/vnd.google-apps.document`)**: Styled Workspace briefs and reports authored via inline-styled HTML import or `documents.batchUpdate` ([gdoc.md](references/gdoc.md)).
-- **Native Markdown `.md` (`text/markdown`)**: Version-controlled pageless docs with native math, Markdown tables, and Base64 PNG figures ([dialect.md](references/dialect.md)).
+- **Standard `.gdoc` (`application/vnd.google-apps.document`)**: Styled Workspace briefs and reports authored via inline-styled HTML import or `documents.batchUpdate` ([gdoc.md](gdoc.md)).
+- **Native Markdown `.md` (`text/markdown`)**: Version-controlled pageless docs with native math, Markdown tables, and Base64 PNG figures ([dialect.md](dialect.md)).
 
 ## Workflow
 
@@ -43,7 +43,7 @@ vale --no-global --config ~/.config/vale/.vale.ini --output=JSON "$SCRATCH/repor
 ### 3. Upload or patch
 
 - Dry-run uploads first via `dot tool gws drive-upload`.
-- Patch existing `.gdoc` files with comments or suggestions via `documents.batchUpdate` instead of `drive.files.update` ([gdoc.md](references/gdoc.md#documentsbatchupdate)).
+- Patch existing `.gdoc` files with comments or suggestions via `documents.batchUpdate` instead of `drive.files.update` ([gdoc.md](gdoc.md#documentsbatchupdate)).
 
 ```bash
 # standard .gdoc from inline-styled HTML:
@@ -59,7 +59,7 @@ dot tool gws drive-upload "$SCRATCH/report.md" \
 ### 4. Read back and review
 
 - Verify uploaded content via `gws docs documents get` with `includeTabsContent: true` plus `dot tool gws docs-text`.
-- Export a layout PDF on substantive `.gdoc` reports via `drive.files.export`, run the [humanize pre-send gate](../../../humanize/SKILL.md#pre-send-gate), and return `[<Title>](https://docs.google.com/document/d/<FILE_ID>/edit)`.
+- Export a layout PDF on substantive `.gdoc` reports via `drive.files.export`, run the [humanize pre-send gate](../../../humanize/SKILL.md#align--pre-send-gate), and return `[<Title>](https://docs.google.com/document/d/<FILE_ID>/edit)`.
 
 ## Gotchas
 

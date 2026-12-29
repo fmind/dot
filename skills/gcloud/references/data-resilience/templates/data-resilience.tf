@@ -43,9 +43,10 @@ data "google_project" "current" {
 }
 
 resource "google_sql_database_instance" "primary" {
-  project             = var.project
-  name                = "${var.slug}-pg"
-  region              = var.region
+  project = var.project
+  name    = "${var.slug}-pg"
+  region  = var.region
+  # Align with local compose.yaml (pgvector PG18) or upgrade together when deploying pgvector.
   database_version    = "POSTGRES_17"
   deletion_protection = true
 

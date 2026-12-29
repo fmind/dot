@@ -32,10 +32,7 @@ var validDoctorGroups = []string{
 }
 
 func probeTimeoutFor(s *app.State) time.Duration {
-	if s != nil && s.Timeout > 0 {
-		return s.Timeout
-	}
-	return probeTimeout
+	return s.TimeoutOr(probeTimeout)
 }
 
 func parseOnlyGroups(raw []string) (map[string]bool, error) {
@@ -202,20 +199,7 @@ func contextBudgetResult(home string) CheckResult {
 	b := rep.Budgets["global"]
 	sb := rep.SubagentBudgets["global"]
 	if !rep.Passed {
-		var reasons []string
-		if !b.Passed {
-			reasons = append(reasons, fmt.Sprintf("context %d >= %d", b.EstimatedTokens, b.LimitExclusive))
-		}
-		if !sb.Passed {
-			reasons = append(reasons, fmt.Sprintf("subagents %d >= %d", sb.EstimatedTokens, sb.LimitExclusive))
-		}
-		if len(rep.Duplicates) > 0 {
-			reasons = append(reasons, fmt.Sprintf("%d duplicate skill(s)", len(rep.Duplicates)))
-		}
-		if len(rep.DuplicateSubagents) > 0 {
-			reasons = append(reasons, fmt.Sprintf("%d duplicate subagent(s)", len(rep.DuplicateSubagents)))
-		}
-		return CheckResult{Name: "context-budget", Status: "fail", Details: strings.Join(reasons, ", "), Condition: "exceeded"}
+		return CheckResult{Name: "context-budget", Status: "fail", Details: strings.Join(rep.FailureReasons("global"), ", "), Condition: "exceeded"}
 	}
 	if len(rep.Warnings) > 0 {
 		return CheckResult{Name: "context-budget", Status: "warn", Details: rep.Warnings[0], Condition: "warning"}

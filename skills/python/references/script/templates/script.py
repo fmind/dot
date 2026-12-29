@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --quiet --script
+#!/usr/bin/env -S uv run --quiet --no-project --script
 # /// script
 # requires-python = ">=3.15"
 # dependencies = []
@@ -64,7 +64,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         raise SystemExit(1) from error
     except Exception as error:
-        # Exception messages and traceback source lines can contain secrets; raise SystemExit(1) also satisfies BLE001.
+        # Exception messages and traceback source lines can contain secrets. raise SystemExit(1) also satisfies BLE001.
         sys.stderr.write("Error: Processing failed. Check the inputs; if it persists, report the failure.\n")
         raise SystemExit(1) from error
     return 0

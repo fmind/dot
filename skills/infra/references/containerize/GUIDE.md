@@ -7,7 +7,7 @@ description: "Build, scan, sign, and verify Python and Go container images with 
 
 Build reproducible, non-root Python and Go images locally, verify `@sha256:` digests, and push only when authorized.
 
-Owners: [docker](../docker/GUIDE.md), [trivy](../../../code-security/references/trivy/GUIDE.md), [cosign](../cosign.md), [cloud-run](../../../gcloud/references/cloud-run/GUIDE.md).
+Owners: [docker](../docker.md), [trivy](../../../code-security/references/trivy/GUIDE.md), [cosign](../cosign.md), [cloud-run](../../../gcloud/references/cloud-run/GUIDE.md).
 
 ## Workflow
 
@@ -34,7 +34,7 @@ docker run --rm --cap-drop=ALL --security-opt=no-new-privileges \
 ### 3. Push and sign when authorized
 
 - Pass explicit `--platform`, validate `containerimage.digest` matches `^sha256:[0-9a-f]{64}$`, and run [cosign release sequence](../cosign.md#release-sequence) per [cd-container.yml](../../../github/references/ci-cd/templates/cd-container.yml).
-- Clean task-owned artifacts per [cleanup](../docker/GUIDE.md#2-clean-up-task-artifacts).
+- Clean task-owned artifacts per [cleanup](../docker.md#3-clean-up-task-artifacts).
 
 ```bash
 docker buildx build --platform linux/amd64 --push --tag "$IMAGE_REPOSITORY:$TAG" --metadata-file tmp/image-metadata.json .

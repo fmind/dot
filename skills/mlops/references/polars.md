@@ -34,7 +34,7 @@ uv add 'pandera[polars]'
 - **scikit-learn**: Pass Polars directly, set `set_output(transform="polars")`, and pass `sparse_output=False` on `OneHotEncoder`.
 - **LightGBM**: Encode `pl.Categorical` columns before fitting because Arrow dictionary columns can abort with `SIGABRT`.
 - **DuckDB and pandas**: Query frames via `duckdb.sql("select ... from df").pl()` (requires `pyarrow`), calling `to_pandas()` only when required.
-- **Cloud storage**: Prefer `obstore` over `fsspec` for zero-copy Arrow and Parquet I/O per [object storage](../../python/references/jobs-and-storage.md).
+- **Cloud storage**: Prefer `obstore` over `fsspec` for zero-copy Arrow and Parquet I/O per [object storage](../../python/references/jobs-and-storage.md), noting its single-maintainer bus-factor risk.
 
 ### 4. Test deterministically
 

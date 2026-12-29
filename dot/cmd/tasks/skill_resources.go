@@ -33,9 +33,47 @@ var (
 	mdLinkTargetStripRe       = regexp.MustCompile(`\]\((?:<[^>\n]+>|[^)\n]*)\)`)
 	bareURLRe                 = regexp.MustCompile(`https?://\S+`)
 	ipv4Re                    = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}\b`)
-	volatileBodyVersionRe     = regexp.MustCompile(`(?i)(?:==\s*\d+\.\d+(?:\.\d+)?|@\d+\.\d+(?:\.\d+)?|\b(?:gemini|claude|gpt)-\d[\w.-]*|\$\d+(?:\.\d+)?\s*/\s*(?:1?[km]|gb|mo|hr|month|hour|token)\b|\bv?\d+\.\d+\.\d+\b)`)
+	volatileVersionRe         = regexp.MustCompile(`(?i)(?:==\s*\d+\.\d+(?:\.\d+)?|@\d+\.\d+(?:\.\d+)?|\b(?:gemini|claude|gpt)-\d[\w.-]*|\$\d+(?:\.\d+)?\s*/\s*(?:1?[km]|gb|mo|hr|month|hour|token)\b|\bv?\d+\.\d+\.\d+\b)`)
+	volatileRuntimeMinorRe    = regexp.MustCompile(`(?i)\b(?:python|go|node)\s+\d+\.\d+\b`)
 	allowedSemverConventionRe = regexp.MustCompile(`^v(?:0\.1\.0|[1-9]\d*\.0\.0)$`)
 )
+
+type fenceTracker struct {
+	char   byte
+	length int
+}
+
+// consume returns true when line is a fence marker or sits inside an open fenced block.
+func (f *fenceTracker) consume(line string) bool {
+	if m := fenceRe.FindStringSubmatchIndex(line); m != nil {
+		marker := line[m[2]:m[3]]
+		if f.length == 0 {
+			f.char, f.length = marker[0], len(marker)
+			return true
+		}
+		if marker[0] == f.char && len(marker) >= f.length && strings.TrimSpace(line[m[1]:]) == "" {
+			f.length = 0
+			return true
+		}
+	}
+	return f.length > 0
+}
+
+func isFrontmatterDelimiter(line string) bool {
+	return strings.TrimRight(line, " \t") == "---"
+}
+
+func hasVolatileVersion(text string) bool {
+	if volatileRuntimeMinorRe.MatchString(text) {
+		return true
+	}
+	for _, match := range volatileVersionRe.FindAllString(text, -1) {
+		if !allowedSemverConventionRe.MatchString(match) {
+			return true
+		}
+	}
+	return false
+}
 
 func relativePOSIX(root, p string) string {
 	rel, err := filepath.Rel(root, p)
@@ -98,21 +136,9 @@ func stripInlineCode(line string) string {
 
 func documentTargets(content string) []string {
 	var targets []string
-	var fenceChar byte
-	fenceLen := 0
+	var fences fenceTracker
 	for line := range strings.SplitSeq(content, "\n") {
-		if m := fenceRe.FindStringSubmatchIndex(line); m != nil {
-			marker := line[m[2]:m[3]]
-			if fenceLen == 0 {
-				fenceChar, fenceLen = marker[0], len(marker)
-				continue
-			}
-			if marker[0] == fenceChar && len(marker) >= fenceLen && strings.TrimSpace(line[m[1]:]) == "" {
-				fenceLen = 0
-				continue
-			}
-		}
-		if fenceLen > 0 {
+		if fences.consume(line) {
 			continue
 		}
 		if ref := mdRefDefRe.FindStringSubmatch(line); ref != nil {
@@ -289,11 +315,35 @@ func tokenCeilingFindings(rel, text string, limit int, label string) []string {
 	return nil
 }
 
+func markNonEmptyAncestors(dir, entryPath string, nonEmptyDirs map[string]struct{}) {
+	prefix := dir + string(filepath.Separator)
+	for ancestor := filepath.Dir(entryPath); ancestor != dir && strings.HasPrefix(ancestor, prefix); ancestor = filepath.Dir(ancestor) {
+		nonEmptyDirs[ancestor] = struct{}{}
+	}
+}
+
+func emptyResourceDirFindings(root string, allDirs, nonEmptyDirs map[string]struct{}) []string {
+	var emptyDirs []string
+	for d := range allDirs {
+		if _, has := nonEmptyDirs[d]; !has {
+			emptyDirs = append(emptyDirs, relativePOSIX(root, d))
+		}
+	}
+	slices.Sort(emptyDirs)
+	out := make([]string, 0, len(emptyDirs))
+	for _, rel := range emptyDirs {
+		out = append(out, rel+": empty directory is not allowed in skill package")
+	}
+	return out
+}
+
 func resourceFindings(root, skill, skillBody string, skillTargets []string, guidePaths, validSupagents map[string]struct{}) []string {
 	dir := filepath.Dir(skill)
 	relSkill := relativePOSIX(root, skill)
 	texts := map[string]string{skill: skillBody}
 	resources := make(map[string]struct{})
+	allDirs := make(map[string]struct{})
+	nonEmptyDirs := make(map[string]struct{})
 	var findings []string
 
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -301,11 +351,21 @@ func resourceFindings(root, skill, skillBody string, skillTargets []string, guid
 			findings = append(findings, fmt.Sprintf("%s: cannot inspect resource: %v", relativePOSIX(root, p), err))
 			return nil
 		}
-		if p == skill || d.Name() == "__pycache__" || strings.HasSuffix(d.Name(), ".pyc") || strings.HasSuffix(d.Name(), ".pyo") {
-			if d.IsDir() && d.Name() == "__pycache__" {
+		if p == skill {
+			return nil
+		}
+		lowerName := strings.ToLower(d.Name())
+		if d.Name() == "__pycache__" || strings.HasSuffix(lowerName, ".pyc") || strings.HasSuffix(lowerName, ".pyo") {
+			findings = append(findings, relativePOSIX(root, p)+": compiled Python bytecode or __pycache__ is not allowed in skill package")
+			if d.IsDir() {
 				return filepath.SkipDir
 			}
 			return nil
+		}
+		if d.IsDir() && p != dir {
+			allDirs[p] = struct{}{}
+		} else if p != dir {
+			markNonEmptyAncestors(dir, p, nonEmptyDirs)
 		}
 		entryFindings, ok := validateResourceEntry(root, dir, relSkill, p, texts, guidePaths, validSupagents)
 		findings = append(findings, entryFindings...)
@@ -315,6 +375,7 @@ func resourceFindings(root, skill, skillBody string, skillTargets []string, guid
 		return nil
 	})
 
+	findings = append(findings, emptyResourceDirFindings(root, allDirs, nonEmptyDirs)...)
 	reached := reachableResources(skill, texts, resources, skillTargets)
 	var unreachable []string
 	for p := range resources {
@@ -353,6 +414,9 @@ func validateResourceEntry(root, dir, relSkill, p string, texts map[string]strin
 		return []string{fmt.Sprintf("%s: non-regular resource %q is not allowed", relSkill, relPkg)}, false
 	}
 	var findings []string
+	if first == "references" && len(parentParts) > 1 && slices.Contains(parentParts[1:], "references") {
+		findings = append(findings, rel+": nested references/ directory is forbidden; keep sibling files flat under references/<guide>/")
+	}
 	if filepath.Base(p) == "SKILL.md" {
 		findings = append(findings, rel+": nested SKILL.md enters host discovery; use a guide instead")
 	}
@@ -377,37 +441,25 @@ func validateResourceEntry(root, dir, relSkill, p string, texts map[string]strin
 func volatileBodyVersionFindings(rel, content string) []string {
 	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
 	start := 0
-	if len(lines) > 0 && lines[0] == "---" {
+	if len(lines) > 0 && isFrontmatterDelimiter(lines[0]) {
 		for i := 1; i < len(lines); i++ {
-			if lines[i] == "---" {
+			if isFrontmatterDelimiter(lines[i]) {
 				start = i + 1
 				break
 			}
 		}
 	}
 	var findings []string
-	var fenceChar byte
-	fenceLen := 0
+	var fences fenceTracker
 	for idx := start; idx < len(lines); idx++ {
 		line := lines[idx]
-		if m := fenceRe.FindStringSubmatchIndex(line); m != nil {
-			marker := line[m[2]:m[3]]
-			if fenceLen == 0 {
-				fenceChar, fenceLen = marker[0], len(marker)
-				continue
-			}
-			if marker[0] == fenceChar && len(marker) >= fenceLen && strings.TrimSpace(line[m[1]:]) == "" {
-				fenceLen = 0
-				continue
-			}
-		}
-		if fenceLen > 0 {
+		if fences.consume(line) {
 			continue
 		}
 		cleaned := mdLinkTargetStripRe.ReplaceAllString(line, "]()")
 		cleaned = bareURLRe.ReplaceAllString(cleaned, "")
 		cleaned = ipv4Re.ReplaceAllString(cleaned, "")
-		for _, match := range volatileBodyVersionRe.FindAllString(cleaned, -1) {
+		for _, match := range volatileVersionRe.FindAllString(cleaned, -1) {
 			if allowedSemverConventionRe.MatchString(match) {
 				continue
 			}
@@ -419,33 +471,21 @@ func volatileBodyVersionFindings(rel, content string) []string {
 
 func lineDensityFindings(rel, rawText string) []string {
 	var findings []string
-	var fenceChar byte
-	fenceLen := 0
+	var fences fenceTracker
 	inFrontmatter := false
 	for idx, line := range strings.Split(strings.ReplaceAll(rawText, "\r\n", "\n"), "\n") {
-		if idx == 0 && line == "---" {
+		if idx == 0 && isFrontmatterDelimiter(line) {
 			inFrontmatter = true
 			continue
 		}
 		if inFrontmatter {
-			if line == "---" {
+			if isFrontmatterDelimiter(line) {
 				inFrontmatter = false
 			}
 			continue
 		}
-		if m := fenceRe.FindStringSubmatchIndex(line); m != nil {
-			marker := line[m[2]:m[3]]
-			if fenceLen == 0 {
-				fenceChar, fenceLen = marker[0], len(marker)
-				continue
-			}
-			if marker[0] == fenceChar && len(marker) >= fenceLen && strings.TrimSpace(line[m[1]:]) == "" {
-				fenceLen = 0
-				continue
-			}
-		}
 		trimmed := strings.TrimSpace(line)
-		if fenceLen > 0 || strings.HasPrefix(trimmed, "|") || strings.HasPrefix(trimmed, "<!--") {
+		if fences.consume(line) || strings.HasPrefix(trimmed, "|") || strings.HasPrefix(trimmed, "<!--") {
 			continue
 		}
 		visible := mdLinkTargetStripRe.ReplaceAllString(line, "]")

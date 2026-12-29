@@ -1,5 +1,5 @@
 // Docs: https://zellij.dev/documentation/swap-layouts
-// Tile new panes as equal vertical columns for wide screens; cycle to half-stacked with Ctrl b, Space.
+// Tile new panes as equal vertical columns for wide screens. Cycle to half-stacked with Ctrl b, Space.
 layout {
     default_tab_template {
         pane size=1 borderless=true {

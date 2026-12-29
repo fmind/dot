@@ -1,6 +1,6 @@
 # Docs: https://docs.astral.sh/uv/reference/settings/
 
-# mise owns the workstation interpreter; prefer it over uv-managed copies so pypi tool
+# mise owns the workstation interpreter. Prefer it over uv-managed copies so pypi tool
 # environments match every project venv. Keep exclude-newer per project in pyproject.toml
 # (or --exclude-newer on ad-hoc uvx/uv run): global uv.toml cutoffs are written into every
 # project's uv.lock and break `uv --locked` in CI and on other hosts.

@@ -274,20 +274,49 @@ func BuildReportWithGlobal(project string, global GlobalScope, home string) (Rep
 	}, nil
 }
 
+// FailureReasons formats failing budget ceilings and duplicate counts across the requested scopes
+// (defaulting to all present non-combined scopes when none are specified).
+func (r Report) FailureReasons(scopes ...string) []string {
+	if len(scopes) == 0 {
+		for _, sc := range []string{"global", "local"} {
+			if _, ok := r.Budgets[sc]; ok {
+				scopes = append(scopes, sc)
+			}
+		}
+	}
+	var reasons []string
+	for _, sc := range scopes {
+		prefix := ""
+		if len(scopes) > 1 {
+			prefix = sc + " "
+		}
+		if b, ok := r.Budgets[sc]; ok && !b.Passed {
+			reasons = append(reasons, fmt.Sprintf("%scontext %d >= %d", prefix, b.EstimatedTokens, b.LimitExclusive))
+		}
+		if sb, ok := r.SubagentBudgets[sc]; ok && !sb.Passed {
+			reasons = append(reasons, fmt.Sprintf("%ssubagents %d >= %d", prefix, sb.EstimatedTokens, sb.LimitExclusive))
+		}
+	}
+	if len(r.Duplicates) > 0 {
+		reasons = append(reasons, fmt.Sprintf("%d duplicate skill(s)", len(r.Duplicates)))
+	}
+	if len(r.DuplicateSubagents) > 0 {
+		reasons = append(reasons, fmt.Sprintf("%d duplicate subagent(s)", len(r.DuplicateSubagents)))
+	}
+	return reasons
+}
+
 // BuildGlobalReport computes discovery token budgets and duplicates for global ~/.agents roots only.
 func BuildGlobalReport(home string) (Report, error) {
-	globalAgents, globalSkills, globalSubagents, err := resolveGlobalRoots("", "", home)
+	global, err := LoadGlobalScope("", "", home)
 	if err != nil {
 		return Report{}, err
 	}
-	globalEntries, err := scopeEntries(globalAgents, globalSkills, globalSubagents, "global")
-	if err != nil {
-		return Report{}, err
-	}
-	dups := duplicateEntries(globalEntries, "skill")
-	dupSubs := duplicateEntries(globalEntries, "subagent")
+	unique := dedupeEntries(global.Entries)
+	dups := duplicateEntries(unique, "skill")
+	dupSubs := duplicateEntries(unique, "subagent")
 	totals := map[string]ScopeTotals{
-		"global": computeTotals(globalEntries),
+		"global": computeTotals(unique),
 	}
 	budgets := map[string]BudgetStatus{
 		"global": makeBudget(totals["global"].ContextEstimatedTokens, ContextTokenLimit),
@@ -304,7 +333,7 @@ func BuildGlobalReport(home string) (Report, error) {
 		Measurement: "ceil(characters / 4); portable estimate, not host tokenization or billing",
 		Coverage:    "Global shared roots only (~/.agents).",
 		Roots: map[string]RootPaths{
-			"global": {Agents: globalAgents, Skills: globalSkills, Subagents: globalSubagents},
+			"global": {Agents: global.Agents, Skills: global.Skills, Subagents: global.Subagents},
 		},
 		Totals:             totals,
 		Budgets:            budgets,
@@ -313,12 +342,29 @@ func BuildGlobalReport(home string) (Report, error) {
 		Duplicates:         dups,
 		DuplicateSubagents: dupSubs,
 		Warnings:           warnings,
-		Entries:            globalEntries,
+		Entries:            global.Entries,
 	}, nil
 }
 
 func writeContextOutput(s *app.State, rep Report, home string, opts Options) error {
 	if opts.AsJSON {
+		if opts.Quiet {
+			return report.WriteJSON(s.Stdout, struct {
+				Passed             bool                    `json:"passed"`
+				Budgets            map[string]BudgetStatus `json:"budgets"`
+				SubagentBudgets    map[string]BudgetStatus `json:"subagent_budgets"`
+				Duplicates         []DuplicateItem         `json:"duplicates,omitempty"`
+				DuplicateSubagents []DuplicateItem         `json:"duplicate_subagents,omitempty"`
+				Warnings           []string                `json:"warnings,omitempty"`
+			}{
+				Passed:             rep.Passed,
+				Budgets:            rep.Budgets,
+				SubagentBudgets:    rep.SubagentBudgets,
+				Duplicates:         rep.Duplicates,
+				DuplicateSubagents: rep.DuplicateSubagents,
+				Warnings:           rep.Warnings,
+			})
+		}
 		if !opts.Details {
 			rep.Entries = nil
 		}
@@ -366,6 +412,9 @@ func printReport(w io.Writer, rep Report, home string, details bool, colorMode r
 	}
 	if details {
 		return writeTopOffenders(w, rep, 0, colorMode)
+	}
+	if !rep.Passed {
+		return writeTopOffenders(w, rep, 5, colorMode)
 	}
 	return nil
 }

@@ -35,7 +35,8 @@ go test -tags server,purego -race -count=1 ./...
 - **Ignore and attributes**: Add `*_templ.go` and `static/vendor/` to `.ignore`, plus `*.templ text eol=lf` and binary image rules to `.gitattributes`.
 - **Asset separation**: Keep authored CSS in `assets/` and compiled or vendored output in `static/`.
 - **Large media**: Use `//go:embed static` only for small trees, and serve media-heavy assets from disk via `os.OpenRoot("static")`, `http.ServeContent`, and a SHA-256 manifest.
-- **CSRF and Strict CSP**: Wrap state-changing routes with `net/http.CrossOriginProtection`, and set `includeIndicatorStyles: false` in `htmx-config`.
+- **CSRF, HTML, and Tailwind floors**: Follow [web-frontend](../../../web-frontend/SKILL.md) and [tailwind](../../../web-frontend/references/tailwind.md), wrapping mutations with `net/http.CrossOriginProtection`.
+- Set hardened `htmx-config` (`allowEval`, `allowScriptTags`, `inlineScriptNonce`).
 - **Origin isolation**: Send `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` as `same-origin`.
 - **Nonce-based CSP**: Issue per-request nonces with `templ.WithNonce` / `templ.GetNonce` plus `'strict-dynamic'` (add `require-trusted-types-for 'script'` when custom JS touches DOM sinks).
 
@@ -63,6 +64,8 @@ tailwindcss -i assets/styles.css -o static/app.css --minify
 - [HTMX](https://htmx.org/)
 - [Tailwind CSS](https://tailwindcss.com/docs/installation/tailwind-cli)
 - [Wails v3](https://wails.io/)
+- [web-frontend](../../../web-frontend/SKILL.md)
+- [tailwind](../../../web-frontend/references/tailwind.md)
 - [http-api](../http-api/GUIDE.md)
 - [security-and-auth](../security-and-auth.md)
 - [cli](../cli/GUIDE.md)

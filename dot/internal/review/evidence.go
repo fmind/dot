@@ -3,6 +3,7 @@ package review
 import (
 	"context"
 	_ "embed"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ var defaultSchema []byte
 const (
 	maxManifestLines    = 2000
 	maxAgySettingsBytes = 1024 * 1024
+	largeDiffWarnBytes  = 512 * 1024
 	gitTimeout          = 30 * time.Second
 )
 
@@ -61,14 +63,10 @@ var (
 )
 
 func runGit(ctx context.Context, r runner.Runner, cwd string, args ...string) (runner.CommandResult, error) {
-	cmd := make([]string, 0, len(args)+9)
-	cmd = append(cmd, "git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.pager=cat", "-C", cwd)
-	cmd = append(cmd, args...)
-	return r.Run(ctx, cmd, runner.RunOptions{
-		UnsetEnv: runner.LocalGitEnvVars(),
-		Timeout:  gitTimeout,
-		Check:    false,
-	})
+	return runner.RunGit(ctx, r, cwd, runner.RunOptions{
+		Timeout: gitTimeout,
+		Check:   false,
+	}, args...)
 }
 
 func gitErrorDetail(res runner.CommandResult) string {
@@ -229,20 +227,19 @@ func captureEvidence(ctx context.Context, r runner.Runner, repoRoot, workDir, ba
 }
 
 func extractSettingsDeny(data []byte, settingsPath string) ([]string, error) {
-	var parsed map[string]any //allow:dynamic-map merges arbitrary host settings.json objects
+	var parsed struct {
+		Permissions struct {
+			Deny []any `json:"deny"`
+		} `json:"permissions"`
+	}
 	if err := json.Unmarshal(data, &parsed); err != nil {
 		return nil, fmt.Errorf("invalid JSON in %s: %w", settingsPath, err)
 	}
-	perms, ok := parsed["permissions"].(map[string]any) //allow:dynamic-map merges arbitrary host settings.json objects
-	if !ok {
+	if len(parsed.Permissions.Deny) == 0 {
 		return nil, nil
 	}
-	rawDeny, ok := perms["deny"].([]any)
-	if !ok {
-		return nil, nil
-	}
-	deny := make([]string, 0, len(rawDeny))
-	for _, item := range rawDeny {
+	deny := make([]string, 0, len(parsed.Permissions.Deny))
+	for _, item := range parsed.Permissions.Deny {
 		if s, ok := item.(string); ok {
 			deny = append(deny, s)
 		}
@@ -324,15 +321,15 @@ func resolveSchemaPath(customSchema, workDir string) (string, error) {
 	if len(data) > maxAgySettingsBytes {
 		return "", fmt.Errorf("schema file exceeds 1 MiB limit: %s", customSchema)
 	}
-	var obj map[string]any //allow:dynamic-map merges arbitrary host settings.json objects
-	if err := json.Unmarshal(data, &obj); err != nil || obj == nil {
+	var obj jsontext.Value
+	if err := json.Unmarshal(data, &obj); err != nil || obj.Kind() != '{' {
 		return "", fmt.Errorf("schema file must be a valid JSON object: %s", customSchema)
 	}
-	abs, err := fsx.RejectSymlinkChain(customSchema, "schema file")
-	if err != nil {
+	staged := filepath.Join(workDir, "review.schema.json")
+	if err := os.WriteFile(staged, data, 0o600); err != nil {
 		return "", err
 	}
-	return abs, nil
+	return staged, nil
 }
 
 func makeWorkDir(mode string) (string, error) {

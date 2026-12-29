@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-var nolintCommentRe = regexp.MustCompile(`^(?://|/\*)\s*nolint\b`)
+var nolintCommentRe = regexp.MustCompile(`^(?://|/\*)\s*(?:nolint|#nosec)\b`)
 
 func shouldInspectLine(line int, addedLines map[int]bool) bool {
 	return addedLines == nil || addedLines[line]

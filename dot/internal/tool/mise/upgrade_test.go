@@ -22,19 +22,35 @@ func TestParseOutdated(t *testing.T) {
 		"go": {"bump": "", "latest": "1.27.6"},
 		"empty": {"bump": " ", "latest": ""},
 		"npm:lighthouse": {"bump": "13.6.0", "latest": "13.6.0"},
+		"npm:@biomejs/biome": {"bump": "2.0.0", "latest": "2.0.0"},
 		"arbitre": {"bump": "3.2.0", "latest": "3.2.0"}
 	}`)
 	got, err := mise.ParseOutdated(raw, []string{" npm:lighthouse ", ""})
 	if err != nil {
 		t.Fatalf("ParseOutdated unexpected error: %v", err)
 	}
-	want := []string{"arbitre@3.2.0", "dprint@0.67.2", "go@1.27.6"}
+	want := []string{"arbitre@3.2.0", "dprint@0.67.2", "go@1.27.6", "npm:@biomejs/biome@2.0.0"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("ParseOutdated = %v, want %v", got, want)
 	}
 
 	if _, err := mise.ParseOutdated([]byte(`{invalid`), nil); err == nil {
 		t.Fatal("expected error for malformed JSON")
+	}
+	for _, bad := range []string{
+		`{"--flag":{"bump":"1.0.0"}}`,
+		`{"tool@1":{"bump":"1.0.0"}}`,
+		`{"@scope/pkg":{"bump":"1.0.0"}}`,
+		`{"npm:@scope/pkg@1.0":{"bump":"1.0.0"}}`,
+		`{"npm:@scope":{"bump":"1.0.0"}}`,
+		`{"tool":{"bump":"--evil"}}`,
+		`{"tool":{"bump":"1.0@2"}}`,
+		`{"bad name":{"bump":"1.0.0"}}`,
+		"{\"tool\":{\"bump\":\"1.0\\n2\"}}",
+	} {
+		if _, err := mise.ParseOutdated([]byte(bad), nil); err == nil {
+			t.Fatalf("expected error for malicious outdated JSON: %s", bad)
+		}
 	}
 }
 

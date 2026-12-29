@@ -82,7 +82,7 @@ func TestGoTelemetryTemplateConfiguresParentBasedRatioSampler(t *testing.T) {
 		"sdktrace.ParentBased",
 		"sdktrace.TraceIDRatioBased",
 		"OTEL_TRACES_SAMPLER_ARG",
-		"!(parsed > 0 && parsed <= 1)",
+		"!(parsed >= 0 && parsed <= 1)",
 		"groups",
 	} {
 		if !strings.Contains(text, want) {

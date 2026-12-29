@@ -118,7 +118,7 @@ func TestDotSecretInProcess(t *testing.T) {
 		t.Fatalf("--json=false after parse error = (%q, %q, %d), want plain-text exit 2", plainOut, plainErr, plainRC)
 	}
 
-	// --color=always overrides NO_COLOR; invalid and conflicting color flags fail closed; child args pass through.
+	// --color=always overrides NO_COLOR, invalid and conflicting color flags fail closed, and child args pass through.
 	cOut, cErr, cRC := execSecret("--color=always", "list")
 	if cRC != 0 || cErr != "" || !strings.Contains(cOut, "\x1b[") {
 		t.Fatalf("secret --color=always list = (%q, %q, %d), want ANSI escapes and exit 0", cOut, cErr, cRC)
@@ -211,7 +211,7 @@ func TestDotSecretInProcess(t *testing.T) {
 		t.Fatalf("--json=false override = (%q, %q, %d), want plain-text exit 1", jfOut, jfErr, jfRC)
 	}
 
-	// ls alias lists stored secrets; rm alias deletes stored secret cleanly.
+	// ls alias lists stored secrets and rm alias deletes them cleanly.
 	lsOut, lsErr, lsCode := execSecret("ls", "--json")
 	if lsCode != 0 || lsErr != "" || !strings.Contains(lsOut, `"mode":"list"`) || !strings.Contains(lsOut, `"SAMPLE_KEY"`) {
 		t.Fatalf("ls --json = (%q, %q, %d)", lsOut, lsErr, lsCode)

@@ -11,7 +11,7 @@ Default framework for new Python web APIs, microservices, and lightweight HTMX S
 
 ### 1. Bootstrap lean and declare direct imports
 
-- Follow [bootstrap](references/bootstrap.md) and skip `fastapi[standard]` or `[standard-no-fastapi-cloud-cli]`, which pull `uvicorn` and legacy `httpx`.
+- Follow [bootstrap](bootstrap.md) and skip `fastapi[standard]` or `[standard-no-fastapi-cloud-cli]`, which pull `uvicorn` and legacy `httpx`.
 - Keep `granian[reload]` in `--dev` only so `watchfiles` never ships in production images.
 - Declare direct imports like `pydantic`, `starlette`, and `opentelemetry-api` explicitly in `pyproject.toml`.
 

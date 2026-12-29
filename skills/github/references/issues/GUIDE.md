@@ -32,7 +32,7 @@ gh search issues '<problem in plain words>' -R <owner>/<repo> --search-type hybr
 ### 3. Deduplicate or draft multi-issue sets
 
 - Update an existing issue sharing the same outcome, retaining reproduction, acceptance criteria, dependencies, decisions, and proof while dropping stale logs and duplicate checklists.
-- For multiple findings or dependencies, follow the [backlog workflow](references/backlog.md), present drafts, and stop unless creation is authorized.
+- For multiple findings or dependencies, follow the [backlog workflow](backlog.md), present drafts, and stop unless creation is authorized.
 - For complex feature issues or PRDs, shape scope and metrics with [spec-prd](../../../docs/references/spec-prd.md).
 
 ### 4. Draft simple bodies and apply via `--body-file`

@@ -4,10 +4,7 @@ go 1.27
 
 ignore dist
 
-ignore claims
-
 require (
-	github.com/fmind/go-claims v0.6.0
 	github.com/google/go-cmp v0.7.0
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
@@ -19,5 +16,3 @@ require (
 	golang.org/x/term v0.49.0
 	golang.org/x/text v0.45.0
 )
-
-tool github.com/fmind/go-claims/cmd/go-claims

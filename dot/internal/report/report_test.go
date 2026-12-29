@@ -34,6 +34,14 @@ func TestWriteTablePlainStyledAndClipped(t *testing.T) {
 		t.Fatalf("plain =\n%q\nwant\n%q", plain.String(), wantPlain)
 	}
 
+	var dirtyPipe bytes.Buffer
+	if err := report.WriteTable(&dirtyPipe, []string{"H\x1b[31mDR"}, [][]string{{"row1\nrow2\x1b[2J"}}, report.TableOptions{ColorMode: report.ColorNever}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsRune(dirtyPipe.String(), '\x1b') || strings.Contains(dirtyPipe.String(), "row1\nrow2") {
+		t.Fatalf("piped WriteTable did not sanitize control chars/newlines: %q", dirtyPipe.String())
+	}
+
 	var styled testkit.TTYBuffer
 	err := report.WriteTable(&styled, []string{"NAME", "COUNT", "NOTE"}, rows, report.TableOptions{
 		RightCols: []int{1},
@@ -65,43 +73,43 @@ func TestUseColorStatusLineDisplayPathWriteJSON(t *testing.T) {
 	t.Setenv("CLICOLOR", "")
 	t.Setenv("TERM", "xterm-256color")
 
-	if report.UseColor(&bytes.Buffer{}, false) {
+	if report.UseColorMode(&bytes.Buffer{}, report.ColorAuto) {
 		t.Fatal("pipe should not use color")
 	}
-	if !report.UseColor(&testkit.TTYBuffer{}, false) {
+	if !report.UseColorMode(&testkit.TTYBuffer{}, report.ColorAuto) {
 		t.Fatal("tty should use color")
 	}
 	t.Setenv("CLICOLOR", "0")
-	if report.UseColor(&testkit.TTYBuffer{}, false) {
+	if report.UseColorMode(&testkit.TTYBuffer{}, report.ColorAuto) {
 		t.Fatal("CLICOLOR=0 should disable color on tty")
 	}
 	t.Setenv("FORCE_COLOR", "1")
-	if !report.UseColor(&testkit.TTYBuffer{}, false) {
+	if !report.UseColorMode(&testkit.TTYBuffer{}, report.ColorAuto) {
 		t.Fatal("FORCE_COLOR=1 should override CLICOLOR=0")
 	}
 	t.Setenv("FORCE_COLOR", "")
 	t.Setenv("CLICOLOR_FORCE", "1")
-	if !report.UseColor(&testkit.TTYBuffer{}, false) {
+	if !report.UseColorMode(&testkit.TTYBuffer{}, report.ColorAuto) {
 		t.Fatal("CLICOLOR_FORCE=1 should override CLICOLOR=0")
 	}
 	t.Setenv("CLICOLOR_FORCE", "")
-	if report.UseColor(&testkit.TTYBuffer{}, true) {
-		t.Fatal("--no-color should disable color")
+	if report.UseColorMode(&testkit.TTYBuffer{}, report.ColorNever) {
+		t.Fatal("ColorNever should disable color")
 	}
 	t.Setenv("CLICOLOR", "")
 	t.Setenv("TERM", "dumb")
-	if report.UseColor(&testkit.TTYBuffer{}, false) {
+	if report.UseColorMode(&testkit.TTYBuffer{}, report.ColorAuto) {
 		t.Fatal("TERM=dumb should disable color")
 	}
 	t.Setenv("FORCE_COLOR", "1")
-	if !report.UseColor(&bytes.Buffer{}, false) {
+	if !report.UseColorMode(&bytes.Buffer{}, report.ColorAuto) {
 		t.Fatal("FORCE_COLOR should enable color")
 	}
-	if report.UseColor(&bytes.Buffer{}, true) {
-		t.Fatal("--no-color should override FORCE_COLOR")
+	if report.UseColorMode(&bytes.Buffer{}, report.ColorNever) {
+		t.Fatal("ColorNever should override FORCE_COLOR")
 	}
 	t.Setenv("NO_COLOR", "1")
-	if report.UseColor(&testkit.TTYBuffer{}, false) {
+	if report.UseColorMode(&testkit.TTYBuffer{}, report.ColorAuto) {
 		t.Fatal("NO_COLOR should disable color")
 	}
 

@@ -1,6 +1,6 @@
 # Docs: https://opentofu.org/docs/language/settings/
 terraform {
-  # OpenTofu reads this same block; the constraint tracks the tested minor.
+  # OpenTofu reads this same block. The constraint tracks the tested minor.
   required_version = ">= 1.13"
 
   required_providers {
@@ -11,7 +11,7 @@ terraform {
   }
 
   # Remote state on GCS: ships commented so a fresh scaffold stays local-green.
-  # Create the bucket once; back up state before a reviewed tofu init -migrate-state:
+  # Create the bucket once. Back up state before a reviewed tofu init -migrate-state:
   #   gcloud storage buckets create gs://<project>-tofu-state --project=<project> --location=<region> --uniform-bucket-level-access --public-access-prevention
   #   gcloud storage buckets update gs://<project>-tofu-state --project=<project> --versioning
   # backend "gcs" {

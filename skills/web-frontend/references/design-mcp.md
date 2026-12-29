@@ -26,7 +26,7 @@ Pair Google's two managed remote MCP servers with [ui-design](ui-design/GUIDE.md
 
 ### Register per web repository
 
-- Add both servers only in a web repo's `.agents/mcp_config.json` per [mcp-setup](../../agent-harnesses/references/mcp-setup.md) so non-web sessions avoid loading extra tool schemas.
+- Add both servers only in the repo's host MCP config (`.agents/mcp_config.json`, `.mcp.json`, or `.pi/mcp.json`) per [mcp-setup](../../agent-harnesses/references/mcp-setup.md) so non-web sessions avoid extra tool schemas.
 - Launch the coding host through `dot secret exec STITCH_API_KEY -- agy` per [authentication](../../dot-cli/references/authentication.md#scoped-credentials) so `${STITCH_API_KEY}` resolves in memory without storing secrets in files or chat.
 - Send only synthetic copy and public brand tokens to remote Stitch or Design MCP endpoints, never private customer data or credentials.
 
@@ -56,10 +56,9 @@ curl -sS --max-time 10 -X POST "https://design.googleapis.com/mcp" \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 
-dot secret exec STITCH_API_KEY -- sh -c 'curl -sS --max-time 10 -X POST "https://stitch.googleapis.com/mcp" \
+dot secret exec STITCH_API_KEY -- sh -c 'printf "header = \"X-Goog-Api-Key: %s\"\n" "$STITCH_API_KEY" | curl -sS --max-time 10 -K - -X POST "https://stitch.googleapis.com/mcp" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
-  -H "X-Goog-Api-Key: $STITCH_API_KEY" \
   -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}"'
 ```
 

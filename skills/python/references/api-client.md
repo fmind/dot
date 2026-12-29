@@ -28,7 +28,7 @@ uv tree --invert --package httpx
 ### 2. Bound pagination and retry cleanly
 
 - Cap pages, records, response bytes, concurrency, attempts, and total monotonic deadline per [engineering/api-design](../../engineering/references/api-design.md#client-resilience-and-egress).
-- Default to a ~15-line stdlib retry loop as shown in the [retry example](craft/references/examples.md#3-bounded-stdlib-retry--deadline-loop-on-httpx2).
+- Default to a ~15-line stdlib retry loop as shown in the [retry example](craft/examples.md#3-bounded-stdlib-retry--deadline-loop-on-httpx2).
 - Add `tenacity` (zero deps) only when composite retry policies earn it.
 
 ### 3. Verify offline first
@@ -68,7 +68,7 @@ client = httpx2.Client(base_url="https://api.example.test", transport=httpx2.Moc
 ### Security and egress
 
 - **Secrets in URLs**: `httpx` and `httpx2` log full query strings at `INFO`, so raise loggers to `WARNING`, send credentials in headers, and validate base URLs at load.
-- **Untrusted or webhook URLs**: Enforce connect-time IP checks and manual redirect validation per [ssrf-egress](../../code-security/references/code-review/references/ssrf-egress.md).
+- **Untrusted or webhook URLs**: Enforce connect-time IP checks and manual redirect validation per [ssrf-egress](../../code-security/references/code-review/ssrf-egress.md).
 
 ## Documentation
 

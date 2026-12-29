@@ -13,8 +13,8 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/yamlx"
 )
 
 // MaxInputBytes caps any measured instruction, skill, or subagent file at 1 MiB.
@@ -80,8 +80,16 @@ func ReadContextInput(p string) (string, error) {
 	return string(data), nil
 }
 
-// ParseFrontmatter parses strict YAML frontmatter bounded by --- lines, rejecting duplicate keys and deep nesting.
-func ParseFrontmatter(text, label string) (map[string]any, string, error) { //allow:dynamic-map decodes dynamic Markdown YAML frontmatter
+// FrontmatterMeta holds typed common fields parsed from skill or subagent Markdown frontmatter.
+type FrontmatterMeta struct {
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+	Extends     string `yaml:"extends"`
+}
+
+// ParseFrontmatterNode parses strict YAML frontmatter bounded by --- lines into a MappingNode,
+// rejecting duplicate keys, aliases, multi-document streams, and deep nesting.
+func ParseFrontmatterNode(text, label string) (*yaml.Node, string, error) {
 	clean := strings.TrimPrefix(text, "\ufeff")
 	clean = strings.ReplaceAll(clean, "\r\n", "\n")
 	lines := strings.Split(clean, "\n")
@@ -100,16 +108,25 @@ func ParseFrontmatter(text, label string) (map[string]any, string, error) { //al
 	}
 	raw := strings.Join(lines[1:closing], "\n")
 	body := strings.Join(lines[closing+1:], "\n")
-	root, ok, err := config.DecodeSingleYAMLDocument([]byte(raw), label)
+	root, ok, err := yamlx.DecodeSingleDocument([]byte(raw), label)
 	if err != nil {
 		return nil, "", errors.New(label + ": invalid frontmatter; repair its YAML")
 	}
 	if !ok || root.Kind != yaml.MappingNode {
 		return nil, "", errors.New(label + ": frontmatter must be a string-keyed mapping")
 	}
-	var meta map[string]any //allow:dynamic-map decodes dynamic Markdown YAML frontmatter
-	if err := root.Decode(&meta); err != nil || meta == nil {
-		return nil, "", errors.New(label + ": invalid frontmatter; repair its YAML")
+	return root, body, nil
+}
+
+// ParseFrontmatterMeta parses strict YAML frontmatter into typed FrontmatterMeta fields.
+func ParseFrontmatterMeta(text, label string) (FrontmatterMeta, string, error) {
+	root, body, err := ParseFrontmatterNode(text, label)
+	if err != nil {
+		return FrontmatterMeta{}, "", err
+	}
+	var meta FrontmatterMeta
+	if err := root.Decode(&meta); err != nil {
+		return FrontmatterMeta{}, "", errors.New(label + ": invalid frontmatter; repair its YAML")
 	}
 	return meta, body, nil
 }
@@ -119,17 +136,15 @@ func skillEntry(p, scope, catalog string) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	meta, _, err := ParseFrontmatter(text, p)
+	meta, _, err := ParseFrontmatterMeta(text, p)
 	if err != nil {
 		return Entry{}, err
 	}
 	dirName := filepath.Base(filepath.Dir(p))
-	name, ok := meta["name"].(string)
-	if !ok || name != dirName {
+	if meta.Name != dirName {
 		return Entry{}, errors.New("invalid skill name: " + p + "; match its directory name")
 	}
-	desc, ok := meta["description"].(string)
-	if !ok || strings.TrimSpace(desc) == "" {
+	if strings.TrimSpace(meta.Description) == "" {
 		return Entry{}, errors.New("missing skill description: " + p + "; describe its capability and trigger")
 	}
 	prefix := ".agents/skills"
@@ -140,8 +155,49 @@ func skillEntry(p, scope, catalog string) (Entry, error) {
 	if err != nil {
 		rel = filepath.Base(p)
 	}
-	indexLine := "- " + name + ": " + strings.Join(strings.Fields(desc), " ") + " (file: " + prefix + "/" + filepath.ToSlash(rel) + ")\n"
-	return makeEntry(scope, "skill", name, p, utf8.RuneCountInString(text), utf8.RuneCountInString(indexLine)), nil
+	indexLine := "- " + meta.Name + ": " + strings.Join(strings.Fields(meta.Description), " ") + " (file: " + prefix + "/" + filepath.ToSlash(rel) + ")\n"
+	return makeEntry(scope, "skill", meta.Name, p, utf8.RuneCountInString(text), utf8.RuneCountInString(indexLine)), nil
+}
+
+const maxSubagentExtendsDepth = 5
+
+func expandSubagentBody(p, ext, body string, depth int, seen map[string]struct{}) (string, error) {
+	ext = strings.TrimSpace(ext)
+	if ext == "" {
+		return body, nil
+	}
+	if depth >= maxSubagentExtendsDepth {
+		return "", errors.New("subagent extends depth exceeded: " + p)
+	}
+	if strings.ContainsAny(ext, `/\`) || ext == "." || ext == ".." {
+		return "", errors.New("invalid subagent extends reference in " + p + ": " + ext)
+	}
+	parentPath := filepath.Join(filepath.Dir(p), ext+".md")
+	resolved, err := filepath.EvalSymlinks(parentPath)
+	if err != nil {
+		return "", errors.New("cannot resolve subagent parent " + ext + " for " + p)
+	}
+	if _, cycle := seen[resolved]; cycle {
+		return "", errors.New("cyclic subagent extends reference: " + p)
+	}
+	parentText, err := ReadContextInput(parentPath)
+	if err != nil {
+		return "", err
+	}
+	parentMeta, parentBody, err := ParseFrontmatterMeta(parentText, parentPath)
+	if err != nil {
+		return "", err
+	}
+	nextSeen := maps.Clone(seen)
+	nextSeen[resolved] = struct{}{}
+	expandedParent, err := expandSubagentBody(parentPath, parentMeta.Extends, parentBody, depth+1, nextSeen)
+	if err != nil {
+		return "", err
+	}
+	if strings.Contains(expandedParent, "{{BODY}}") {
+		return strings.ReplaceAll(expandedParent, "{{BODY}}", strings.TrimSpace(body)), nil
+	}
+	return expandedParent + "\n" + body, nil
 }
 
 func subagentEntry(p, scope string) (Entry, error) {
@@ -149,21 +205,31 @@ func subagentEntry(p, scope string) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	meta, _, err := ParseFrontmatter(text, p)
+	meta, body, err := ParseFrontmatterMeta(text, p)
 	if err != nil {
 		return Entry{}, err
 	}
 	stem := strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))
-	name, ok := meta["name"].(string)
-	if !ok || name != stem {
+	if meta.Name != stem {
 		return Entry{}, errors.New("invalid subagent name: " + p + "; match its file stem")
 	}
-	desc, ok := meta["description"].(string)
-	if !ok || strings.TrimSpace(desc) == "" {
+	if strings.TrimSpace(meta.Description) == "" {
 		return Entry{}, errors.New("missing subagent description: " + p + "; describe its role and scope")
 	}
-	indexLine := "- " + name + ": " + strings.Join(strings.Fields(desc), " ") + "\n"
-	return makeEntry(scope, "subagent", name, p, utf8.RuneCountInString(text), utf8.RuneCountInString(indexLine)), nil
+	resolved, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		resolved = p
+	}
+	bodyChars := utf8.RuneCountInString(text)
+	if strings.TrimSpace(meta.Extends) != "" {
+		compiled, err := expandSubagentBody(p, meta.Extends, body, 0, map[string]struct{}{resolved: {}})
+		if err != nil {
+			return Entry{}, err
+		}
+		bodyChars = utf8.RuneCountInString(compiled)
+	}
+	indexLine := "- " + meta.Name + ": " + strings.Join(strings.Fields(meta.Description), " ") + "\n"
+	return makeEntry(scope, "subagent", meta.Name, p, bodyChars, utf8.RuneCountInString(indexLine)), nil
 }
 
 func pathExistsOrSymlink(p string) bool {
@@ -244,7 +310,11 @@ func scanCatalogDir(task walkTask, label string, skipDirs map[string]struct{}, s
 		if skipUnderscore && strings.HasPrefix(name, "_") {
 			continue
 		}
-		if isDirFollowing(full) {
+		isDir := child.Type().IsDir()
+		if child.Type()&fs.ModeSymlink != 0 {
+			isDir = isDirFollowing(full)
+		}
+		if isDir {
 			dirs = append(dirs, walkTask{dir: full, ancestors: nextAncestors})
 		} else {
 			files = append(files, full)
@@ -369,12 +439,12 @@ func hostAgentNames(p, root string) ([]string, error) {
 	}
 	clean := strings.ReplaceAll(strings.TrimPrefix(text, "\ufeff"), "\r\n", "\n")
 	if first, _, _ := strings.Cut(clean, "\n"); frontmatterFenceRe.MatchString(first) {
-		meta, _, err := ParseFrontmatter(text, p)
+		meta, _, err := ParseFrontmatterMeta(text, p)
 		if err != nil {
 			return nil, err
 		}
-		if declared, ok := meta["name"].(string); ok && strings.TrimSpace(declared) != "" {
-			add(strings.TrimSpace(declared))
+		if declared := strings.TrimSpace(meta.Name); declared != "" {
+			add(declared)
 		}
 	}
 	return slices.Collect(maps.Keys(seen)), nil
@@ -388,7 +458,7 @@ func duplicateSubagents(project string, entries []Entry) ([]DuplicateItem, error
 	displayByLower := make(map[string]string)
 	byLower := make(map[string][]string)
 	resolvedByLower := make(map[string]map[string]struct{})
-	globalLowers := make(map[string]struct{})
+	knownLowers := make(map[string]struct{})
 	for _, e := range entries {
 		if e.Kind != "subagent" {
 			continue
@@ -406,12 +476,10 @@ func duplicateSubagents(project string, entries []Entry) ([]DuplicateItem, error
 			resolvedByLower[low] = make(map[string]struct{})
 		}
 		resolvedByLower[low][res] = struct{}{}
-		if e.Scope == "global" {
-			globalLowers[low] = struct{}{}
-		}
+		knownLowers[low] = struct{}{}
 	}
-	if len(globalLowers) > 0 {
-		if err := collectHostAgentDuplicates(project, globalLowers, resolvedByLower, byLower); err != nil {
+	if len(knownLowers) > 0 {
+		if err := collectHostAgentDuplicates(project, knownLowers, resolvedByLower, byLower); err != nil {
 			return nil, err
 		}
 	}

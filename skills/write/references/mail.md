@@ -46,7 +46,7 @@ umask 077 && SCRATCH="$(mktemp -d)" && trap 'rm -rf "$SCRATCH"' EXIT
 
 ### 4. Lint, dry-run, and create the draft
 
-- Write `$SCRATCH/body.html`, lint with Vale per [humanize](../../humanize/SKILL.md#pre-send-gate), and dry-run `dot tool gws mail-draft` before creating or updating.
+- Write `$SCRATCH/body.html`, lint with Vale per [humanize](../../humanize/SKILL.md#align--pre-send-gate), and dry-run `dot tool gws mail-draft` before creating or updating.
 
 ```bash
 vale --no-global --config ~/.config/vale/.vale.ini --output=JSON "$SCRATCH/body.html"
@@ -60,7 +60,7 @@ dot tool gws mail-draft "$SCRATCH/body.html" --to alice@example.com --subject 'S
 ### 5. Verify and hand off
 
 - Confirm every thread question is answered, `-a` attachments match prose, and read-back passes multipart, signature, and quote checks.
-- Run the [humanize pre-send gate](../../humanize/SKILL.md#pre-send-gate) on high-stakes messages, and report subject, recipients, language, and open questions (the `EXIT` trap removes `$SCRATCH`).
+- Run the [humanize pre-send gate](../../humanize/SKILL.md#align--pre-send-gate) on high-stakes messages, and report subject, recipients, language, and open questions (the `EXIT` trap removes `$SCRATCH`).
 
 ## Gotchas
 

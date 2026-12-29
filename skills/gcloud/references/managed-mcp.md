@@ -5,7 +5,7 @@ description: "Configure project-scoped Google Cloud managed MCP servers for Deve
 
 # Google Cloud Managed MCP Servers
 
-Use Google's hosted Streamable HTTP MCP endpoints strictly inside project-scoped `.agents/mcp_config.json` per [mcp-setup](../../agent-harnesses/references/mcp-setup.md) so non-GCP sessions avoid extra tool schemas.
+Use Google's hosted Streamable HTTP MCP endpoints strictly inside project-scoped host MCP config (`.agents/mcp_config.json` on Antigravity) per [mcp-setup](../../agent-harnesses/references/mcp-setup.md) so non-GCP sessions avoid extra tool schemas.
 
 Prefer `gcloud` and `bq` CLI commands for scripted automation, reserving managed MCP servers for interactive discovery and grounded documentation lookups.
 
@@ -33,9 +33,9 @@ Skip enterprise fleet MCPs (**GKE**, **Spanner**, **Apigee**, **Chronicle**) unl
 gcloud services enable developerknowledge.googleapis.com --project=<project>
 ```
 
-### 2. Register in `.agents/mcp_config.json`
+### 2. Register in host MCP config (Antigravity example)
 
-- Never register GCP managed MCP servers globally.
+- Never register GCP managed MCP servers globally. `authProviderType` and `.agents/mcp_config.json` are Antigravity-specific (see [mcp-setup](../../agent-harnesses/references/mcp-setup.md) for Copilot and Pi).
 - Restrict exposed tools where supported and remember Cloud Audit Logs record remote calls.
 
 ```json
@@ -58,10 +58,11 @@ gcloud services enable developerknowledge.googleapis.com --project=<project>
 - Use a bounded `tools/list` JSON-RPC call when you only need to inspect an endpoint before enabling it.
 
 ```bash
-curl -sS --max-time 10 -X POST "https://developerknowledge.googleapis.com/mcp" \
-  -H "Content-Type: application/json" \
-  -H "Accept: application/json, text/event-stream" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+printf 'header = "Authorization: Bearer %s"\nheader = "X-Goog-User-Project: %s"\n' "$(gcloud auth print-access-token)" "<project>" \
+  | curl -sS --max-time 10 -K - -X POST "https://developerknowledge.googleapis.com/mcp" \
+    -H "Content-Type: application/json" \
+    -H "Accept: application/json, text/event-stream" \
+    -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 ```
 
 ## Gotchas

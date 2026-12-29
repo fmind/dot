@@ -1,7 +1,7 @@
 -- Docs: https://github.com/brianhuster/live-preview.nvim
 -- Browser preview in pure Lua: live updates while typing, sync scroll, KaTeX, and Mermaid,
 -- without markdown-preview.nvim's Node build. The server binds to 127.0.0.1 only.
--- Note: bundles Mermaid 11.3.0; use `zensical serve` or `mermaid render --format ascii` for v11.4+/v12/v13 diagrams.
+-- Note: bundles Mermaid 11.3.0. Use `zensical serve` or `mermaid render --format ascii` for v11.4+/v12/v13 diagrams.
 
 -- File the browser was last opened on: <leader>cp closes the preview on that file and
 -- retargets it from any other, since the browser tab cannot follow buffer switches.
@@ -9,7 +9,7 @@
 local previewed
 
 local function close()
-  vim.api.nvim_create_augroup("LivePreviewBuffer", { clear = true })
+  vim.api.nvim_create_augroup("dot_live_preview_buffer", { clear = true })
   previewed = nil
   if require("livepreview").is_running() then
     vim.cmd.LivePreview("close")
@@ -19,18 +19,21 @@ end
 local function toggle()
   local buf = vim.api.nvim_get_current_buf()
   local file = vim.api.nvim_buf_get_name(buf)
-  if file == "" then
-    vim.notify("Save the buffer before starting Live Preview", vim.log.levels.WARN, { title = "Live Preview" })
-    return
-  end
   if require("livepreview").is_running() and previewed == file then
     return close()
   end
+  if file == "" or vim.uv.fs_stat(file) == nil then
+    vim.notify("Save the buffer before starting Live Preview", vim.log.levels.WARN, { title = "Live Preview" })
+    return
+  end
   -- `start` restarts a running server on the current file and opens its tab.
   vim.cmd.LivePreview("start")
+  if not require("livepreview").is_running() then
+    return
+  end
   previewed = file
   vim.api.nvim_create_autocmd("BufDelete", {
-    group = vim.api.nvim_create_augroup("LivePreviewBuffer", { clear = true }),
+    group = vim.api.nvim_create_augroup("dot_live_preview_buffer", { clear = true }),
     buffer = buf,
     once = true,
     callback = vim.schedule_wrap(close),
@@ -38,6 +41,8 @@ local function toggle()
 end
 
 return {
+  -- Replace markdown-preview.nvim (declared by lang.markdown with a Node build hook) with live-preview.nvim.
+  { "iamcco/markdown-preview.nvim", enabled = false },
   {
     "brianhuster/live-preview.nvim",
     cmd = "LivePreview",
@@ -52,7 +57,7 @@ return {
       {
         "<leader>cp",
         toggle,
-        ft = { "markdown", "markdown.mdx", "asciidoc", "html", "svg" },
+        ft = { "markdown", "asciidoc", "html", "svg" },
         desc = "Live Preview (toggle or switch file)",
       },
     },

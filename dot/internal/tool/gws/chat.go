@@ -3,14 +3,11 @@ package gws
 import (
 	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
-	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 )
 
@@ -148,27 +145,6 @@ func BuildChatBody(text, syntax, thread string, hasThread bool) (ChatBody, error
 	return body, nil
 }
 
-func readBoundedUTF8Chat(stdin io.Reader, source string) (string, error) {
-	limit := int64(maxChatBytes + 1)
-	var data []byte
-	var err error
-	if source == "-" {
-		data, err = io.ReadAll(io.LimitReader(stdin, limit))
-	} else {
-		data, err = fsx.ReadRegularSafe(source, "input file", maxChatBytes)
-	}
-	if err != nil {
-		return "", err
-	}
-	if len(data) > maxChatBytes {
-		return "", errors.New("text exceeds the helper's 30000-byte budget; shorten it or link a document")
-	}
-	if !utf8.Valid(data) {
-		return "", errors.New("input is not valid UTF-8")
-	}
-	return string(data), nil
-}
-
 // RunChatBody executes `dot tool gws chat-body`.
 func RunChatBody(state *app.State, opts ChatOptions) error {
 	syntax := opts.Syntax
@@ -178,11 +154,11 @@ func RunChatBody(state *app.State, opts ChatOptions) error {
 	if syntax != "chat" && syntax != "markdown" {
 		return errs.NewUsage(fmt.Sprintf("invalid --syntax %q (expected chat or markdown)", syntax))
 	}
-	text, err := readBoundedUTF8Chat(state.Stdin, opts.Input)
+	data, err := ReadBoundedUTF8(state.Stdin, opts.Input, maxChatBytes, "text exceeds the helper's 30000-byte budget; shorten it or link a document")
 	if err != nil {
 		return err
 	}
-	body, err := BuildChatBody(text, syntax, opts.Thread, opts.HasThread)
+	body, err := BuildChatBody(string(data), syntax, opts.Thread, opts.HasThread)
 	if err != nil {
 		return err
 	}

@@ -56,7 +56,7 @@ changelog:
 release:
   prerelease: auto
   replace_existing_draft: true
-# Package-manager manifests render locally; cd.yml uploads them post-attest via the GitHub Contents API.
+# Package-manager manifests render locally, and cd.yml uploads them post-attest via the GitHub Contents API.
 homebrew_casks:
   - name: <slug>
     binaries:

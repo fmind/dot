@@ -51,4 +51,5 @@ Maintain lean, strictly typed Python packages, CLIs, web services, and PEP 723 s
 - [web-frontend](../web-frontend/SKILL.md)
 - [mise](../mise/SKILL.md)
 - [bootstrap](../github/references/bootstrap.md)
+- [fmind-repositories](../fmind-repositories/SKILL.md)
 - [sql](../sql/SKILL.md)

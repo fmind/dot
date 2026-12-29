@@ -34,7 +34,7 @@ cosign verify-attestation --type cyclonedx \
 
 ## Gotchas
 
-- **GitHub Actions permissions**: Grant `id-token: write`, `packages: write`, `attestations: write`, and `artifact-metadata: write`, with `cache: false` on `jdx/mise-action`.
+- **GitHub Actions permissions**: Grant `id-token: write`, `attestations: write`, `artifact-metadata: write` (plus `packages: write` on GHCR only, not Artifact Registry WIF), with `cache: false` on `jdx/mise-action`.
 - **Never sign mutable tags**: Always sign and verify `@sha256:` digests, pinning both identity and issuer.
 - **Registry writes**: `sign` and `attest` push artifacts to the registry and require write authority.
 - **Multi-arch indexes**: Trivy scans and SBOMs target single platform children, while the index signature covers descriptors.

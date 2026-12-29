@@ -184,3 +184,30 @@ func TestIdentityAndTimeoutInLoginCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestGCPCheckCallsGcloudAuthListAtMostOnce(t *testing.T) {
+	t.Parallel()
+	var listCalls atomic.Int64
+	var out bytes.Buffer
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = t.TempDir()
+	s.Runner = &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) { return "/usr/bin/" + name, name == "gcloud" },
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if slices.Contains(args, "list") {
+				listCalls.Add(1)
+				return runner.CommandResult{Stdout: "cloud@example.com\n"}, nil
+			}
+			if slices.Contains(args, "get-value") {
+				return runner.CommandResult{Stdout: "my-gcp-proj\n"}, nil
+			}
+			return runner.CommandResult{Stdout: "ya29.tok\n"}, nil
+		},
+	}
+	if err := Run(t.Context(), s, Options{Provider: "gcp", Check: true, AsJSON: true}); err != nil {
+		t.Fatalf("gcp check failed: %v", err)
+	}
+	if got := listCalls.Load(); got != 1 {
+		t.Fatalf("gcloud auth list called %d times, want 1", got)
+	}
+}

@@ -45,15 +45,14 @@ def test_greet_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert err == ""
 
 
-def test_color_json_and_no_color_flag(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_use_color_env_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("NO_COLOR", raising=False)
     monkeypatch.setenv("TERM", "xterm-256color")
 
     assert use_color(io.StringIO()) is False
     assert use_color(FakeTTY()) is True
-    assert use_color(FakeTTY(), no_color=True) is False
+    assert use_color(FakeTTY(), color="never") is False
     assert use_color(io.StringIO(), color="always") is True
-    assert use_color(io.StringIO(), no_color=True, color="always") is False
     monkeypatch.setenv("NO_COLOR", "1")
     assert use_color(io.StringIO(), color="always") is True
     monkeypatch.delenv("NO_COLOR", raising=False)
@@ -67,7 +66,7 @@ def test_color_json_and_no_color_flag(capsys: pytest.CaptureFixture[str], monkey
     assert use_color(FakeTTY()) is False
     monkeypatch.setenv("FORCE_COLOR", "1")
     assert use_color(io.StringIO()) is True
-    assert use_color(io.StringIO(), no_color=True) is False
+    assert use_color(io.StringIO(), color="never") is False
     monkeypatch.setenv("PYTHON_COLORS", "0")
     assert use_color(FakeTTY()) is False
     monkeypatch.delenv("FORCE_COLOR", raising=False)
@@ -78,6 +77,11 @@ def test_color_json_and_no_color_flag(capsys: pytest.CaptureFixture[str], monkey
     assert style("ok", "pass", enabled=True) == "\x1b[1;32mok\x1b[0m"
     assert style("ok", "unknown", enabled=True) == "ok"
 
+
+def test_color_flags_and_json_output(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setenv("FORCE_COLOR", "1")
     code, colored, err = run(capsys, "greet", "--name", "Ada")
     assert (code, err) == (0, "")
     assert "\x1b[1mAda\x1b[0m" in colored
@@ -89,6 +93,10 @@ def test_color_json_and_no_color_flag(capsys: pytest.CaptureFixture[str], monkey
         code, forced, err = run(capsys, *argv)
         assert (code, err) == (0, "")
         assert "\x1b[1mAda\x1b[0m" in forced
+    code, overridden, err = run(capsys, "--no-color", "greet", "--color=always", "--name", "Ada")
+    assert (code, err) == (0, "")
+    assert "\x1b[1mAda\x1b[0m" in overridden
+    assert run(capsys, "--color=always", "greet", "--no-color", "--name", "Ada") == (0, "Hello, Ada!\n", "")
     monkeypatch.delenv("NO_COLOR", raising=False)
 
     pipe_json, tty_json = io.StringIO(), FakeTTY()
@@ -131,6 +139,7 @@ def test_operational_failure_boundary(monkeypatch: pytest.MonkeyPatch, capsys: p
         raise CLIError("target unavailable.", error_code="service_unavailable", hint="Retry later.")
 
     monkeypatch.setattr("<package>.greet", raise_coded_cli_error)
+    assert run(capsys, "greet", "--name", "Ada") == (1, "", "Error: target unavailable. (Retry later.)\n")
     code, out, err = run(capsys, "greet", "--name", "Ada", "--json")
     assert code == 1
     assert out == ""

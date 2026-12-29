@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"maps"
 	"os"
 	"os/signal"
@@ -153,6 +152,57 @@ func parseBoolToken(v string) (val, ok bool) {
 	}
 }
 
+func consumePrescanColor(args []string, i int, cur string) (string, int) {
+	if i+1 >= len(args) {
+		return cur, i + 1
+	}
+	if _, err := validateColorModeErr(args[i+1]); err == nil {
+		cur = args[i+1]
+	}
+	return cur, i + 1
+}
+
+func validateColorModeErr(v string) (string, error) {
+	switch v {
+	case "auto", "always", "never":
+		return v, nil
+	default:
+		return "", fmt.Errorf("invalid color mode %q", v)
+	}
+}
+
+func applyPrescanFlag(a string, seenJSON, noColor bool, colorMode string) (newJSON, newNoColor bool, newColor string) {
+	switch {
+	case a == "--json":
+		return true, noColor, colorMode
+	case strings.HasPrefix(a, "--json="):
+		if b, ok := parseBoolToken(strings.TrimPrefix(a, "--json=")); ok {
+			seenJSON = b
+		}
+	case a == "--no-color":
+		return seenJSON, true, colorMode
+	case strings.HasPrefix(a, "--no-color="):
+		if b, ok := parseBoolToken(strings.TrimPrefix(a, "--no-color=")); ok {
+			noColor = b
+		}
+	case strings.HasPrefix(a, "--color="):
+		if v, err := validateColorModeErr(strings.TrimPrefix(a, "--color=")); err == nil {
+			colorMode = v
+		}
+	}
+	return seenJSON, noColor, colorMode
+}
+
+func descendPrescanSubcommand(cur *cli.Command, a string, valueFlags map[string]bool, hasJSON bool) (*cli.Command, bool) {
+	sub := findSubcommand(cur, a)
+	if sub == nil {
+		return cur, hasJSON
+	}
+	subVal, subJSON := commandFlagSpecs(sub)
+	maps.Copy(valueFlags, subVal)
+	return sub, hasJSON || subJSON
+}
+
 func prescanFlags(root *cli.Command, args []string) (asJSON bool, colorMode string, noColor bool) {
 	cur := root
 	valueFlags, hasJSON := commandFlagSpecs(cur)
@@ -164,48 +214,41 @@ func prescanFlags(root *cli.Command, args []string) (asJSON bool, colorMode stri
 			break
 		}
 		if valueFlags[a] {
-			if a == "--color" && i+1 < len(args) {
-				switch args[i+1] {
-				case "auto", "always", "never":
-					colorMode = args[i+1]
-				}
+			if a == "--color" {
+				colorMode, i = consumePrescanColor(args, i, colorMode)
+				continue
 			}
 			i++
 			continue
 		}
 		if strings.HasPrefix(a, "-") && len(a) > 1 {
-			if cur == root && (a == "--version" || a == "-v") {
+			if cur == root && (a == "--version" || a == "-V") {
 				return false, colorMode, noColor
 			}
-			switch {
-			case a == "--json":
-				seenJSON = true
-			case strings.HasPrefix(a, "--json="):
-				if b, ok := parseBoolToken(strings.TrimPrefix(a, "--json=")); ok {
-					seenJSON = b
-				}
-			case a == "--no-color":
-				noColor = true
-			case strings.HasPrefix(a, "--no-color="):
-				if b, ok := parseBoolToken(strings.TrimPrefix(a, "--no-color=")); ok {
-					noColor = b
-				}
-			case strings.HasPrefix(a, "--color="):
-				switch v := strings.TrimPrefix(a, "--color="); v {
-				case "auto", "always", "never":
-					colorMode = v
-				}
-			}
+			seenJSON, noColor, colorMode = applyPrescanFlag(a, seenJSON, noColor, colorMode)
 			continue
 		}
-		if sub := findSubcommand(cur, a); sub != nil {
-			cur = sub
-			subVal, subJSON := commandFlagSpecs(cur)
-			maps.Copy(valueFlags, subVal)
-			hasJSON = hasJSON || subJSON
-		}
+		cur, hasJSON = descendPrescanSubcommand(cur, a, valueFlags, hasJSON)
 	}
 	return hasJSON && seenJSON, colorMode, noColor
+}
+
+func sanitizeTTY(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		switch {
+		case r == '\t' || r == '\n':
+			b.WriteRune(r)
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f):
+			continue
+		case r == '\u200e' || r == '\u200f' || (r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069'):
+			continue
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 func effectiveString(c *cli.Command, name string) string {
@@ -286,7 +329,7 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 			},
 			&cli.BoolFlag{
 				Name:    "version",
-				Aliases: []string{"v"},
+				Aliases: []string{"V"},
 				Local:   true,
 				Usage:   "print the version",
 			},
@@ -349,7 +392,7 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 						return writeJSON(w, payload)
 					}
 					color := useColor(w, effectiveString(c, "color"), effectiveBool(c, "no-color"))
-					_, err = fmt.Fprintln(w, style(msg, "1", color))
+					_, err = fmt.Fprintln(w, style(sanitizeTTY(msg), "1", color))
 					return err
 				},
 			},
@@ -358,14 +401,15 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	slog.SetDefault(logger)
-
 	ctx, stop := signalContext()
 	defer stop()
 
 	rootCmd := newCommand(stdout, stderr)
-	asJSON, colorMode, noColor := prescanFlags(rootCmd, args[1:])
+	var rest []string
+	if len(args) > 1 {
+		rest = args[1:]
+	}
+	asJSON, colorMode, noColor := prescanFlags(rootCmd, rest)
 	err := rootCmd.Run(ctx, args)
 	if err == nil || errors.Is(err, syscall.EPIPE) {
 		return 0
@@ -403,7 +447,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		_ = writeJSONError(stderr, errCode, err.Error(), "")
 		return 1
 	}
-	logger.ErrorContext(ctx, "command failed", "error", err)
+	_, _ = fmt.Fprintf(stderr, "%s %v\n", style("error:", "1;31", useColor(stderr, colorMode, noColor)), err)
 	return 1
 }
 

@@ -34,6 +34,7 @@ var X map[string]any
 var Y map[string]interface{}
 //allow:dynamic-map
 var Z map[string]any
+var W map[int]any
 `)
 	write("bad_test.go", `package p
 var TestMap map[string]any
@@ -41,18 +42,29 @@ var TestMap map[string]any
 	write("tools/gen.go", `package tools
 var ToolMap map[string]any
 `)
+	write("node_modules/pkg/index.go", `package pkg
+var JSMap map[string]any
+`)
+	outside := t.TempDir()
+	outsideFile := filepath.Join(outside, "ext.go")
+	if err := os.WriteFile(outsideFile, []byte("package ext\nvar ExtMap map[string]any\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideFile, filepath.Join(dir, "link.go")); err != nil {
+		t.Fatal(err)
+	}
 	violations, err := CheckDynamicMaps(dir)
 	if err != nil {
 		t.Fatalf("CheckDynamicMaps: %v", err)
 	}
-	if len(violations) != 3 {
-		t.Fatalf("expected 3 violations (bad.go lines 2,3,5), got %+v", violations)
+	if len(violations) != 4 {
+		t.Fatalf("expected 4 violations (bad.go lines 2,3,5,6), got %+v", violations)
 	}
-	if violations[0].Path != "bad.go" || violations[0].Line != 2 || violations[1].Line != 3 || violations[2].Line != 5 {
+	if violations[0].Path != "bad.go" || violations[0].Line != 2 || violations[1].Line != 3 || violations[2].Line != 5 || violations[3].Line != 6 {
 		t.Fatalf("unexpected violations: %+v", violations)
 	}
-	msg := formatDynamicMapDrift(violations)
-	if !strings.Contains(msg, "3 unannotated") || !strings.Contains(msg, "bad.go:2") || !strings.Contains(msg, dynamicMapMarker) {
+	msg := FormatDynamicMapViolations(violations)
+	if !strings.Contains(msg, "4 unannotated") || !strings.Contains(msg, "bad.go:2") || !strings.Contains(msg, dynamicMapMarker) {
 		t.Fatalf("unexpected drift message: %q", msg)
 	}
 }

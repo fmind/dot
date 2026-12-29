@@ -1,8 +1,3 @@
----
-name: docs
-description: "Document, executive brief, ADR, and README layout and voice examples."
----
-
 # Document, Executive Brief, ADR, and README Examples
 
 Targets for briefs, technical notes, ADRs, and READMEs: spacious layouts, impact first, labeled summary cards, clickable claim links, zero Page 1 disclaimers, zero emojis, and a closing **Sources** section.
@@ -52,7 +47,7 @@ Targets for briefs, technical notes, ADRs, and READMEs: spacious layouts, impact
 
 ## 4. Repository README
 
-Structure, badges, and starter template live in [repository/references/readme.md](../../../docs/references/repository/references/readme.md).
+Structure, badges, and starter template live in [repository/readme.md](../../../docs/references/repository/readme.md).
 
 Before (abstract filler):
 

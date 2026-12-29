@@ -51,9 +51,9 @@ class _VersionAction(argparse.Action):
         parser.exit()
 
 
-def use_color(output: IO[str], *, no_color: bool = False, color: str = "auto") -> bool:
+def use_color(output: IO[str], *, color: str = "auto") -> bool:
     """Return True when ANSI styling is enabled for output."""
-    if no_color or color == "never":
+    if color == "never":
         return False
     if color == "always":
         return True
@@ -91,14 +91,14 @@ def write_json_error(output: IO[str], error_code: str, message: str, *, hint: st
     write_json(output, {"error_code": error_code, "message": message, **({"hint": hint} if hint else {})})
 
 
-def greet(name: str = "world", *, as_json: bool = False, no_color: bool = False, color: str = "auto") -> None:
+def greet(name: str = "world", *, as_json: bool = False, color: str = "auto") -> None:
     """Print a greeting in plain text or machine-readable JSON."""
     if not name.strip():
         raise ValueError("name must not be empty")
     if as_json:
         write_json(sys.stdout, {"greeting": f"Hello, {name}!"})
         return
-    sys.stdout.write(f"Hello, {style(name, 'bold', enabled=use_color(sys.stdout, no_color=no_color, color=color))}!\n")
+    sys.stdout.write(f"Hello, {style(name, 'bold', enabled=use_color(sys.stdout, color=color))}!\n")
 
 
 def _non_empty_name(value: str) -> str:
@@ -108,11 +108,13 @@ def _non_empty_name(value: str) -> str:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Define commands and flags in one place; help and usage errors derive from it."""
+    """Define commands and flags in one place so help and usage errors derive from it."""
     parser = argparse.ArgumentParser(prog="<slug>", description="<description>.", allow_abbrev=False)
     parser.add_argument("--version", action=_VersionAction, help="Print the version and exit")
     parser.add_argument("--color", choices=("auto", "always", "never"), default="auto", help="Control ANSI color")
-    parser.add_argument("--no-color", action="store_true", help="Disable ANSI color output")
+    parser.add_argument(
+        "--no-color", action="store_const", const="never", dest="color", help="Disable ANSI color output"
+    )
     cmd = parser.add_subparsers(title="commands", metavar="COMMAND", required=True).add_parser(
         "greet", help="Print a greeting", allow_abbrev=False
     )
@@ -121,8 +123,15 @@ def build_parser() -> argparse.ArgumentParser:
     cmd.add_argument(
         "--color", choices=("auto", "always", "never"), default=argparse.SUPPRESS, help="Control ANSI color"
     )
-    cmd.add_argument("--no-color", action="store_true", default=argparse.SUPPRESS, help="Disable ANSI color output")
-    cmd.set_defaults(handler=lambda a: greet(name=a.name, as_json=a.as_json, no_color=a.no_color, color=a.color))
+    cmd.add_argument(
+        "--no-color",
+        action="store_const",
+        const="never",
+        dest="color",
+        default=argparse.SUPPRESS,
+        help="Disable ANSI color output",
+    )
+    cmd.set_defaults(handler=lambda a: greet(name=a.name, as_json=bool(getattr(a, "as_json", False)), color=a.color))
     return parser
 
 
@@ -131,7 +140,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     as_json, color = False, "auto"
     try:
         args = build_parser().parse_args(sys.argv[1:] if argv is None else argv)
-        as_json, color = bool(args.as_json), "never" if args.no_color else str(args.color)
+        as_json, color = bool(getattr(args, "as_json", False)), str(args.color)
         args.handler(args)
         sys.stdout.flush()
     except BrokenPipeError:
@@ -140,7 +149,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                 os.dup2(devnull.fileno(), sys.stdout.fileno())
     except KeyboardInterrupt as error:
         raise SystemExit(130) from error
-    except (CLIError, TimeoutError, OSError, Exception) as error:
+    except Exception as error:
         code, hint, msg = ("runtime_error", "", "Command failed. Check inputs and retry.")
         if isinstance(error, CLIError):
             code, hint, msg = error.error_code, error.hint, str(error)
@@ -151,5 +160,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         if as_json:
             write_json_error(sys.stderr, code, msg, hint=hint)
         else:
-            sys.stderr.write(f"{style('Error:', 'fail', enabled=use_color(sys.stderr, color=color))} {msg}\n")
+            suffix = f" ({hint})" if hint else ""
+            sys.stderr.write(f"{style('Error:', 'fail', enabled=use_color(sys.stderr, color=color))} {msg}{suffix}\n")
         raise SystemExit(1) from error

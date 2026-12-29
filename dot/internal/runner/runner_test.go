@@ -3,7 +3,11 @@ package runner_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unicode"
@@ -257,10 +261,39 @@ func FuzzDiagnosticLine(f *testing.F) {
 func TestOSRunnerTimeoutAndParallelOrder(t *testing.T) {
 	t.Parallel()
 
-	r := runner.NewOSRunner()
+	r := runner.OSRunner{TerminationGrace: 150 * time.Millisecond}
 	_, err := r.Run(t.Context(), []string{"sleep", "5"}, runner.RunOptions{Timeout: 80 * time.Millisecond})
 	if _, ok := errors.AsType[*errs.TimeoutError](err); !ok {
 		t.Fatalf("expected TimeoutError, got %v", err)
+	}
+
+	pidFile := filepath.Join(t.TempDir(), "grandchild.pid")
+	_, err = r.Run(t.Context(), []string{
+		"sh", "-c",
+		`trap '' TERM; sh -c "trap '' TERM; sleep 30" & echo $! > "$1"; wait`,
+		"sh", pidFile,
+	}, runner.RunOptions{Timeout: 150 * time.Millisecond})
+	if _, ok := errors.AsType[*errs.TimeoutError](err); !ok {
+		t.Fatalf("expected TimeoutError killing grandchild, got %v", err)
+	}
+	rawPID, readErr := os.ReadFile(pidFile)
+	if readErr != nil {
+		t.Fatalf("read grandchild pid file: %v", readErr)
+	}
+	pid, convErr := strconv.Atoi(strings.TrimSpace(string(rawPID)))
+	if convErr != nil || pid <= 0 {
+		t.Fatalf("invalid grandchild pid %q: %v", rawPID, convErr)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if kerr := syscall.Kill(pid, 0); errors.Is(kerr, syscall.ESRCH) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if kerr := syscall.Kill(pid, 0); !errors.Is(kerr, syscall.ESRCH) {
+		t.Fatalf("SIGTERM-ignoring grandchild PID %d survived process-group teardown (kill(0)=%v)", pid, kerr)
 	}
 
 	items := []int{3, 1, 4, 1, 5, 9}
@@ -279,7 +312,7 @@ func TestOSRunnerTimeoutAndParallelOrder(t *testing.T) {
 }
 
 func TestOSRunnerExactEnvAndCheckStderr(t *testing.T) {
-	r := runner.NewOSRunner()
+	r := runner.OSRunner{TerminationGrace: 150 * time.Millisecond}
 
 	// ExactEnv strips inherited host variables.
 	t.Setenv("DOT_HOST_LEAK_SENTINEL", "must-not-leak")
@@ -347,7 +380,7 @@ func TestOSRunnerExactEnvAndCheckStderr(t *testing.T) {
 func TestOSRunnerInteractiveWhichGitEnvAndParallelEdges(t *testing.T) {
 	t.Parallel()
 
-	r := runner.NewOSRunner()
+	r := runner.OSRunner{TerminationGrace: 150 * time.Millisecond}
 	if !r.RequiresTTY() {
 		t.Fatal("OSRunner.RequiresTTY() = false, want true")
 	}
@@ -438,7 +471,7 @@ func TestDiagnosticTailAndStopAfterStdoutBytes(t *testing.T) {
 		t.Fatalf("unexpected clamped DiagnosticTail: %q", short)
 	}
 
-	r := runner.NewOSRunner()
+	r := runner.OSRunner{TerminationGrace: 150 * time.Millisecond}
 	// StopAfterStdoutBytes must read exact prefix and terminate producer cleanly without hitting size error.
 	res, err := r.Run(t.Context(), []string{"sh", "-c", "printf 'ABCDEFGH'; yes X"}, runner.RunOptions{
 		StopAfterStdoutBytes: 8,
@@ -453,6 +486,38 @@ func TestDiagnosticTailAndStopAfterStdoutBytes(t *testing.T) {
 	}); err != nil || shortRes.Stdout != "hi" {
 		t.Fatalf("short StopAfterStdoutBytes = (%+v, %v), want hi", shortRes, err)
 	}
+	// Short stdout closing before StopAfterStdoutBytes must still tear down SIGTERM-ignoring grandchildren on timeout.
+	pidFile := filepath.Join(t.TempDir(), "prefix-grandchild.pid")
+	_, prefixErr := r.Run(t.Context(), []string{
+		"sh", "-c",
+		`trap '' TERM; printf 'hi'; exec >&-; sh -c "trap '' TERM; sleep 30" & echo $! > "$1"; wait`,
+		"sh", pidFile,
+	}, runner.RunOptions{
+		StopAfterStdoutBytes: 64,
+		Timeout:              150 * time.Millisecond,
+	})
+	if _, ok := errors.AsType[*errs.TimeoutError](prefixErr); !ok {
+		t.Fatalf("expected TimeoutError on short StopAfterStdoutBytes grandchild, got %v", prefixErr)
+	}
+	rawPID, readErr := os.ReadFile(pidFile)
+	if readErr != nil {
+		t.Fatalf("read prefix grandchild pid file: %v", readErr)
+	}
+	pid, convErr := strconv.Atoi(strings.TrimSpace(string(rawPID)))
+	if convErr != nil || pid <= 0 {
+		t.Fatalf("invalid prefix grandchild pid %q: %v", rawPID, convErr)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if kerr := syscall.Kill(pid, 0); errors.Is(kerr, syscall.ESRCH) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if kerr := syscall.Kill(pid, 0); !errors.Is(kerr, syscall.ESRCH) {
+		t.Fatalf("SIGTERM-ignoring prefix grandchild PID %d survived teardown (kill(0)=%v)", pid, kerr)
+	}
 	// ANSI-only leading line must not mask error text on subsequent line.
 	if got := runner.DiagnosticLine("\x1b[31m   \x1b[0m\nreal error here\n", 80); got != "real error here" {
 		t.Fatalf("DiagnosticLine ANSI-only line = %q, want 'real error here'", got)
@@ -460,6 +525,32 @@ func TestDiagnosticTailAndStopAfterStdoutBytes(t *testing.T) {
 	// CRLF must be normalized before stripping controls so DiagnosticBlock preserves line breaks.
 	if got := runner.DiagnosticBlock("first\r\nsecond\r\n", 10, 100); got != "first\nsecond" {
 		t.Fatalf("DiagnosticBlock CRLF = %q, want %q", got, "first\nsecond")
+	}
+
+	// Extended secret patterns: password, generic secret, multi-segment prefixes, and x-goog-api-key.
+	pwKey := "db_admin_" + "password"
+	pw := "sample" + "Pass" + "99"
+	sec := "sample" + "Sec" + "12345"
+	apiKey := "AIza" + "FakeKey" + "12345"
+	tok := "opaque" + "Val" + "98765"
+	for _, tc := range []struct {
+		in   string
+		deny string
+	}{
+		{`{"` + pwKey + `":"` + pw + `"}`, pw},
+		{`app_secret=` + sec, sec},
+		{"x-goog-api-key: " + apiKey + "\n", apiKey},
+		{`my_oauth_access_token=` + tok, tok},
+	} {
+		got := runner.RedactText(tc.in)
+		if strings.Contains(got, tc.deny) || !strings.Contains(got, "<redacted>") {
+			t.Fatalf("RedactText(%q) = %q, want %q redacted", tc.in, got, tc.deny)
+		}
+	}
+	for _, benign := range []string{"secret_count: 3", "password_policy: strict"} {
+		if got := runner.RedactText(benign); got != benign {
+			t.Fatalf("RedactText(%q) over-redacted to %q", benign, got)
+		}
 	}
 }
 

@@ -32,7 +32,7 @@ Follow [write](../../SKILL.md#moving-from-draft-to-write) and [humanize](../../.
 ```bash
 umask 077 && SCRATCH="$(mktemp -d)" && trap 'rm -rf "$SCRATCH"' EXIT
 cp ~/.agents/skills/write/references/html/templates/page.py "$SCRATCH/page.py"
-uv run --no-project --exclude-newer '2 days' \
+UV_MALWARE_CHECK=1 uv run --no-project --preview-features malware-check --exclude-newer '2 days' \
   "$SCRATCH/page.py" -o "$SCRATCH/artifact.html" --title "<Title>" --theme fmind
 ```
 

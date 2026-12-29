@@ -117,15 +117,23 @@ func TestEffectiveVersionAndLDFlags(t *testing.T) {
 	buildinfo.Version = origVer
 
 	tmp := t.TempDir()
+	probeDir, err := os.MkdirTemp(".", "probe-") //nolint:usetesting // internal/buildinfo cannot be imported from t.TempDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(probeDir) })
+	if err := os.WriteFile(filepath.Join(probeDir, "main.go"), []byte("package main\n\nimport (\n\t\"fmt\"\n\n\t\"github.com/fmind/dot/dot/internal/buildinfo\"\n)\n\nfunc main() { fmt.Println(\"dot version \" + buildinfo.EffectiveVersion()) }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	testkit.AcquireHeavy(t)
 	builtBin := filepath.Join(tmp, "dot-versioned")
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-ldflags", gotFlags, "-o", builtBin, "../../cmd/dot")
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-ldflags", gotFlags, "-o", builtBin, "./"+probeDir)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build versioned failed: %v\n%s", err, out)
 	}
-	if out, err := exec.CommandContext(t.Context(), builtBin, "--version").Output(); err != nil {
+	if out, err := exec.CommandContext(t.Context(), builtBin).Output(); err != nil {
 		t.Fatalf("run versioned failed: %v", err)
 	} else if string(out) != "dot version 1.2.3\n" {
-		t.Fatalf("dot --version = %q, want %q", string(out), "dot version 1.2.3\n")
+		t.Fatalf("probe output = %q, want %q", string(out), "dot version 1.2.3\n")
 	}
 }

@@ -137,7 +137,11 @@ func syncTrustedList(p, key string, folders []string, home string, allowComments
 			trusted = append(trusted, f)
 		}
 		data[key] = trusted
-		if err := writeTrustText(p, header+jsonc.FormatObject(data), home, 0, false); err != nil {
+		rendered, err := jsonc.FormatObject(data)
+		if err != nil {
+			return nil, err
+		}
+		if err := writeTrustText(p, header+rendered, home, 0, false); err != nil {
 			return nil, err
 		}
 	}
@@ -173,7 +177,11 @@ func syncPiTrust(p string, folders []string, home string, write bool) ([]string,
 		for _, f := range changed {
 			data[f] = true
 		}
-		if err := writeTrustText(p, jsonc.FormatObject(data), home, 0o600, true); err != nil {
+		rendered, err := jsonc.FormatObject(data)
+		if err != nil {
+			return nil, err
+		}
+		if err := writeTrustText(p, rendered, home, 0o600, true); err != nil {
 			return nil, err
 		}
 	}
@@ -349,7 +357,11 @@ func registerAgyProjects(folders, include []string, home string, write bool) ([]
 					"resources": []any{map[string]any{"folderUri": u.String()}}, //allow:dynamic-map edits arbitrary harness project JSONC objects via jsonc.FormatObject
 				},
 			}
-			if err := writeTrustText(target, jsonc.FormatObject(payload), home, 0, false); err != nil {
+			rendered, err := jsonc.FormatObject(payload)
+			if err != nil {
+				return nil, err
+			}
+			if err := writeTrustText(target, rendered, home, 0, false); err != nil {
 				return nil, err
 			}
 		}

@@ -21,7 +21,7 @@ Live Chrome diagnostics via DevTools MCP or its CLI.
 ### MCP vs portable CLI
 
 - Use the `chrome-devtools` MCP server as the primary interface per [mcp-setup](../../agent-harnesses/references/mcp-setup.md).
-- Register it in project-scoped `.agents/mcp_config.json` rather than global user scope so non-web sessions avoid loading browser tool schemas.
+- Register it project-scoped rather than global user scope so non-web sessions avoid loading browser tool schemas.
 - Check `status` before starting a daemon, never stop or hijack another task's daemon, isolate concurrent runs via `--sessionId=<hex-id>`, and stop only daemons started by this task.
 
 ```bash

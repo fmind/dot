@@ -32,6 +32,7 @@ Measure global and local startup discovery costs for `AGENTS.md`, skills, and su
 - **Recursive discovery**: Scans `SKILL.md` and non-`_` `supagents/*.md` files while skipping host-synced dirs like `synced/` and `_*.md` partials.
 - **First-party layout**: First-party packages forbid nested `SKILL.md` and place supporting guides under `references/`.
 - **Shadowing detection**: Inspects repo-local `.agents/agents/`, `.github/agents/`, and `.pi/agents/` for names shadowing global subagents.
+- **Strict JSON config**: Invalid `.agents/agents.json` fails closed instead of being skipped.
 - **Symlinks**: Symlinked roots resolving to the same file count once.
 - **Collisions and errors**: Distinct files sharing a `name` both count and fail `--check`, and broken symlinks, cycles, or invalid metadata fail fast.
 

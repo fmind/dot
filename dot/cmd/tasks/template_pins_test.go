@@ -15,14 +15,12 @@ type templatePinFixture struct {
 	goVer       string
 	pyVer       string
 	uvVer       string
-	govulnVer   string
 	wfMiseVer   string
 	wfGcloudVer string
 	dfPyVer     string
 	dfGoMinor   string
 	tmplGoMinor string
 	tmplPyMinor string
-	tmplGovuln  string
 }
 
 func buildTemplatePinFixture(t *testing.T, fx templatePinFixture) string {
@@ -30,8 +28,6 @@ func buildTemplatePinFixture(t *testing.T, fx templatePinFixture) string {
 	root := t.TempDir()
 	writeSkillFile(t, filepath.Join(root, "mise.toml"),
 		"min_version = \""+fx.miseVer+"\"\n"+
-			"[vars]\n"+
-			"govulncheck_version = \""+fx.govulnVer+"\"\n"+
 			"[tools]\n"+
 			"\"pypi:pytest\" = { version = \"latest\", python = \""+fx.tmplPyMinor+"\" }\n")
 	writeSkillFile(t, filepath.Join(root, "ty.toml"),
@@ -61,7 +57,7 @@ func buildTemplatePinFixture(t *testing.T, fx templatePinFixture) string {
 		content := "min_version = \"" + fx.wfMiseVer + "\"\n"
 		switch rel {
 		case "skills/go/references/foundation/templates/mise.toml":
-			content += "[vars]\ngovulncheck_version = \"" + fx.tmplGovuln + "\"\n[tools]\ngo = \"" + fx.tmplGoMinor + "\"\n"
+			content += "[tools]\ngo = \"" + fx.tmplGoMinor + "\"\n"
 		case "skills/python/references/foundation/templates/mise.toml", "skills/docs/references/site/templates/mise.toml":
 			content += "[tools]\npython = \"" + fx.tmplPyMinor + "\"\n"
 		}
@@ -81,22 +77,24 @@ func buildTemplatePinFixture(t *testing.T, fx templatePinFixture) string {
 		"        with:\n" +
 		"          gcloud_version: " + fx.wfGcloudVer + "\n"
 	writeSkillFile(t, filepath.Join(root, "skills/gcloud/references/cloud-run/templates/deploy.yml"), deployWF)
-	writeSkillFile(t, filepath.Join(root, "skills/gcloud/references/cloud-run/templates/deploy-go.yml"), deployWF)
 	writeSkillFile(t, filepath.Join(root, "skills/infra/references/containerize/templates/Dockerfile"),
 		"FROM debian:trixie-slim\n"+
 			"COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:"+strings.Repeat("a", 64)+" /uv /bin/\n"+
 			"RUN uv python install "+fx.dfPyVer+"\n")
 	writeSkillFile(t, filepath.Join(root, "skills/infra/references/containerize/templates/Dockerfile.go"),
 		"FROM --platform=$BUILDPLATFORM golang:"+fx.dfGoMinor+"-trixie@sha256:"+strings.Repeat("b", 64)+" AS build\n")
+	dprintCfg := "{\n  \"plugins\": [\n    \"npm:@dprint/json@0.28.3@abc\"\n  ]\n}\n"
+	writeSkillFile(t, filepath.Join(root, "dprint.jsonc"), dprintCfg)
+	writeSkillFile(t, filepath.Join(root, "skills/mise/templates/dprint.jsonc"), dprintCfg)
 	return root
 }
 
 func cleanTemplateFixture() templatePinFixture {
 	return templatePinFixture{
 		miseVer: "2026.12.12", installVer: "2026.12.12", gcloudVer: "596.0.1",
-		goVer: "1.27.5", pyVer: "3.15.3", uvVer: "0.14.0", govulnVer: "v1.11.0",
+		goVer: "1.27.5", pyVer: "3.15.3", uvVer: "0.14.0",
 		wfMiseVer: "2026.12.12", wfGcloudVer: "596.0.1", dfPyVer: "3.15.3", dfGoMinor: "1.27",
-		tmplGoMinor: "1.27", tmplPyMinor: "3.15", tmplGovuln: "v1.11.0",
+		tmplGoMinor: "1.27", tmplPyMinor: "3.15",
 	}
 }
 
@@ -119,7 +117,6 @@ func TestTemplatePinsCheckAndSync(t *testing.T) {
 	driftedFx.goVer = "1.28.0"
 	driftedFx.pyVer = "3.16.1"
 	driftedFx.uvVer = "0.15.0"
-	driftedFx.govulnVer = "v1.12.0"
 	drifted := buildTemplatePinFixture(t, driftedFx)
 	out.Reset()
 	errBuf.Reset()
@@ -127,7 +124,7 @@ func TestTemplatePinsCheckAndSync(t *testing.T) {
 		t.Fatal("expected check failure on drifted fixture")
 	}
 	msg := errBuf.String()
-	for _, want := range []string{"min_version", "gcloud", "3.16.1", "uv", "golang", "govulncheck_version", "1.28", "3.16", "digest"} {
+	for _, want := range []string{"min_version", "gcloud", "3.16.1", "uv", "golang", "1.28", "3.16", "digest"} {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("missing %q in drift stderr:\n%s", want, msg)
 		}
@@ -160,7 +157,6 @@ func TestTemplatePinsCheckAndSync(t *testing.T) {
 		{"ty.toml", `python-version = "3.16"`},
 		{"mise.toml", `python = "3.16"`},
 		{"skills/go/references/foundation/templates/mise.toml", `go = "1.28"`},
-		{"skills/go/references/foundation/templates/mise.toml", `govulncheck_version = "v1.12.0"`},
 		{"skills/python/references/foundation/templates/mise.toml", `python = "3.16"`},
 		{"skills/docs/references/site/templates/mise.toml", `python = "3.16"`},
 		{"skills/python/references/script/templates/script.py", `# requires-python = ">=3.16"`},
@@ -197,5 +193,29 @@ func TestTemplatePinsCheckAndSync(t *testing.T) {
 	errBuf.Reset()
 	if err := runTemplatePins(buildTemplatePinFixture(t, badInstall), false, &out, &errBuf); err == nil || !strings.Contains(errBuf.String(), "install.sh") {
 		t.Fatalf("expected install.sh mismatch error, got err=%v stderr=%q", err, errBuf.String())
+	}
+
+	badDprint := buildTemplatePinFixture(t, cleanTemplateFixture())
+	writeSkillFile(t, filepath.Join(badDprint, "skills/mise/templates/dprint.jsonc"), "{\n  \"plugins\": [\n    \"npm:@dprint/json@0.27.0@old\"\n  ]\n}\n")
+	out.Reset()
+	errBuf.Reset()
+	if err := runTemplatePins(badDprint, false, &out, &errBuf); err == nil || !strings.Contains(errBuf.String(), "dprint.jsonc: plugins differ") {
+		t.Fatalf("expected dprint plugin drift, got err=%v stderr=%q", err, errBuf.String())
+	}
+	if err := runTemplatePins(badDprint, true, &out, &errBuf); err != nil {
+		t.Fatalf("expected dprint plugin sync to succeed: %v %s", err, errBuf.String())
+	}
+	syncedDprint, _ := os.ReadFile(filepath.Join(badDprint, "skills/mise/templates/dprint.jsonc"))
+	if !strings.Contains(string(syncedDprint), "0.28.3@abc") {
+		t.Fatalf("expected synced dprint plugins, got:\n%s", syncedDprint)
+	}
+
+	noProv := buildTemplatePinFixture(t, cleanTemplateFixture())
+	writeSkillFile(t, filepath.Join(noProv, ".github/workflows/cd.yml"),
+		"jobs:\n  release:\n    steps:\n      - uses: jdx/mise-action@0000000000000000000000000000000000000000 # v1\n        with:\n          minimum_release_age: \"2d\"\n          min_version: \"2026.12.12\"\n          cache: false\n")
+	out.Reset()
+	errBuf.Reset()
+	if err := runTemplatePins(noProv, false, &out, &errBuf); err == nil || !strings.Contains(errBuf.String(), "MISE_LOCKED_VERIFY_PROVENANCE") {
+		t.Fatalf("expected provenance requirement on cache: false, got err=%v stderr=%q", err, errBuf.String())
 	}
 }

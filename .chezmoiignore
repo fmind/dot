@@ -23,7 +23,7 @@ ty.toml
 # Machine-specific Git configuration stays local.
 .config/git/config.*
 
-# macOS mise env overrides apply only on darwin; Linux keeps its own.
+# macOS mise env overrides apply only on darwin. Linux keeps its own.
 {{- if ne .chezmoi.os "darwin" }}
 .config/mise/conf.d/macos.toml
 Library

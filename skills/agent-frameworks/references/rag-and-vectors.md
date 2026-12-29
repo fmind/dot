@@ -73,6 +73,11 @@ res = await client.aio.models.embed_content(
 )
 ```
 
+## Go (`pgx/v5` + `pgvector-go`)
+
+- Pair `pgx/v5` with `github.com/pgvector/pgvector-go/pgx` (`pgxvector.RegisterTypes`) and generate embeddings via `google.golang.org/genai`.
+- Run the same ACL-filtered RRF SQL CTEs and `hnsw.iterative_scan` settings above.
+
 ## Documentation
 
 - [pgvector](https://github.com/pgvector/pgvector)

@@ -76,13 +76,13 @@ git clone https://github.com/fmind/dot.git ~/.local/share/chezmoi
 bash ~/.local/share/chezmoi/install.sh
 ```
 
-Enter **your own** Git name, email, and personal-repo email at the prompts, open a new shell, and run `dot doctor`.
+Enter **your own** Git name and email addresses at the prompts, open a new shell, and run `dot doctor`.
 
-Rerun `install.sh` to resume (`SKIP_GIT_PULL=true` skips upstream fetch), or run `mise run full` on an initialized checkout.
+Rerun `install.sh` at any time if setup is interrupted.
 
 Ghostty and Zellij launch Fish without changing your login shell.
 
-Run `ea main` (or `zellij attach --create main`) for Zellij.
+Start or resume a Zellij session with `zellij attach --create main`.
 
 ## Usage
 
@@ -90,52 +90,50 @@ Run `ea main` (or `zellij attach --create main`) for Zellij.
 
 ```bash
 dot --help                             # List commands
-dot check skill <dir>                  # Statically audit an untrusted skill directory
-dot config                             # Show resolved dot.yaml and effective settings
-dot doctor                             # Check workstation health (--headroom for disk/memory)
+dot check skill <dir>                  # Audit an untrusted skill directory
+dot config                             # Show effective dot.yaml settings
+dot doctor                             # Check workstation health
 dot context --check                    # Check global and project context budgets
 dot privacy .                          # Scan files and commits for private emails or tokens
-dot review --mode code --model <model> # Run a preflighted headless agy review
+dot review --mode code --model <model> # Run a headless agy code review
 dot status --fetch                     # Fetch remotes and show repo status
 dot pull                               # Fast-forward clean repos
 ```
 
 Always edit sources in `~/.local/share/chezmoi`, preview with `mise run diff`, and apply with `mise run apply`.
 
-Machine-local overrides live in unmanaged `~/.config/dot.yaml` (see [defaults](dot/internal/config/config.go)).
+Machine-local overrides live in `~/.config/dot.yaml` (see [defaults](dot/internal/config/config.go)).
 
-Keyboard configs live in [Fish](dot_config/fish/config.fish), [aliases.fish](dot_config/fish/conf.d/aliases.fish), [Zellij](dot_config/zellij/config.kdl), and [Neovim](dot_config/nvim/lua/config/keymaps.lua).
+Shell aliases and keybindings live in [Fish](dot_config/fish/config.fish), [aliases.fish](dot_config/fish/conf.d/aliases.fish), [Zellij](dot_config/zellij/config.kdl), and [Neovim](dot_config/nvim/lua/config/keymaps.lua).
 
 Full command reference: [Dot CLI guide](skills/dot-cli/SKILL.md).
 
 ### Credentials
 
 ```bash
-dot login                 # Reconcile configured providers (auth.login)
-dot login --check         # Exit 1 if any configured provider needs login
-dot secret exec MY_KEY -- cmd # Inject one env or ~/.config/dot/secrets/ key
+dot login                     # Refresh configured provider logins
+dot login --check             # Exit 1 if any configured provider needs login
+dot secret exec MY_KEY -- cmd # Inject one scoped secret for a single command
 ```
 
 Secrets are **never** exported at shell startup or committed to Git.
 
 Harnesses manage their own logins (`agy`, `copilot login`, `pi`).
 
-See [authentication](skills/dot-cli/references/authentication.md), [commit signing](skills/dot-cli/references/authentication.md#commit-signing), [scoped secrets](skills/dot-cli/references/authentication.md#scoped-credentials), and [customer isolation](skills/dot-cli/references/isolation.md).
+See [authentication and secrets](skills/dot-cli/references/authentication.md) and [customer isolation](skills/dot-cli/references/isolation.md).
 
 ## Development
 
-| Task               | Purpose                                                                                       |
-| :----------------- | :-------------------------------------------------------------------------------------------- |
-| `mise run diff`    | Preview pending chezmoi diffs                                                                 |
-| `mise run apply`   | Apply files and eligible hooks                                                                |
-| `mise run doctor`  | Check workstation health (`dot`, chezmoi, and mise)                                           |
-| `mise run full`    | Install locked tools, apply dotfiles, deploy `dot`, and refresh completions (non-destructive) |
-| `mise run upgrade` | Upgrade dependencies, tools, theme pin, and plugins, then verify via `all` before `full`      |
-| `mise run all`     | Check, test, and build the repository (writes `dot/dist/`)                                    |
+| Task               | Purpose                                                |
+| :----------------- | :----------------------------------------------------- |
+| `mise run diff`    | Preview pending chezmoi diffs                          |
+| `mise run apply`   | Apply dotfiles and setup scripts                       |
+| `mise run doctor`  | Check workstation health (`dot`, chezmoi, and mise)    |
+| `mise run full`    | Install locked tools, apply dotfiles, and deploy `dot` |
+| `mise run upgrade` | Upgrade tools, dependencies, and plugins, then verify  |
+| `mise run all`     | Check, test, and build the repository                  |
 
 Run `mise tasks` for the full list.
-
-Executable repository hygiene specifications live in [dot/claims/README.md](dot/claims/README.md).
 
 ## Security
 

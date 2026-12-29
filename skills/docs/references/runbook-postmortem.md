@@ -15,7 +15,7 @@ Keep each runbook scannable in under 2 minutes with verified, copy-pasteable com
 
 - **Service card and blast radius**: List owner, escalation path, runtime, region, key dependencies, and dashboard links without committing secrets.
 - **User-symptom triggers**: Alert on multi-window SLO burn rates for availability, latency, freshness, or queue lag instead of noisy CPU spikes.
-- **Bounded read-only diagnostics first**: Run pinned commands with `--project`, `--context`, time window, and `--limit` using [gcloud](../../gcloud/SKILL.md), [pup](../../cloud-ops/references/pup.md), [kubernetes](../../infra/references/kubernetes/GUIDE.md), or [postgres](../../sql/references/postgres.md).
+- **Bounded read-only diagnostics first**: Run pinned commands with `--project`, `--context`, time window, and `--limit` using [gcloud](../../gcloud/SKILL.md), [pup](../../cloud-ops/references/pup.md), [kubernetes](../../infra/references/kubernetes.md), or [postgres](../../sql/references/postgres.md).
 - **Safe mitigations and minute-scale rollback**: Mitigate impact first with reversible steps like rollback, traffic shift, flag flip, or scale-down, noting N-1 compatibility and verification checks.
 
 ## Launch Readiness (Solo PRR)

@@ -11,8 +11,8 @@ Use grouped monthly updates with a 7-day cooldown for SHA-pinned `github-actions
 
 ### 1. Enable alerts and copy config
 
-- Enable alerts and security updates (free on public and private repos, also covered by [settings baseline](repository/references/settings-baseline.md)).
-- Copy [dependabot.yml](../templates/dependabot.yml) or [dependabot-go.yml](../templates/dependabot-go.yml), adding one entry per manifest root (Dependabot does not recurse).
+- Enable alerts and security updates (free on public and private repos, also covered by [settings baseline](repository/settings-baseline.md)).
+- Copy [dependabot.yml](../templates/dependabot.yml), swapping `uv` for `gomod` on Go repos and adding one entry per manifest root (Dependabot does not recurse).
 - Validate with [arbitre](arbitre.md) and test PRs locally before merge without enabling auto-merge.
 
 ```bash
@@ -50,4 +50,4 @@ gh api -X PATCH 'repos/<owner>/<repo>/dependabot/alerts/<number>' \
 - [Dependabot options reference](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference)
 - [arbitre](arbitre.md)
 - [upgrade-tools](../../mise/references/upgrade-tools/GUIDE.md)
-- [settings baseline](repository/references/settings-baseline.md)
+- [settings baseline](repository/settings-baseline.md)

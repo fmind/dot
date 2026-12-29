@@ -7,7 +7,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -17,9 +16,7 @@ import (
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
-const (
-	ghTimeout = 120 * time.Second
-)
+const ghTimeout = 120 * time.Second
 
 var (
 	errNotFound  = errors.New("http 404")
@@ -43,20 +40,17 @@ func (e *apiError) Unwrap() error { return e.kind }
 
 type client struct {
 	r        runner.Runner
-	stderr   io.Writer
+	sem      chan struct{}
 	mu       sync.Mutex
 	ghBin    string
 	ghBinSet bool
 }
 
-func newClient(r runner.Runner, stderr io.Writer) *client {
-	return &client{r: r, stderr: stderr}
-}
-
-func (c *client) logLine(line string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	_, _ = io.WriteString(c.stderr, line+"\n")
+func newClient(r runner.Runner) *client {
+	return &client{
+		r:   r,
+		sem: make(chan struct{}, maxWorkersLimit),
+	}
 }
 
 func (c *client) resolveGH() (string, error) {
@@ -72,30 +66,11 @@ func (c *client) resolveGH() (string, error) {
 	return c.ghBin, nil
 }
 
-func formatShellArg(a string) string {
-	if a == "" {
-		return "''"
-	}
-	safe := true
-	for i := range len(a) {
-		ch := a[i]
-		if (ch < 'a' || ch > 'z') && (ch < 'A' || ch > 'Z') && (ch < '0' || ch > '9') &&
-			!strings.ContainsRune("@%_+=:,./-", rune(ch)) {
-			safe = false
-			break
-		}
-	}
-	if safe {
-		return a
-	}
-	return "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
-}
-
 func formatCommand(args []string) string {
 	parts := make([]string, len(args)+1)
 	parts[0] = "gh"
 	for i, a := range args {
-		parts[i+1] = formatShellArg(a)
+		parts[i+1] = runner.ShellQuote(a)
 	}
 	return strings.Join(parts, " ")
 }
@@ -104,6 +79,12 @@ func (c *client) execGH(ctx context.Context, input, shown string, args []string)
 	ghBin, err := c.resolveGH()
 	if err != nil {
 		return runner.CommandResult{}, err
+	}
+	select {
+	case c.sem <- struct{}{}:
+		defer func() { <-c.sem }()
+	case <-ctx.Done():
+		return runner.CommandResult{}, ctx.Err()
 	}
 	argv := make([]string, 0, len(args)+1)
 	argv = append(argv, ghBin)
@@ -184,24 +165,24 @@ func (c *client) apiGet(ctx context.Context, path string, paginate bool, key str
 	var combined []jsontext.Value
 	for _, page := range pages {
 		if key != "" {
-			rec, err := decodeRecord(page, path)
-			if err != nil {
-				return nil, err
+			var obj map[string]jsontext.Value
+			if err := json.Unmarshal(page, &obj); err != nil || page.Kind() != '{' {
+				return nil, fmt.Errorf("%s: expected a JSON object", path)
 			}
-			rawList := rec[key]
+			rawList := obj[key]
 			if len(rawList) == 0 || isJSONNull(rawList) {
 				continue
 			}
-			items, err := decodeSlice(rawList, path)
-			if err != nil {
-				return nil, err
+			var items []jsontext.Value
+			if err := json.Unmarshal(rawList, &items); err != nil || rawList.Kind() != '[' {
+				return nil, fmt.Errorf("%s: expected a JSON array", path)
 			}
 			combined = append(combined, items...)
 			continue
 		}
-		items, err := decodeSlice(page, path)
-		if err != nil {
-			return nil, err
+		var items []jsontext.Value
+		if err := json.Unmarshal(page, &items); err != nil || page.Kind() != '[' {
+			return nil, fmt.Errorf("%s: expected a JSON array", path)
 		}
 		combined = append(combined, items...)
 	}
@@ -212,20 +193,17 @@ func (c *client) apiGet(ctx context.Context, path string, paginate bool, key str
 	return jsontext.Value(b), nil
 }
 
-func (c *client) apiGetRecord(ctx context.Context, path string) (rawRecord, error) {
-	raw, err := c.apiGet(ctx, path, false, "")
-	if err != nil {
-		return nil, err
-	}
-	return decodeRecord(raw, path)
-}
-
-func (c *client) apiGetRecords(ctx context.Context, path string, paginate bool, key, label string) ([]rawRecord, error) {
+func apiGetTyped[T any](ctx context.Context, c *client, path string, paginate bool, key, label string) (T, error) {
+	var zero T
 	raw, err := c.apiGet(ctx, path, paginate, key)
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
-	return decodeRecords(raw, label)
+	var out T
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return zero, fmt.Errorf("%s: unexpected JSON shape: %w", label, err)
+	}
+	return out, nil
 }
 
 func (c *client) enabled(ctx context.Context, path string, noContent bool) (bool, error) {
@@ -239,27 +217,23 @@ func (c *client) enabled(ctx context.Context, path string, noContent bool) (bool
 		}
 		return true, nil
 	}
-	rec, err := c.apiGetRecord(ctx, path)
+	resp, err := apiGetTyped[ghEnabledResponse](ctx, c, path, false, "", path)
 	if err != nil {
 		if errors.Is(err, errNotFound) {
 			return false, nil
 		}
 		return false, err
 	}
-	b, ok := decodeBool(rec["enabled"])
-	return ok && b, nil
+	return resp.Enabled != nil && *resp.Enabled, nil
 }
 
-func (c *client) write(ctx context.Context, method, path string, body record) error {
-	c.logLine(method + " " + path)
+func (c *client) write(ctx context.Context, method, path string, body any) error {
 	args := []string{"api", "--method", method}
-	var payload any
 	if body != nil {
 		args = append(args, "--input", "-")
-		payload = body
 	}
 	args = append(args, path)
-	_, err := c.gh(ctx, payload, args...)
+	_, err := c.gh(ctx, body, args...)
 	return err
 }
 
@@ -285,7 +259,6 @@ func redactSecretValue(text, value string) string {
 func (c *client) setEnvSecret(ctx context.Context, repository, envName, name, value string) error {
 	args := []string{"secret", "set", name, "--repo", repository, "--env", envName}
 	shown := formatCommand(args)
-	c.logLine(shown)
 	res, err := c.execGH(ctx, value, shown, args)
 	if err != nil {
 		return err

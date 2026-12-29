@@ -96,12 +96,11 @@ func GitHubOwner(origin string) (string, bool) {
 }
 
 func allowedOrigin(ctx context.Context, s *app.State, repository string, owners []string) (bool, error) {
-	res, err := s.Runner.Run(ctx, []string{"git", "remote", "get-url", "origin"}, runner.RunOptions{
-		Dir:      repository,
-		UnsetEnv: runner.LocalGitEnvVars(),
-		Timeout:  originTimeout,
-		Check:    false,
-	})
+	res, err := runner.RunGit(ctx, s.Runner, "", runner.RunOptions{
+		Dir:     repository,
+		Timeout: originTimeout,
+		Check:   false,
+	}, "remote", "get-url", "origin")
 	if err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
 			return false, cerr

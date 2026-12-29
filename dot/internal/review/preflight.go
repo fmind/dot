@@ -2,6 +2,7 @@ package review
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -11,10 +12,11 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/contextbudget"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
-	"github.com/fmind/dot/dot/internal/runner"
+	"github.com/fmind/dot/dot/internal/repo"
 )
 
 const (
@@ -42,18 +44,10 @@ var (
 	}
 )
 
-func findRepoRoot(ctx context.Context, r runner.Runner, start string) (string, error) {
-	res, err := runGit(ctx, r, start, "rev-parse", "--show-toplevel")
+func findRepoRoot(ctx context.Context, state *app.State, start string) (string, error) {
+	top, err := repo.GitRoot(ctx, state, start)
 	if err != nil {
-		return "", fmt.Errorf("git rev-parse --show-toplevel failed: %w", err)
-	}
-	top := strings.TrimRight(res.Stdout, "\r\n")
-	if res.ReturnCode != 0 || strings.TrimSpace(top) == "" {
-		detail := gitErrorDetail(res)
-		if strings.Contains(strings.ToLower(detail), "not a git repository") {
-			return "", &errs.NotGitWorkTreeError{Path: start}
-		}
-		return "", errors.New("git rev-parse --show-toplevel failed: " + detail)
+		return "", err
 	}
 	resolved, err := filepath.EvalSymlinks(top)
 	if err != nil {
@@ -89,8 +83,8 @@ func validateRepoMCPConfig(agentsDir, mcpPath string) error {
 	if len(data) > maxMCPConfigBytes {
 		return fmt.Errorf("refusing oversized repo agent path: %s", mcpPath)
 	}
-	var parsed map[string]any //allow:dynamic-map decodes external CLI JSON preflight payload
-	if err := json.Unmarshal(data, &parsed); err != nil || parsed == nil {
+	var parsed jsontext.Value
+	if err := json.Unmarshal(data, &parsed); err != nil || parsed.Kind() != '{' {
 		return errors.New("refusing invalid JSON in repo agent path: " + mcpPath)
 	}
 	return nil
@@ -113,6 +107,38 @@ func checkCustomizationEntry(root, rootDir, entry string, allowRootMCP bool) err
 	return errors.New("refusing untrusted repo agent path: " + suspect)
 }
 
+func checkCustomizationRoot(dir, root string, allowRootMCP bool) error {
+	rootDir := filepath.Join(dir, root)
+	rootInfo, err := os.Lstat(rootDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			return nil
+		}
+		return fmt.Errorf("refusing unreadable repo agent path %s: %w", rootDir, err)
+	}
+	if rootInfo.Mode()&os.ModeSymlink != 0 {
+		return errors.New("refusing untrusted repo agent path: " + rootDir)
+	}
+	for _, entry := range customizationEntries {
+		if err := checkCustomizationEntry(root, rootDir, entry, allowRootMCP); err != nil {
+			return err
+		}
+	}
+	entries, err := os.ReadDir(rootDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			return nil
+		}
+		return fmt.Errorf("refusing unreadable repo agent path %s: %w", rootDir, err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(strings.ToLower(e.Name()), "plugins") {
+			return errors.New("refusing untrusted repo agent path: " + filepath.Join(rootDir, e.Name()))
+		}
+	}
+	return nil
+}
+
 func checkSuspectDir(dir string, allowRootMCP bool) error {
 	for _, rel := range otherSuspectRelativePaths {
 		suspect := filepath.Join(dir, filepath.FromSlash(rel))
@@ -123,34 +149,11 @@ func checkSuspectDir(dir string, allowRootMCP bool) error {
 		}
 	}
 	for _, root := range customizationRoots {
-		rootDir := filepath.Join(dir, root)
-		for _, entry := range customizationEntries {
-			if err := checkCustomizationEntry(root, rootDir, entry, allowRootMCP); err != nil {
-				return err
-			}
-		}
-		entries, err := os.ReadDir(rootDir)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
-				continue
-			}
-			return fmt.Errorf("refusing unreadable repo agent path %s: %w", rootDir, err)
-		}
-		for _, e := range entries {
-			if strings.HasPrefix(strings.ToLower(e.Name()), "plugins") {
-				return errors.New("refusing untrusted repo agent path: " + filepath.Join(rootDir, e.Name()))
-			}
+		if err := checkCustomizationRoot(dir, root, allowRootMCP); err != nil {
+			return err
 		}
 	}
 	return nil
-}
-
-func isWithin(path, root string) bool {
-	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		return false
-	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
 func preflightCheck(start, repoRoot string, allowRepoMCP bool) error {
@@ -162,7 +165,7 @@ func preflightCheck(start, repoRoot string, allowRepoMCP bool) error {
 	if err != nil {
 		root = filepath.Clean(repoRoot)
 	}
-	if !isWithin(walk, root) {
+	if !fsx.IsWithin(root, walk) {
 		return checkSuspectDir(root, allowRepoMCP)
 	}
 	for {
@@ -186,22 +189,7 @@ func checkContextBudget(repoRoot, home string) error {
 	if rep.Passed {
 		return nil
 	}
-	var reasons []string
-	for _, sc := range []string{"global", "local"} {
-		if b := rep.Budgets[sc]; !b.Passed {
-			reasons = append(reasons, fmt.Sprintf("%s context %d >= %d", sc, b.EstimatedTokens, b.LimitExclusive))
-		}
-		if b := rep.SubagentBudgets[sc]; !b.Passed {
-			reasons = append(reasons, fmt.Sprintf("%s subagents %d >= %d", sc, b.EstimatedTokens, b.LimitExclusive))
-		}
-	}
-	if len(rep.Duplicates) > 0 {
-		reasons = append(reasons, fmt.Sprintf("%d duplicate skill(s)", len(rep.Duplicates)))
-	}
-	if len(rep.DuplicateSubagents) > 0 {
-		reasons = append(reasons, fmt.Sprintf("%d duplicate subagent(s)", len(rep.DuplicateSubagents)))
-	}
-	return errors.New("dot context --check failed: " + strings.Join(reasons, ", "))
+	return errors.New("dot context --check failed: " + strings.Join(rep.FailureReasons("global", "local"), ", "))
 }
 
 func readSafeExtract(rawPath string) ([]byte, error) {

@@ -5,7 +5,7 @@ plugin "terraform" {
 }
 
 # GCP-aware rules (invalid machine types, deprecated arguments, IAM typos).
-# `tflint --init` downloads the pinned release; bump alongside provider majors.
+# `tflint --init` downloads the pinned release. Bump alongside provider majors.
 plugin "google" {
   enabled   = true
   version   = "0.41.0"

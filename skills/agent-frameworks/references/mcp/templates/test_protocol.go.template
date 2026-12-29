@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -62,11 +63,27 @@ func TestMCPInMemory(t *testing.T) {
 		t.Fatalf("unexpected structured content: %#v", res.StructuredContent)
 	}
 
-	emptyRes, emptyErr := cs.CallTool(ctx, &mcp.CallToolParams{
+	for _, tc := range []struct {
+		name   string
+		tool   string
+		params map[string]any
+	}{
+		{"empty-name", "<package>_greet", map[string]any{"name": "   "}},
+		{"unknown-tool", "<package>_unknown", map[string]any{}},
+		{"extra-field", "<package>_greet", map[string]any{"name": "Ada", "extra": true}},
+	} {
+		badRes, badErr := cs.CallTool(ctx, &mcp.CallToolParams{Name: tc.tool, Arguments: tc.params})
+		if badErr == nil && (badRes == nil || !badRes.IsError) {
+			t.Fatalf("%s succeeded, want error or IsError: res=%+v", tc.name, badRes)
+		}
+	}
+
+	cancelCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, cErr := cs.CallTool(cancelCtx, &mcp.CallToolParams{
 		Name:      "<package>_greet",
-		Arguments: map[string]any{"name": ""},
-	})
-	if emptyErr == nil && (emptyRes == nil || !emptyRes.IsError) {
-		t.Fatalf("empty name succeeded, want error or IsError: res=%+v", emptyRes)
+		Arguments: map[string]any{"name": "Ada"},
+	}); cErr == nil {
+		t.Fatal("canceled CallTool unexpectedly succeeded")
 	}
 }

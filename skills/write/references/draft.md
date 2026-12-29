@@ -15,7 +15,7 @@ Follow [spec](../../docs/references/spec/GUIDE.md) for feature specs bound for e
 
 ### Alignment and medium
 
-- **Align first**: Follow [humanize](../../humanize/SKILL.md#align-first--offer-variants) when audience, goal, facts, or register are unclear, or test variants via [calibrate](../../humanize/references/calibrate/GUIDE.md).
+- **Align first**: Follow [humanize](../../humanize/SKILL.md#align--pre-send-gate) when audience, goal, facts, or register are unclear, or test variants via [calibrate](../../humanize/references/calibrate/GUIDE.md).
 - **Draft Workspace files natively**: Use [write/doc](doc/GUIDE.md), [write/slides](slides/GUIDE.md), or [write/sheets](sheets/GUIDE.md) with a `[DRAFT] ` title prefix.
 
 ### Stamps, proof, and visuals
@@ -33,7 +33,7 @@ Follow [spec](../../docs/references/spec/GUIDE.md) for feature specs bound for e
 - Isolate local draft files in a `077` temp directory.
 
 ```bash
-umask 077 && SCRATCH="$(mktemp -d)"
+umask 077 && SCRATCH="$(mktemp -d)" && trap 'rm -rf "$SCRATCH"' EXIT
 ```
 
 ### 2. Draft in the target medium

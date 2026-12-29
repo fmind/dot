@@ -48,5 +48,5 @@ mise run check:skills
 
 - [skillify](../SKILL.md)
 - [trim](trim.md)
-- [AGENTS.md guidance](../../docs/references/repository/references/agents.md)
+- [AGENTS.md guidance](../../docs/references/repository/agents.md)
 - [No AI Slop: A Manifesto](https://gist.github.com/dexhorthy/4cc96f01be5b1208519e75dad250a948)

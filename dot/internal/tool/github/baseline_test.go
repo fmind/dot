@@ -188,7 +188,7 @@ func TestBaselineQuietFiltersCleanReposAndState(t *testing.T) {
 	stSingle := app.New("", true, strings.NewReader(""), &singleOut, &bytes.Buffer{})
 	stSingle.Runner = cleanRunner(false)
 	if err := github.RunBaseline(t.Context(), stSingle, github.BaselineOptions{Repository: "o/clean", Workers: 2, Check: true, Quiet: true}); err != nil {
-		// clean repo may have minor baseline drift; verify quiet omits state only when clean.
+		// Clean repo may have minor baseline drift, so verify quiet omits state only when clean.
 		if strings.Contains(singleOut.String(), `"drift":[]`) && strings.Contains(singleOut.String(), `"state"`) {
 			t.Fatalf("expected clean quiet single-repo output to omit state: %s", singleOut.String())
 		}
@@ -205,5 +205,86 @@ func TestBaselineQuietFiltersCleanReposAndState(t *testing.T) {
 	}
 	if strings.Contains(ownerOut.String(), `"o/clean"`) || !strings.Contains(ownerOut.String(), `"o/drifted"`) {
 		t.Fatalf("expected quiet --owner output to keep only drifted repos: %s", ownerOut.String())
+	}
+}
+
+func TestBaselinePreservesMixedCaseReleaseEnvNameForSecrets(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("HOMEBREW_TAP_TOKEN", "synthetic-token-value")
+	hasSecret := false
+	var sawSecretEnvFlag string
+	makeRunner := func() *testkit.FakeRunner {
+		return &testkit.FakeRunner{
+			RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+				if len(args) >= 3 && args[1] == "secret" && args[2] == "set" {
+					for i, a := range args {
+						if a == "--env" && i+1 < len(args) {
+							sawSecretEnvFlag = args[i+1]
+						}
+					}
+					hasSecret = true
+					return runner.CommandResult{}, nil
+				}
+				path := args[len(args)-1]
+				switch {
+				case path == "repos/o/r":
+					return runner.CommandResult{Stdout: `{"visibility":"public","default_branch":"main","delete_branch_on_merge":true,"allow_squash_merge":true,"allow_merge_commit":false,"allow_rebase_merge":false,"allow_update_branch":true,"squash_merge_commit_title":"PR_TITLE","squash_merge_commit_message":"PR_BODY","security_and_analysis":{"secret_scanning":{"status":"enabled"},"secret_scanning_push_protection":{"status":"enabled"}}}`}, nil
+				case strings.Contains(path, "/environments?"):
+					return runner.CommandResult{Stdout: `[{"environments":[{"name":"Release","deployment_branch_policy":{"custom_branch_policies":true}}]}]`}, nil
+				case strings.Contains(path, "/deployment-branch-policies"):
+					return runner.CommandResult{Stdout: `[{"branch_policies":[{"id":1,"name":"v*","type":"tag"}]}]`}, nil
+				case strings.Contains(path, "/environments/Release/secrets"):
+					if hasSecret {
+						return runner.CommandResult{Stdout: `[{"secrets":[{"name":"HOMEBREW_TAP_TOKEN"}]}]`}, nil
+					}
+					return runner.CommandResult{Stdout: `[{"secrets":[]}]`}, nil
+				case strings.HasSuffix(path, "/vulnerability-alerts"):
+					return runner.CommandResult{}, nil
+				case strings.HasSuffix(path, "/automated-security-fixes"), strings.HasSuffix(path, "/immutable-releases"), strings.HasSuffix(path, "/private-vulnerability-reporting"):
+					return runner.CommandResult{Stdout: `{"enabled":true}`}, nil
+				case strings.HasSuffix(path, "/actions/permissions"):
+					return runner.CommandResult{Stdout: `{"enabled":true,"allowed_actions":"all","sha_pinning_required":true}`}, nil
+				case strings.HasSuffix(path, "/actions/permissions/workflow"):
+					return runner.CommandResult{Stdout: `{"default_workflow_permissions":"read","can_approve_pull_request_reviews":false}`}, nil
+				case strings.HasSuffix(path, "/actions/permissions/fork-pr-contributor-approval"):
+					return runner.CommandResult{Stdout: `{"approval_policy":"all_external_contributors"}`}, nil
+				case strings.Contains(path, "/releases?"):
+					return runner.CommandResult{Stdout: `[]`}, nil
+				case strings.Contains(path, "/rules/branches/"):
+					return runner.CommandResult{Stdout: `[[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"required_linear_history"}]]`}, nil
+				case strings.Contains(path, "/rulesets?"):
+					return runner.CommandResult{Stdout: `[[{"id":10,"name":"tag","enforcement":"active","target":"tag","conditions":{"ref_name":{"include":["refs/tags/v*"],"exclude":[]}},"rules":[{"type":"deletion"},{"type":"update"}]}]]`}, nil
+				default:
+					return runner.CommandResult{Stderr: "gh: Not Found (HTTP 404)", ReturnCode: 1}, nil
+				}
+			},
+		}
+	}
+	var checkOut bytes.Buffer
+	stCheck := app.New("", true, strings.NewReader(""), &checkOut, &bytes.Buffer{})
+	stCheck.Home = home
+	stCheck.Runner = makeRunner()
+	err := github.RunBaseline(t.Context(), stCheck, github.BaselineOptions{
+		Repository: "o/r", Workers: 2, Check: true, Secrets: []string{"HOMEBREW_TAP_TOKEN"},
+	})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected drift exit 1 for missing Release secret, got err=%v out=%s", err, checkOut.String())
+	}
+	if !strings.Contains(checkOut.String(), `"repos/o/r/environments/Release/secrets/HOMEBREW_TAP_TOKEN"`) {
+		t.Fatalf("expected PlannedWrites to preserve mixed-case Release env: %s", checkOut.String())
+	}
+
+	var applyOut bytes.Buffer
+	stApply := app.New("", true, strings.NewReader(""), &applyOut, &bytes.Buffer{})
+	stApply.Home = home
+	stApply.Runner = makeRunner()
+	if err := github.RunBaseline(t.Context(), stApply, github.BaselineOptions{
+		Repository: "o/r", Workers: 2, Apply: true, Secrets: []string{"HOMEBREW_TAP_TOKEN"},
+	}); err != nil {
+		t.Fatalf("apply Release secret failed: err=%v out=%s", err, applyOut.String())
+	}
+	if sawSecretEnvFlag != "Release" {
+		t.Fatalf("gh secret set --env = %q, want %q", sawSecretEnvFlag, "Release")
 	}
 }

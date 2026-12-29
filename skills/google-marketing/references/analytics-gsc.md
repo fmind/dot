@@ -1,6 +1,6 @@
 ---
 name: analytics-gsc
-description: "Query Google Analytics 4 and Search Console via official MCP, APIs, and BigQuery raw exports."
+description: "Query GA4 and Search Console via MCP, APIs, BigQuery exports, GTM, and Consent Mode v2."
 ---
 
 # Google Analytics 4 & Search Console
@@ -11,7 +11,8 @@ Measure site acquisition, conversions, and organic search performance using offi
 
 - Distinguish the **Data API** (reports, funnels, realtime) from the **Admin API** (properties, conversions, data streams).
 - Pass the numeric **Property ID** to APIs and MCP tools, never the `G-...` **Measurement ID** used in frontend tags.
-- Register the official `googleanalytics/google-analytics-mcp` server only in `.agents/mcp_config.json` per [mcp-setup](../../agent-harnesses/references/mcp-setup.md), using ADC and read-only default mode (add `--allow-write` only when explicitly approved).
+- Register `googleanalytics/google-analytics-mcp` project-scoped per [mcp-setup](../../agent-harnesses/references/mcp-setup.md) in read-only mode (add `--allow-write` only when approved).
+- Use isolated ADC holding `analytics.readonly` outside `~/.config/gcloud` (never hardcode `GOOGLE_APPLICATION_CREDENTIALS`).
 - Filter internal developer traffic and known bots before interpreting conversion rates or bounce metrics.
 
 ```json
@@ -19,10 +20,7 @@ Measure site acquisition, conversions, and organic search performance using offi
   "mcpServers": {
     "google-analytics": {
       "command": "uvx",
-      "args": ["--from", "analytics-mcp==<version>", "analytics-mcp"],
-      "env": {
-        "GOOGLE_APPLICATION_CREDENTIALS": "<path-to-adc-or-use-adc>"
-      }
+      "args": ["--from", "analytics-mcp==<version>", "analytics-mcp"]
     }
   }
 }
@@ -53,13 +51,35 @@ GROUP BY 1 ORDER BY events DESC LIMIT 25
 SELECT query, SUM(clicks) AS clicks, SUM(impressions) AS impressions,
   SAFE_DIVIDE(SUM(clicks), SUM(impressions)) AS ctr
 FROM `<project>.searchconsole.searchdata_site_impression`
-WHERE data_date >= @since AND is_anonymized_query = FALSE
+WHERE data_date >= @since
+  AND is_anonymized_query = FALSE
+  AND NOT REGEXP_CONTAINS(LOWER(query), @brand_pattern)
 GROUP BY 1 ORDER BY clicks DESC LIMIT 25
+```
+
+## Tag Manager & Consent Mode v2 (EU / CNIL)
+
+- Skip **GTM** on simple static sites. Deploy **Server-Side GTM** on **Cloud Run** (digest-pinned behind a **Load Balancer** and **Cloud Armor**) only when first-party scrubbing justifies it.
+- Initialize default consent as `denied` before loading any Google tag, using **Basic** mode for strict zero-ping compliance or **Advanced** mode only after legal review.
+- Strip PII from URLs, page titles, `utm_*`, and dataLayer events, enforce nonce **CSP** per [floors](../../web-frontend/references/floors.md), and require approval before publishing **GTM** containers.
+
+```html
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag() { dataLayer.push(arguments); }
+  gtag("consent", "default", {
+    ad_storage: "denied",
+    analytics_storage: "denied",
+    ad_user_data: "denied",
+    ad_personalization: "denied",
+  });
+</script>
 ```
 
 ## Gotchas
 
 - **Keep client exports out of Git**: Store CSV, JSON, and report snapshots in approved customer workspaces or scratch paths outside public repositories.
+- **No silent double-firing**: Confirm **GA4** page views are not emitted both by hardcoded `gtag.js` and by **GTM**.
 - **Account for export lag**: **GA4** daily tables and **Search Console** bulk exports lag by 1 to 2 days, so exclude incomplete trailing days from trends.
 - **Honor GDPR deletion requests**: Confirm retention windows and consent signals before building user-level joins in **BigQuery**.
 

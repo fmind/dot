@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -172,28 +173,39 @@ func runStarterCmd(tb testing.TB, root string, env []string, name string, args .
 	return testkit.Run(tb, testkit.RunOpts{Dir: root, Env: env, Timeout: 120 * time.Second}, name, args...)
 }
 
+var (
+	goEnvOnce     sync.Once
+	cachedGoMod   string
+	cachedGoBuild string
+)
+
 func goToolCacheEnv(tb testing.TB, cacheRoot string) []string {
 	tb.Helper()
-	gciCache := filepath.Join(cacheRoot, "golangci-lint-cache")
-	if err := os.MkdirAll(gciCache, 0o755); err != nil {
-		tb.Fatal(err)
+	gciCache := sharedGciCache
+	if gciCache == "" {
+		gciCache = filepath.Join(cacheRoot, "golangci-lint-cache")
+		if err := os.MkdirAll(gciCache, 0o755); err != nil {
+			tb.Fatal(err)
+		}
 	}
-	goBin := testkit.RequireNativeBinary(tb, "go")
-	realEnv := testkit.RealHomeEnv(tb)
-	gomodcache := os.Getenv("GOMODCACHE")
-	if gomodcache == "" {
-		res := testkit.Run(tb, testkit.RunOpts{Env: realEnv}, goBin, "env", "GOMODCACHE")
-		gomodcache = strings.TrimSpace(res.Stdout)
-	}
-	gocache := os.Getenv("GOCACHE")
-	if gocache == "" {
-		res := testkit.Run(tb, testkit.RunOpts{Env: realEnv}, goBin, "env", "GOCACHE")
-		gocache = strings.TrimSpace(res.Stdout)
-	}
+	goEnvOnce.Do(func() {
+		goBin := testkit.RequireNativeBinary(tb, "go")
+		realEnv := testkit.RealHomeEnv(tb)
+		cachedGoMod = os.Getenv("GOMODCACHE")
+		if cachedGoMod == "" {
+			res := testkit.Run(tb, testkit.RunOpts{Env: realEnv}, goBin, "env", "GOMODCACHE")
+			cachedGoMod = strings.TrimSpace(res.Stdout)
+		}
+		cachedGoBuild = os.Getenv("GOCACHE")
+		if cachedGoBuild == "" {
+			res := testkit.Run(tb, testkit.RunOpts{Env: realEnv}, goBin, "env", "GOCACHE")
+			cachedGoBuild = strings.TrimSpace(res.Stdout)
+		}
+	})
 	return []string{
 		"GOLANGCI_LINT_CACHE=" + gciCache,
-		"GOMODCACHE=" + gomodcache,
-		"GOCACHE=" + gocache,
+		"GOMODCACHE=" + cachedGoMod,
+		"GOCACHE=" + cachedGoBuild,
 	}
 }
 

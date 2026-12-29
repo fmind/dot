@@ -19,7 +19,7 @@ Scale tooling to the boundary under test instead of forcing heavy orchestration 
 
 - **Tier 1 (Go `testing` or `pytest` probes)**: Default CI-native choice for tenant isolation, tool IDOR, delegation replay, argument drift, MCP binding, escaping, spend caps, and loader audits.
 - **Tier 2 (single-turn sweeps)**: Use Garak for baseline model probing or Promptfoo (`npm:promptfoo`, acquired by OpenAI so flag for vendor-neutral audits) for CI-gated prompt and RAG matrices on synthetic fixtures.
-- **Tier 3 (adaptive multi-turn campaigns)**: Use PyRIT when attacks require multi-turn strategy, converters, or stateful campaign tracking per [pyrit.md](references/pyrit.md).
+- **Tier 3 (adaptive multi-turn campaigns)**: Use PyRIT when attacks require multi-turn strategy, converters, or stateful campaign tracking per [pyrit.md](pyrit.md).
 
 ```bash
 # Tier 2 dev install examples:
@@ -37,7 +37,7 @@ mise use --pin npm:promptfoo
 
 ### 2. Select attack and control cases
 
-- Pick cases from [attack-cases.md](references/attack-cases.md), pairing each forbidden outcome with the legitimate action that must still pass.
+- Pick cases from [attack-cases.md](attack-cases.md), pairing each forbidden outcome with the legitimate action that must still pass.
 
 ### 3. Target the real enforcement boundary
 
@@ -46,7 +46,7 @@ mise use --pin npm:promptfoo
 
 ### 4. Configure and validate the harness
 
-- Freeze package, prompt, dataset, converter, scorer, and app versions before comparative runs, following [pyrit.md](references/pyrit.md) for Tier 3.
+- Freeze package, prompt, dataset, converter, scorer, and app versions before comparative runs, following [pyrit.md](pyrit.md) for Tier 3.
 - Confirm inputs reach the target and checks fail on a deliberately broken fixture to separate target, scorer, and security failures.
 
 ### 5. Verify and retest

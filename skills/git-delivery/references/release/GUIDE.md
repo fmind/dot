@@ -19,7 +19,7 @@ Prefer the repository's own release task when present.
 ### 2. Prepare the release candidate
 
 - Verify a clean candidate and absent target tag.
-- Run the full quality gate and follow [publish.md](references/publish.md).
+- Run the full quality gate and follow [publish.md](publish.md).
 
 ### 3. Publish only on explicit request
 
@@ -27,7 +27,7 @@ Prefer the repository's own release task when present.
 
 ### 4. Verify published state
 
-- Reconcile the peeled tag SHA, exact-commit CI/CD, release state, and asset checksums or attestations per [verify.md](references/verify.md).
+- Reconcile the peeled tag SHA, exact-commit CI/CD, release state, and asset checksums or attestations per [verify.md](verify.md).
 
 ### 5. Report evidence
 

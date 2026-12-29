@@ -12,6 +12,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/fmind/dot/dot/internal/app"
+	"github.com/fmind/dot/dot/internal/clix"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/secret"
 )
@@ -161,7 +162,7 @@ func secretCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, onExit func(int)) 
 		Description:  secretDesc,
 		Flags:        nil,
 		OnUsageError: onUsage,
-		Action:       missingSubcommandAction("secret", []string{"check", "delete", "exec", "list", "set"}),
+		Action:       clix.MissingSubcommandAction("secret", []string{"check", "delete", "exec", "list", "set"}),
 		Commands: []*cli.Command{
 			{
 				Name:         "check",
@@ -195,7 +196,7 @@ func secretCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, onExit func(int)) 
 				Flags:        []cli.Flag{jsonFlag()},
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
-					if err := app.NoArgs(c, "usage: dot secret list [-j|--json]"); err != nil {
+					if err := clix.NoArgs(c, "usage: dot secret list [-j|--json]"); err != nil {
 						return err
 					}
 					return secret.List(c.Bool("json"), secretDepsFrom(c, stdin))

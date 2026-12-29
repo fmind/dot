@@ -166,46 +166,6 @@ var GCPLoginMarkers = []string{
 	"credentials not found",
 }
 
-// AntigravityDenyPaths lists the canonical pure-secret deny floor shared across
-// Antigravity settings, Remote Control, and headless `dot review`.
-// Mixed config/metadata files stay readable; directory entries are narrowed to
-// known pure-secret files or private-key directories.
-var AntigravityDenyPaths = []string{
-	"~/.aws/credentials",
-	"~/.cache/huggingface/stored_tokens",
-	"~/.cache/huggingface/token",
-	"~/.config/antigravity/plugin-secrets.json",
-	"~/.config/bf/credentials",
-	"~/.config/chezmoi/key.txt",
-	"~/.config/configstore/firebase-tools.json",
-	"~/.config/dot/secrets",
-	"~/.config/gcloud/access_tokens.db",
-	"~/.config/gcloud/application_default_credentials.json",
-	"~/.config/gcloud/credentials.db",
-	"~/.config/gws",
-	"~/.gemini/antigravity-cli/antigravity-oauth-token",
-	"~/.gemini/antigravity/mcp_oauth_tokens.json",
-	"~/.gemini/oauth_creds.json",
-	"~/.git-credentials",
-	"~/.gnupg/private-keys-v1.d",
-	"~/.netrc",
-	"~/.pgpass",
-	"~/.pi/agent/auth.json",
-	"~/.pi/agent/mcp-auth.json",
-	"~/.private.fish",
-	"~/.sonar/sonarqube-cli/tokens.json",
-	"~/.ssh/id_ecdsa",
-	"~/.ssh/id_ed25519",
-	"~/.ssh/id_ed25519_signing",
-	"~/.ssh/id_rsa",
-	"~/.terraform.d/credentials.tfrc.json",
-	"~/.vault-token",
-	".env",
-	".env.local",
-	".env.production",
-	".env.production.local",
-}
-
 func customXDGConfigDir(home string, isRealHome bool) string {
 	if !isRealHome {
 		return ""
@@ -220,29 +180,29 @@ func customXDGConfigDir(home string, isRealHome bool) string {
 	return filepath.Clean(xdgCfg)
 }
 
+func customGcloudConfigDir(home string, isRealHome bool) string {
+	if !isRealHome {
+		return ""
+	}
+	raw := strings.TrimSpace(os.Getenv("CLOUDSDK_CONFIG"))
+	if raw == "" {
+		return ""
+	}
+	cleaned := filepath.Clean(fsx.ExpandPath(raw, home))
+	defGcloudDir := filepath.Clean(filepath.Join(home, ".config", "gcloud"))
+	if fsx.EvalReal(cleaned) == fsx.EvalReal(defGcloudDir) {
+		return ""
+	}
+	return cleaned
+}
+
 func collectExtraGWSRules(home string, isRealHome bool, xdgCfg string) []string {
-	var extra []string
-	if home == "" {
-		return extra
-	}
-	cfgDir := filepath.Join(home, ".config")
-	scanDir := func(dir string) {
-		if entries, err := os.ReadDir(dir); err == nil {
-			for _, e := range entries {
-				if e.Name() == "gws" || strings.HasPrefix(e.Name(), "gws-") {
-					extra = append(extra, "read_file("+filepath.Join(dir, e.Name())+")")
-				}
-			}
-		}
-	}
-	scanDir(cfgDir)
-	if xdgCfg != "" {
-		scanDir(xdgCfg)
+	dirs := discoverGWSDirs(home, isRealHome, xdgCfg)
+	extra := make([]string, 0, len(dirs)+1)
+	for _, d := range dirs {
+		extra = append(extra, "read_file("+d.Path+")")
 	}
 	if isRealHome {
-		if gwsEnv := strings.TrimSpace(os.Getenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR")); gwsEnv != "" {
-			extra = append(extra, "read_file("+fsx.ExpandPath(gwsEnv, home)+")")
-		}
 		if credsEnv := strings.TrimSpace(os.Getenv("GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE")); credsEnv != "" {
 			extra = append(extra, "read_file("+fsx.ExpandPath(credsEnv, home)+")")
 		}
@@ -263,10 +223,37 @@ func resolveDenyHome(home string) (effectiveHome string, isRealHome bool) {
 
 // ExpandAntigravityDenyRules formats AntigravityDenyPaths as read_file(...) deny rules,
 // expanding leading ~/ paths against home and including tenant ~/.config/gws-* directories
-// (plus host env-configured XDG/GWS/SonarQube paths when home matches the current user's home).
+// (plus host env-configured XDG/GCloud/GWS/SonarQube paths when home matches the current user's home).
+func appendDenyVariants(p, effectiveHome, xdgCfg, gcloudCfg, extraSonar string, extraGWS []string, add func(string)) {
+	target := p
+	if p == "~" || len(p) >= 2 && p[:2] == "~/" {
+		target = fsx.ExpandPath(p, effectiveHome)
+	}
+	add("read_file(" + target + ")")
+	if xdgCfg != "" {
+		if rel, ok := strings.CutPrefix(p, "~/.config/"); ok {
+			add("read_file(" + filepath.Join(xdgCfg, rel) + ")")
+		}
+	}
+	if gcloudCfg != "" {
+		if rel, ok := strings.CutPrefix(p, "~/.config/gcloud/"); ok {
+			add("read_file(" + filepath.Join(gcloudCfg, rel) + ")")
+		}
+	}
+	if p == "~/.config/gws" {
+		for _, g := range extraGWS {
+			add(g)
+		}
+	}
+	if p == "~/.sonar/sonarqube-cli/tokens.json" && extraSonar != "" {
+		add(extraSonar)
+	}
+}
+
 func ExpandAntigravityDenyRules(home string) []string {
 	effectiveHome, isRealHome := resolveDenyHome(home)
 	xdgCfg := customXDGConfigDir(effectiveHome, isRealHome)
+	gcloudCfg := customGcloudConfigDir(effectiveHome, isRealHome)
 	extraGWS := collectExtraGWSRules(effectiveHome, isRealHome, xdgCfg)
 	extraSonar := ""
 	if isRealHome {
@@ -274,8 +261,8 @@ func ExpandAntigravityDenyRules(home string) []string {
 			extraSonar = "read_file(" + fsx.ExpandPath(sonarEnv, effectiveHome) + ")"
 		}
 	}
-	rules := make([]string, 0, len(AntigravityDenyPaths)+len(extraGWS)+1)
-	seen := make(map[string]struct{}, len(AntigravityDenyPaths)+len(extraGWS)+1)
+	rules := make([]string, 0, len(AntigravityDenyPaths)+len(extraGWS)+4)
+	seen := make(map[string]struct{}, len(AntigravityDenyPaths)+len(extraGWS)+4)
 	add := func(rule string) {
 		if _, dup := seen[rule]; dup {
 			return
@@ -284,24 +271,7 @@ func ExpandAntigravityDenyRules(home string) []string {
 		rules = append(rules, rule)
 	}
 	for _, p := range AntigravityDenyPaths {
-		target := p
-		if p == "~" || len(p) >= 2 && p[:2] == "~/" {
-			target = fsx.ExpandPath(p, effectiveHome)
-		}
-		add("read_file(" + target + ")")
-		if xdgCfg != "" {
-			if rel, ok := strings.CutPrefix(p, "~/.config/"); ok {
-				add("read_file(" + filepath.Join(xdgCfg, rel) + ")")
-			}
-		}
-		if p == "~/.config/gws" {
-			for _, g := range extraGWS {
-				add(g)
-			}
-		}
-		if p == "~/.sonar/sonarqube-cli/tokens.json" && extraSonar != "" {
-			add(extraSonar)
-		}
+		appendDenyVariants(p, effectiveHome, xdgCfg, gcloudCfg, extraSonar, extraGWS, add)
 	}
 	return rules
 }

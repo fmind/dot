@@ -1,24 +1,22 @@
 ---
 name: cloud-ops
-description: "Non-GCP cloud/SaaS CLIs: acli (Jira/Confluence), aws, az (Azure), cf (Cloudflare), databricks/genie, hf, pup (Datadog)."
+description: "Non-GCP cloud/SaaS CLIs: acli (Jira/Confluence), aws/az, cf (Cloudflare), databricks (+genie), hf, pup (Datadog)."
 ---
 
 # Cloud & Service CLIs
 
 Operate non-GCP cloud, data, observability, and SaaS CLIs safely with explicit account, profile, and region pins.
 
-Keep reads bounded as JSON, use secret-safe auth, and require approval before mutations.
+## Shared Guardrails
 
-## Routing and install scope
-
-### Tool installation
-
-- **Host-local or project-pinned tools**: None of these CLIs install globally in `fmind/dot`.
-- **Pin per project (`mise use --pin`)**: `acli`, `awscli`, `azure-cli`, `npm:cf`, `databricks-cli`, `github:databricks/genie-code-cli`, `pypi:huggingface_hub`, and `github:DataDog/pup`.
+- **Project-pinned installs**: None of these CLIs install globally in `fmind/dot`.
+- Pin per project with `mise use --pin`: `acli`, `awscli`, `azure-cli`, `npm:cf`, `databricks-cli`, `github:databricks/genie-code-cli`, `pypi:huggingface_hub`, `github:DataDog/pup`.
+- Put host-local installs in `~/.config/mise/config.local.toml` per [tool-versions](../mise/references/tool-versions.md#host-local-tools).
 - **Cloud Foundry collision**: Always install `npm:cf` because bare `cf` installs Cloud Foundry.
-- **Host-local config**: Put per-host installs in unmanaged `~/.config/mise/config.local.toml` per [tool-versions](../mise/references/tool-versions.md#host-local-tools).
+- **Identity, scoping, and bounds**: Verify caller identity first, pass explicit profile/project/region flags on every call, keep reads bounded as JSON, and never dump credentials or tokens into stdout/logs.
+- **Gate mutations**: Require explicit approval before IAM/RBAC edits, deploys, network/firewall rules, storage writes, billing calls, or deletes.
 
-### Adjacent connectors
+## Adjacent Connectors
 
 - **Google Cloud**: Use [gcloud](../gcloud/SKILL.md) for GCP.
 - **Google Workspace**: Use [gws](../gws/SKILL.md) for Gmail, Drive, Docs, Sheets, Slides, Calendar, and Chat.
@@ -29,11 +27,9 @@ Keep reads bounded as JSON, use secret-safe auth, and require approval before mu
 <!-- guides:start -->
 
 - [acli](references/acli.md): Search, update Jira and Confluence with acli.
-- [aws](references/aws.md): Operate AWS accounts, SSO, IAM, S3, and ECS via aws.
-- [az](references/az.md): Operate Azure subscriptions, Entra ID, AKS, Key Vault, and AI Foundry via az.
+- [aws-azure](references/aws-azure.md): Operate AWS (aws) and Azure (az) accounts, IAM/Entra, SSO/OIDC, storage, and compute safely.
 - [cf](references/cf.md): Manage Cloudflare DNS, zones, Workers, Pages, R2, D1, Zero Trust: cf.
-- [databricks](references/databricks.md): Operate Databricks bundles, jobs, pipelines, Unity Catalog, and Genie spaces.
-- [genie](references/genie.md): Run local Genie Code CLI (genie) workflows safely with profiles, sandboxes, and MCP secrets.
+- [databricks](references/databricks.md): Operate Databricks bundles, jobs, Unity Catalog, Genie spaces, and local genie Code CLI.
 - [hf](references/hf.md): Operate Hugging Face models, datasets, Spaces, jobs: hf.
 - [pup](references/pup.md): Query Datadog logs, metrics, traces, monitors, incidents, LLM: pup.
 

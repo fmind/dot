@@ -24,7 +24,9 @@ type diffScanner struct {
 	addedLines       map[string]map[int]bool
 	changedGoFiles   map[string]bool
 	changedPyFiles   map[string]bool
-	changedConfigs   map[string]bool
+	changedConfigs   map[string]string
+	renameFrom       string
+	renameTo         string
 }
 
 func newDiffScanner() diffScanner {
@@ -35,7 +37,7 @@ func newDiffScanner() diffScanner {
 		addedLines:       map[string]map[int]bool{},
 		changedGoFiles:   map[string]bool{},
 		changedPyFiles:   map[string]bool{},
-		changedConfigs:   map[string]bool{},
+		changedConfigs:   map[string]string{},
 	}
 }
 
@@ -88,7 +90,11 @@ func (s *diffScanner) feedHeaderPlus(raw string) {
 	}
 	s.cur = stripDiffPrefix(raw, "b/")
 	if isGateConfig(s.cur) == "golangci" {
-		s.changedConfigs[s.cur] = true
+		oldPath := s.curOld
+		if oldPath == "" {
+			oldPath = s.cur
+		}
+		s.changedConfigs[s.cur] = oldPath
 	}
 	if isGoFile(s.cur) {
 		s.changedGoFiles[s.cur] = true
@@ -124,7 +130,22 @@ func (s *diffScanner) clearRestoredHardening(cfgKind, body string) {
 func (s *diffScanner) feed(line string) {
 	switch {
 	case strings.HasPrefix(line, "diff --git "):
-		s.curOld, s.cur, s.inHunk, s.newLine = "", "", false, 0
+		s.curOld, s.cur, s.inHunk, s.newLine, s.renameFrom, s.renameTo = "", "", false, 0, "", ""
+	case !s.inHunk && strings.HasPrefix(line, "rename from "):
+		s.renameFrom = unquoteGitPath(strings.TrimPrefix(line, "rename from "))
+		s.curOld = s.renameFrom
+	case !s.inHunk && strings.HasPrefix(line, "rename to "):
+		s.renameTo = unquoteGitPath(strings.TrimPrefix(line, "rename to "))
+		s.cur = s.renameTo
+		if isGateConfig(s.renameFrom) != "" && isGateConfig(s.renameTo) == "" {
+			s.findings = append(s.findings, Finding{
+				Path:   s.renameTo,
+				Kind:   "gate_weakening",
+				Detail: "renamed gate config away: " + s.renameFrom + " -> " + s.renameTo,
+			})
+		} else if isGateConfig(s.renameTo) == "golangci" {
+			s.changedConfigs[s.renameTo] = s.renameFrom
+		}
 	case !s.inHunk && strings.HasPrefix(line, "--- "):
 		p := stripDiffPrefix(line[4:], "a/")
 		if p == "/dev/null" {

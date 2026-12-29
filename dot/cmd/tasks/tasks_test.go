@@ -46,8 +46,10 @@ func TestSkillContractsAndSync(t *testing.T) {
 	// Unreachable file fails closed.
 	writeSkillFile(t, filepath.Join(root, "skills/fixture/references/orphan.md"), "# Orphan\n")
 
-	// Orphan dir without SKILL.md, symlink skill, and duplicate skill name across catalogs.
+	// Orphan dir without SKILL.md, symlink skill, bytecode/pycache, and duplicate skill name across catalogs.
 	writeSkillFile(t, filepath.Join(root, "skills/orphan/notes.md"), "stray\n")
+	writeSkillFile(t, filepath.Join(root, "skills/fixture/scripts/__pycache__/mod.cpython-315.pyc"), "\x00\x00")
+	writeSkillFile(t, filepath.Join(root, "skills/fixture/scripts/stray.pyc"), "\x00\x00")
 	writeSkillFile(t, filepath.Join(root, ".agents/skills/fixture/SKILL.md"), "---\nname: fixture\ndescription: Dup.\n---\n# Dup\n")
 	if err := os.Symlink(filepath.Join(root, "skills/fixture"), filepath.Join(root, "skills/sym")); err != nil {
 		t.Fatal(err)
@@ -58,6 +60,8 @@ func TestSkillContractsAndSync(t *testing.T) {
 	for _, want := range []string{
 		"not reachable",
 		"no SKILL.md",
+		"skills/fixture/scripts/__pycache__: compiled Python bytecode or __pycache__ is not allowed in skill package",
+		"skills/fixture/scripts/stray.pyc: compiled Python bytecode or __pycache__ is not allowed in skill package",
 		"symbolic link is not allowed",
 		"duplicate skill name",
 	} {
@@ -147,9 +151,9 @@ func TestCheckShellYAMLAndMiseAudit(t *testing.T) {
 	root := t.TempDir()
 	// checkShellYAML splits ~/.bashrc vs POSIX sh targets and avoids collisions across OS entries sharing a target.
 	writeSkillFile(t, filepath.Join(root, "configs/shell.yaml"),
-		"- target: \"~/.profile\"\n  os: linux\n  blocks:\n    - body: \"export A=1\\n\"\n"+
-			"- target: \"~/.profile\"\n  os: darwin\n  blocks:\n    - body: \"export A=2\\n\"\n"+
-			"- target: \"~/.bashrc\"\n  blocks:\n    - body: \"export B=2\\n\"\n")
+		"- target: \"~/.profile\"\n  os: linux\n  blocks:\n    - name: a_linux\n      position: top\n      body: \"export A=1\\n\"\n"+
+			"- target: \"~/.profile\"\n  os: darwin\n  blocks:\n    - name: a_darwin\n      position: top\n      body: \"export A=2\\n\"\n"+
+			"- target: \"~/.bashrc\"\n  blocks:\n    - name: b_bash\n      position: bottom\n      body: \"export B=2\\n\"\n")
 	r := &testkit.FakeRunner{}
 	if err := checkShellYAML(t.Context(), root, r); err != nil {
 		t.Fatal(err)
@@ -407,7 +411,7 @@ func TestRepositorySkillFindingsValidatesSupagentSources(t *testing.T) {
 		return root
 	}
 
-	okRoot := makeRoot("fmind-review-code.md", "---\nname: fmind-review-code\ndescription: Code reviewer.\n---\nReview code cleanly.\n## Output Contract\nSee https://example.com\n")
+	okRoot := makeRoot("fmind-review-code.md", "---\nname: fmind-review-code\ndescription: Code reviewer.\n---\nReview code cleanly.\n## Output Contract\nStay read-only.\n")
 	if findings, _ := repositorySkillFindings(okRoot); len(findings) != 0 {
 		t.Fatalf("expected valid supagent source to pass, got:\n%s", strings.Join(findings, "\n"))
 	}
@@ -449,9 +453,21 @@ func TestRepositorySkillFindingsValidatesSupagentSources(t *testing.T) {
 			want:    "inline URL is forbidden",
 		},
 		{
+			name:    "inline-url-output-contract",
+			file:    "fmind-review-code.md",
+			content: "---\nname: fmind-review-code\ndescription: Code reviewer.\n---\nClean.\n## Output Contract\nSee https://example.com\n",
+			want:    "inline URL is forbidden",
+		},
+		{
 			name:    "unknown-reviewer",
 			file:    "fmind-review-code.md",
 			content: "---\nname: fmind-review-code\ndescription: Code reviewer.\n---\nAsk fmind-review-ghost instead.\n",
+			want:    "unknown reviewer supagent reference",
+		},
+		{
+			name:    "base-unknown-reviewer",
+			file:    "_reviewer_base.md",
+			content: "---\nAGY:\n  model: flash\n---\nAsk fmind-review-ghost instead.\n",
 			want:    "unknown reviewer supagent reference",
 		},
 	}
@@ -470,13 +486,13 @@ func TestRepositorySkillFindingsValidatesSupagentSources(t *testing.T) {
 func TestSingleFileGuideDirectoryAndVolatileFrontmatter(t *testing.T) {
 	t.Parallel()
 
-	// Single-file GUIDE.md directory fails; directory with sibling resource passes.
+	// Single-file GUIDE.md directory fails, while a directory with a sibling resource passes.
 	root := t.TempDir()
 	writeSkillFile(t, filepath.Join(root, "dot_agents/AGENTS.md"), "# Persona\n")
 	writeSkillFile(t, filepath.Join(root, "skills/demo/SKILL.md"), "---\nname: demo\ndescription: \"Demo skill.\"\n---\n\n# Demo\n\n## Task guides\n\n<!-- guides:start -->\n\n- [multi](references/multi/GUIDE.md): Multi guide.\n- [solo](references/solo/GUIDE.md): Solo guide.\n\n<!-- guides:end -->\n")
 	writeSkillFile(t, filepath.Join(root, "skills/demo/references/solo/GUIDE.md"), "---\nname: solo\ndescription: \"Solo guide.\"\n---\n\n# Solo\n")
-	writeSkillFile(t, filepath.Join(root, "skills/demo/references/multi/GUIDE.md"), "---\nname: multi\ndescription: \"Multi guide.\"\n---\n\n# Multi\n\nSee [extra](references/extra.md).\n")
-	writeSkillFile(t, filepath.Join(root, "skills/demo/references/multi/references/extra.md"), "# Extra\n")
+	writeSkillFile(t, filepath.Join(root, "skills/demo/references/multi/GUIDE.md"), "---\nname: multi\ndescription: \"Multi guide.\"\n---\n\n# Multi\n\nSee [extra](extra.md).\n")
+	writeSkillFile(t, filepath.Join(root, "skills/demo/references/multi/extra.md"), "# Extra\n")
 
 	findings, _ := repositorySkillFindings(root)
 	joined := strings.Join(findings, "\n")
@@ -487,7 +503,29 @@ func TestSingleFileGuideDirectoryAndVolatileFrontmatter(t *testing.T) {
 		t.Fatalf("unexpected finding for multi guide:\n%s", joined)
 	}
 
-	// Volatile version pins rejected; durable standards allowed.
+	// Reject nested references/<guide>/references/, misplaced indexed guides, and empty directories.
+	badLayout := t.TempDir()
+	writeSkillFile(t, filepath.Join(badLayout, "dot_agents/AGENTS.md"), "# Persona\n")
+	writeSkillFile(t, filepath.Join(badLayout, "skills/demo/SKILL.md"), "---\nname: demo\ndescription: \"Demo skill.\"\n---\n\n# Demo\n\n<!-- guides:start -->\n\n- [multi](references/multi/GUIDE.md): Multi.\n- [other](references/sub/other.md): Misplaced.\n\n<!-- guides:end -->\n")
+	writeSkillFile(t, filepath.Join(badLayout, "skills/demo/references/multi/GUIDE.md"), "---\nname: multi\ndescription: \"Multi.\"\n---\n\nSee [nested](references/deep.md).\n")
+	writeSkillFile(t, filepath.Join(badLayout, "skills/demo/references/multi/references/deep.md"), "# Deep\n")
+	writeSkillFile(t, filepath.Join(badLayout, "skills/demo/references/sub/other.md"), "---\nname: other\ndescription: \"Misplaced.\"\n---\n\n# Other\n")
+	if err := os.MkdirAll(filepath.Join(badLayout, "skills/demo/references/empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	layoutFindings, _ := repositorySkillFindings(badLayout)
+	layoutJoined := strings.Join(layoutFindings, "\n")
+	for _, want := range []string{
+		"nested references/ directory is forbidden",
+		"indexed guide must live at references/<name>.md or references/<name>/GUIDE.md",
+		"empty directory is not allowed in skill package",
+	} {
+		if !strings.Contains(layoutJoined, want) {
+			t.Fatalf("missing %q in layout findings:\n%s", want, layoutJoined)
+		}
+	}
+
+	// Volatile version pins are rejected and durable standards are allowed.
 	badDescs := []string{
 		"Use Python 3.15 tooling.",
 		"Install pkg v1.2.3 now.",
@@ -657,10 +695,11 @@ func TestCheckTofuValidate(t *testing.T) {
 		if i == 0 {
 			writeSkillFile(t, filepath.Join(root, rel, "versions.tf"), "terraform {}\n")
 			writeSkillFile(t, filepath.Join(root, rel, ".terraform.lock.hcl"), "# lock\n")
+			writeSkillFile(t, filepath.Join(root, rel, "main.tftest.hcl"), "run \"ok\" {}\n")
 		}
 	}
 
-	var seenInit, seenValidate, stagedLocks int
+	var seenInit, seenValidate, seenTest, stagedLocks, stagedTests int
 	var generatedStubs int
 	fr := &testkit.FakeRunner{
 		RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
@@ -677,8 +716,13 @@ func TestCheckTofuValidate(t *testing.T) {
 				if _, err := os.Stat(filepath.Join(stage, "providers.tf")); err == nil {
 					generatedStubs++
 				}
+				if _, err := os.Stat(filepath.Join(stage, "tests/main.tftest.hcl")); err == nil {
+					stagedTests++
+				}
 			} else if slices.Equal(rest, []string{"validate", "-no-color"}) {
 				seenValidate++
+			} else if slices.Equal(rest, []string{"test", "-no-color"}) {
+				seenTest++
 			}
 			return runner.CommandResult{}, nil
 		},
@@ -686,8 +730,8 @@ func TestCheckTofuValidate(t *testing.T) {
 	if err := checkTofuValidate(t.Context(), root, fr); err != nil {
 		t.Fatalf("checkTofuValidate failed: %v", err)
 	}
-	if seenInit != 4 || seenValidate != 4 || stagedLocks != 4 || generatedStubs != 3 {
-		t.Fatalf("unexpected tofu invocations: init=%d validate=%d locks=%d stubs=%d (want 4, 4, 4, 3)", seenInit, seenValidate, stagedLocks, generatedStubs)
+	if seenInit != 4 || seenValidate != 4 || seenTest != 1 || stagedLocks != 4 || stagedTests != 1 || generatedStubs != 3 {
+		t.Fatalf("unexpected tofu invocations: init=%d validate=%d test=%d locks=%d tests=%d stubs=%d (want 4, 4, 1, 4, 1, 3)", seenInit, seenValidate, seenTest, stagedLocks, stagedTests, generatedStubs)
 	}
 
 	// Missing .terraform.lock.hcl fails closed.
@@ -716,13 +760,17 @@ func TestSupagentCompiledSizeAndHostToolLeak(t *testing.T) {
 	root := t.TempDir()
 	writeSkillFile(t, filepath.Join(root, "dot_agents/supagents/_base.md"), "---\nAGY:\n  model: flash\n---\n{{BODY}}\n\n## Output Contract\n"+strings.Repeat("x", 6500)+"\n")
 	writeSkillFile(t, filepath.Join(root, "dot_agents/supagents/fmind-review-big.md"), "---\nextends: _base\nname: fmind-review-big\ndescription: Test oversized compiled body.\n---\n"+strings.Repeat("y", 600)+"\n")
-	writeSkillFile(t, filepath.Join(root, "dot_agents/supagents/fmind-review-leak.md"), "---\nname: fmind-review-leak\ndescription: Test host tool leak.\n---\nNever call send_input directly.\n")
-	findings := supagentSourceFindings(root, map[string]struct{}{"fmind-review-big": {}, "fmind-review-leak": {}})
+	writeSkillFile(t, filepath.Join(root, "dot_agents/supagents/fmind-review-leak.md"), "---\nname: fmind-review-leak\ndescription: Test host tool leak.\n---\nNever call send_input or read_file directly.\n")
+	writeSkillFile(t, filepath.Join(root, "dot_agents/supagents/fmind-review-both.md"), "---\nextends: _base\nname: fmind-review-both\ndescription: Oversized plus leak.\n---\nCall read_file. "+strings.Repeat("z", 600)+"\n")
+	findings := supagentSourceFindings(root, map[string]struct{}{"fmind-review-big": {}, "fmind-review-leak": {}, "fmind-review-both": {}})
 	joined := strings.Join(findings, "\n")
 	if !strings.Contains(joined, "compiled body is") || !strings.Contains(joined, "must be below 7000") {
 		t.Fatalf("expected compiled body size finding, got:\n%s", joined)
 	}
-	if !strings.Contains(joined, "host-specific tool name \"send_input\"") {
-		t.Fatalf("expected host tool leak finding, got:\n%s", joined)
+	if !strings.Contains(joined, "fmind-review-both.md: compiled body is") {
+		t.Fatalf("expected compiled size check even after prior finding, got:\n%s", joined)
+	}
+	if !strings.Contains(joined, "host-specific tool name \"send_input\"") || !strings.Contains(joined, "host-specific tool name \"read_file\"") {
+		t.Fatalf("expected host tool leak findings, got:\n%s", joined)
 	}
 }

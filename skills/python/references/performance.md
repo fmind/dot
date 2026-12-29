@@ -13,7 +13,7 @@ Measure against a same-session baseline before profiling hot paths, following sh
 
 ```bash
 mise use --pin hyperfine oha
-uv add --dev locust
+UV_MALWARE_CHECK=1 uv add --dev locust
 # CLI baseline benchmark:
 hyperfine --warmup 3 --prepare 'uv sync --locked' --export-markdown bench.md --export-json bench.json 'uv run --locked pytest -q'
 # Multi-user HTTP smoke test:

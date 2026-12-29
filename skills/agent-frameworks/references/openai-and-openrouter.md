@@ -57,6 +57,11 @@ parsed = response.output_parsed
 - Separate bad keys, empty credit, rate limits (`Retry-After`), and upstream errors without auto-switching models, accounts, or providers.
 - Isolate customer keys per [customer isolation](../../dot-cli/references/isolation.md).
 
+## Go SDK (`github.com/openai/openai-go`)
+
+- Use `openai-go` with `option.WithBaseURL("https://openrouter.ai/api/v1")` for opt-in OpenRouter routing and `dot secret`-injected per-process keys.
+- Prefer stateless Responses API calls with `context.WithTimeout`, `store: false`, and strict JSON schemas.
+
 ## Documentation
 
 - [OpenAI Python SDK](https://github.com/openai/openai-python)

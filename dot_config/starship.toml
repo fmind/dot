@@ -33,7 +33,7 @@ bright-black = "#595d62"
 style = "bold blue"
 
 [git_branch]
-# Branch identity is green; red is reserved for a failed command.
+# Branch identity is green, while red is reserved for a failed command.
 style = "bold green"
 format = "on [$symbol$branch]($style) "
 

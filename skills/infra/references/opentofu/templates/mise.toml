@@ -6,10 +6,11 @@
 min_version = "2026.12.12"
 
 [settings]
+disable_backends = ["asdf"]
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 locked_require_checksum = true
-# 48h supply-chain cooldown; temporarily set "0d" only when patching a fresh CVE.
+# 48h supply-chain cooldown. Temporarily set "0d" only when patching a fresh CVE.
 minimum_release_age = "2d"
 task.quiet = true
 task.run_auto_install = false
@@ -40,8 +41,9 @@ tflint = "latest"
 trivy = "latest"
 
 [tasks.all]
-description = "Run the full gate (check, test, build)"
-run = [{ task = "check" }, { task = "test" }, { task = "build" }]
+description = "Run check and test in parallel, then build"
+depends = ["check", "test"]
+run = [{ task = "build" }]
 
 [tasks.build]
 description = "Generate module documentation without accessing cloud resources"
@@ -49,7 +51,7 @@ run = [{ task = "build:docs" }]
 
 [tasks."build:docs"]
 description = "Inject module documentation into README.md (terraform-docs)"
-# terraform-docs writes unaligned tables; dprint realigns them so check:format and the CI clean-tree check pass.
+# terraform-docs writes unaligned tables, so dprint realigns them for check:format and the CI clean-tree check.
 run = ["terraform-docs .", "dprint fmt README.md"]
 
 [tasks.check]
@@ -65,7 +67,7 @@ run = [
   "dprint check",
   "lychee --offline --include-fragments --no-progress --extensions md .",
   "arbitre",
-  "trivy --quiet --config trivy.yaml config --skip-check-update --tf-vars terraform.example.tfvars .",
+  "trivy --quiet --config trivy.yaml config --skip-check-update --severity MEDIUM,HIGH,CRITICAL --tf-vars terraform.example.tfvars .",
   "betterleaks config check --config .betterleaks.toml",
   "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
 ]
@@ -97,6 +99,7 @@ run = ["mkdir -p tmp", "tofu plan -out=tmp/plan.tfplan"]
 description = "Audit workflows and documentation links online (weekly in security.yml)"
 output = "summary"
 run = [
+  "mise audit --no-global",
   "arbitre --online=strict --strict-exit",
   "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 --extensions md .",
 ]

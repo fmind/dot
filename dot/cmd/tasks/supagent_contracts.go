@@ -21,7 +21,7 @@ const (
 var (
 	inlineURLRe    = regexp.MustCompile(`(?i)https?://[^\s` + "`" + `"')>]+`)
 	rawHTMLLinkRe  = regexp.MustCompile(`(?i)<(?:img|a)\b`)
-	hostToolLeakRe = regexp.MustCompile("(?i)\\b(?:send_input|view_file|search_web)\\b|`kill`")
+	hostToolLeakRe = regexp.MustCompile("(?i)\\b(?:send_input|view_file|search_web|read_file|run_command|manage_task|write_file|edit_file|invoke_subagent|send_message|ask_question)\\b|`kill`")
 )
 
 func supagentSourceFindings(root string, validSupagents map[string]struct{}) []string {
@@ -43,13 +43,9 @@ func supagentSourceFindings(root string, validSupagents map[string]struct{}) []s
 	bodies := make(map[string]string, len(entries))
 	extends := make(map[string]string, len(entries))
 	var findings []string
-	failedFiles := make(map[string]bool)
 	for _, e := range entries {
 		f, stem, ext, body := inspectSupagentFile(root, filepath.Join(dir, e.Name()), e.Name(), validSupagents)
 		findings = append(findings, f...)
-		if len(f) > 0 {
-			failedFiles[e.Name()] = true
-		}
 		if stem != "" {
 			bodies[stem] = body
 			extends[stem] = ext
@@ -57,10 +53,13 @@ func supagentSourceFindings(root string, validSupagents map[string]struct{}) []s
 	}
 	for _, e := range entries {
 		name := e.Name()
-		if strings.HasPrefix(name, "_") || filepath.Ext(name) != ".md" || failedFiles[name] {
+		if strings.HasPrefix(name, "_") || filepath.Ext(name) != ".md" {
 			continue
 		}
 		stem := strings.TrimSuffix(name, ".md")
+		if _, ok := bodies[stem]; !ok {
+			continue
+		}
 		compiled, err := expandSupagentBody(stem, bodies, extends)
 		if err != nil {
 			findings = append(findings, fmt.Sprintf("dot_agents/supagents/%s: %v", name, err))
@@ -116,19 +115,18 @@ func inspectSupagentFile(root, p, name string, validSupagents map[string]struct{
 	if !ok || len(readErrs) > 0 {
 		return readErrs, "", "", ""
 	}
-	meta, parsedBody, err := contextbudget.ParseFrontmatter(text, rel)
+	meta, parsedBody, err := contextbudget.ParseFrontmatterMeta(text, rel)
 	if err != nil {
 		return []string{err.Error()}, "", "", ""
 	}
 	stem = strings.TrimSuffix(name, filepath.Ext(name))
-	ext, _ = meta["extends"].(string)
+	ext = meta.Extends
 	if !strings.HasPrefix(name, "_") {
-		if meta["name"] != stem {
-			findings = append(findings, fmt.Sprintf("%s: frontmatter name %v must match file stem %q", rel, meta["name"], stem))
+		if meta.Name != stem {
+			findings = append(findings, fmt.Sprintf("%s: frontmatter name %q must match file stem %q", rel, meta.Name, stem))
 		}
-		desc, descOK := meta["description"].(string)
-		trimmed := strings.TrimSpace(desc)
-		if !descOK || utf8.RuneCountInString(trimmed) < 1 || utf8.RuneCountInString(trimmed) > maxSupagentDescription {
+		trimmed := strings.TrimSpace(meta.Description)
+		if utf8.RuneCountInString(trimmed) < 1 || utf8.RuneCountInString(trimmed) > maxSupagentDescription {
 			findings = append(findings, fmt.Sprintf("%s: description must contain 1-%d characters", rel, maxSupagentDescription))
 		}
 	}
@@ -136,22 +134,27 @@ func inspectSupagentFile(root, p, name string, validSupagents map[string]struct{
 }
 
 func supagentBodyFindings(rel, name, body string, validSupagents map[string]struct{}) []string {
-	domain, _, _ := strings.Cut(body, "## Output Contract")
 	var findings []string
-	if inlineURLRe.MatchString(domain) {
+	var fences fenceTracker
+	var cleanedLines []string
+	for line := range strings.SplitSeq(body, "\n") {
+		if fences.consume(line) {
+			continue
+		}
+		cleanedLines = append(cleanedLines, stripInlineCode(line))
+	}
+	cleaned := strings.Join(cleanedLines, "\n")
+	if inlineURLRe.MatchString(cleaned) {
 		findings = append(findings, rel+": inline URL is forbidden")
 	}
-	for line := range strings.SplitSeq(domain, "\n") {
-		if rawHTMLLinkRe.MatchString(stripInlineCode(line)) {
-			findings = append(findings, rel+": raw HTML link or image is forbidden")
-			break
-		}
+	if rawHTMLLinkRe.MatchString(cleaned) {
+		findings = append(findings, rel+": raw HTML link or image is forbidden")
 	}
 	if match := hostToolLeakRe.FindString(body); match != "" {
 		findings = append(findings, fmt.Sprintf("%s: host-specific tool name %q is forbidden in shared supagent source", rel, match))
 	}
-	if strings.Contains(name, "fmind-review-") {
-		findings = append(findings, supagentRefFindings(rel, domain, validSupagents)...)
+	if strings.Contains(name, "fmind-review-") || strings.HasPrefix(name, "_reviewer") {
+		findings = append(findings, supagentRefFindings(rel, cleaned, validSupagents)...)
 	}
 	return findings
 }

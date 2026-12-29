@@ -15,7 +15,8 @@ Apply [engineering/craft](../../../engineering/references/craft.md) for shared r
 
 - **Flat domain layout**: Put core types and domain logic in the root package (or `internal/<domain>` once it grows), and keep entry points thin under `cmd/<slug>/main.go`.
 - **No speculative layering**: Skip `pkg/`, empty `interfaces/`, and DI containers, accepting small consumer-side interfaces at real I/O boundaries and returning concrete structs.
-- **Avoid untyped `map[string]any`**: Use typed structs for known schemas, adding `//allow:dynamic-map <reason>` only on schema-less boundaries (`dot check repo`).
+- **Avoid untyped `map[K]any` and `map[K]interface{}`**: Use typed structs with `jsontext.Value` or `yaml.Node` for known schemas, avoiding named map aliases.
+- **Allow dynamic maps rarely**: Mark only schema-less boundaries with `//allow:dynamic-map <reason>` (enforced by `dot check repo`).
 - **Zero-value usability**: Design structs with useful zero values when valid, and otherwise keep fields unexported behind a validating `New*` constructor so invalid states cannot exist.
 - **Closed sum types (`//sumtype:decl`)**: Annotate sealed domain-variant interfaces with `//sumtype:decl` so `gochecksumtype` enforces exhaustive type switches at lint time.
 - **Options structs before functional options**: Prefer plain `Config` or `Options` structs with usable zero values over variadic functional options unless extensible hooks earn them.
@@ -39,8 +40,8 @@ Apply [engineering/craft](../../../engineering/references/craft.md) for shared r
 
 ## Progressive Guides
 
-- **Library adoption floor**: Check stdlib first, then require Tier A or Tier B criteria in [library-floor](references/library-floor.md).
-- **Golden idioms**: Review Before/After pairs in [examples](references/examples.md).
+- **Library adoption floor**: Check stdlib first, then require Tier A or Tier B criteria in [library-floor](library-floor.md).
+- **Golden idioms**: Review Before/After pairs in [examples](examples.md).
 
 ## Documentation
 

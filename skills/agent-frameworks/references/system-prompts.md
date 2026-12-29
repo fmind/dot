@@ -19,7 +19,7 @@ description: "Design layered cache-friendly system prompts, guardrails, and sche
 
 - **Delimit untrusted inputs**: Wrap retrieved text, tool outputs, and memory as untrusted data.
 - **Enforce authority in code**: Gate permissions, spend, and destructive actions in runtime or tool code, never prompt-only.
-- **Validate structured output**: Use native schemas (ADK `output_schema`, LangChain `response_format`, `google-genai` `response_schema`) with Pydantic validation.
+- **Validate structured output**: Use native schemas (ADK `output_schema`, `google-genai` `response_schema`, Go `ResponseJsonSchema` + `encoding/json/v2`, or LangChain `response_format` with Pydantic).
 - **Fail closed and isolate edits**: Reject invalid payloads instead of repairing prose, and isolate prompt changes against [evaluation](evaluation/GUIDE.md).
 
 ## Documentation

@@ -1,306 +1,121 @@
 package github
 
 import (
-	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"maps"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 )
 
-type (
-	record    map[string]any //allow:dynamic-map preserves full GitHub REST API repository JSON objects
-	rawRecord map[string]jsontext.Value
-)
-
-const (
-	releaseEnvName  = "release"
-	releaseTags     = "v*"
-	rulesetName     = "Protect default branch"
-	tagRulesetName  = "Protect release tags"
-	ownerRepoLimit  = 1000
-	maxWorkersLimit = 16
-)
-
-var (
-	features               = []string{"issues", "wiki", "projects", "discussions"}
-	publishingEnvironments = []string{"pypi", "release"}
-	tagRulesetNames        = []string{tagRulesetName, "Immutable release tags", "Immutable version tags"}
-	mergeFlags             = []string{
-		"--delete-branch-on-merge",
-		"--enable-squash-merge",
-		"--squash-merge-commit-message", "pr-title-description",
-		"--enable-merge-commit=false",
-		"--enable-rebase-merge=false",
-		"--allow-update-branch",
-	}
-	mergePolicy = record{
-		"delete_branch_on_merge":      true,
-		"allow_squash_merge":          true,
-		"allow_merge_commit":          false,
-		"allow_rebase_merge":          false,
-		"allow_update_branch":         true,
-		"squash_merge_commit_title":   "PR_TITLE",
-		"squash_merge_commit_message": "PR_BODY",
-	}
-)
-
-type repoState struct {
-	repository                 string
-	public                     bool
-	secretScanning             bool
-	actions                    rawRecord
-	environments               map[string]rawRecord
-	publishes                  bool
-	otherPolicies              map[string][]rawRecord
-	ownedRulesets              []int64
-	ownedTagRulesets           []int64
-	report                     record
-	missingTagPolicies         map[string]struct{}
-	rulesetsAvailable          bool
-	environmentsAvailable      bool
-	immutableReleasesAvailable bool
-	ownedRulesetDetail         rawRecord
-	ownedTagRulesetDetail      rawRecord
-}
-
-type plannedWrite struct {
-	method string
-	path   string
-	body   record
-}
-
-func isJSONNull(raw jsontext.Value) bool {
-	return len(raw) == 0 || raw.Kind() == 'n'
-}
-
-func decodeRecord(raw jsontext.Value, where string) (rawRecord, error) {
-	if raw.Kind() != '{' {
-		return nil, fmt.Errorf("%s: expected a JSON object", where)
-	}
-	var rec rawRecord
-	if err := json.Unmarshal(raw, &rec); err != nil {
-		return nil, fmt.Errorf("%s: expected a JSON object", where)
-	}
-	return rec, nil
-}
-
-func decodeRecordOpt(raw jsontext.Value) (rawRecord, bool) {
-	rec, err := decodeRecord(raw, "")
-	return rec, err == nil
-}
-
-func decodeSlice(raw jsontext.Value, where string) ([]jsontext.Value, error) {
-	if raw.Kind() != '[' {
-		return nil, fmt.Errorf("%s: expected a JSON array", where)
-	}
-	var out []jsontext.Value
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("%s: expected a JSON array", where)
-	}
-	return out, nil
-}
-
-func decodeSliceOpt(raw jsontext.Value) ([]jsontext.Value, bool) {
-	out, err := decodeSlice(raw, "")
-	return out, err == nil
-}
-
-func decodeRecords(raw jsontext.Value, where string) ([]rawRecord, error) {
-	items, err := decodeSlice(raw, where)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]rawRecord, 0, len(items))
-	for _, it := range items {
-		rec, err := decodeRecord(it, where)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, rec)
-	}
-	return out, nil
-}
-
-func decodeString(raw jsontext.Value) (string, bool) {
-	if raw.Kind() != '"' {
-		return "", false
-	}
-	var s string
-	if err := json.Unmarshal(raw, &s); err != nil {
-		return "", false
-	}
-	return s, true
-}
-
-func decodeBool(raw jsontext.Value) (val, ok bool) {
-	switch raw.Kind() {
-	case 't':
-		return true, true
-	case 'f':
-		return false, true
-	default:
-		return false, false
+func branchRulesetTemplate() rulesetReq {
+	return rulesetReq{
+		Name:        rulesetName,
+		Target:      "branch",
+		Enforcement: "active",
+		Conditions: ghRulesetConditions{
+			RefName: &ghRulesetRefName{Include: []string{"~DEFAULT_BRANCH"}, Exclude: jsontext.Value("[]")},
+		},
+		Rules: []jsontext.Value{
+			mustRawRule("deletion"),
+			mustRawRule("non_fast_forward"),
+			mustRawRule("required_linear_history"),
+		},
+		BypassActors: []jsontext.Value{},
 	}
 }
 
-func decodeStrictInt(raw jsontext.Value) (int64, bool) {
-	if raw.Kind() != '0' {
-		return 0, false
-	}
-	trimmed := bytes.TrimSpace(raw)
-	if bytes.ContainsAny(trimmed, ".eE") {
-		return 0, false
-	}
-	var n int64
-	if err := json.Unmarshal(trimmed, &n); err != nil {
-		return 0, false
-	}
-	return n, true
-}
-
-func rawValueOrNil(raw jsontext.Value) any {
-	if isJSONNull(raw) {
-		return nil
-	}
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return nil
-	}
-	return v
-}
-
-func branchRulesetTemplate() record {
-	return record{
-		"name":          rulesetName,
-		"target":        "branch",
-		"enforcement":   "active",
-		"conditions":    record{"ref_name": record{"include": []string{"~DEFAULT_BRANCH"}, "exclude": []string{}}},
-		"rules":         []any{record{"type": "deletion"}, record{"type": "non_fast_forward"}, record{"type": "required_linear_history"}},
-		"bypass_actors": []any{},
+func tagRulesetTemplate() rulesetReq {
+	return rulesetReq{
+		Name:        tagRulesetName,
+		Target:      "tag",
+		Enforcement: "active",
+		Conditions: ghRulesetConditions{
+			RefName: &ghRulesetRefName{Include: []string{"refs/tags/v*"}, Exclude: jsontext.Value("[]")},
+		},
+		Rules: []jsontext.Value{
+			mustRawRule("deletion"),
+			mustRawRule("update"),
+			mustRawRule("non_fast_forward"),
+		},
+		BypassActors: []jsontext.Value{},
 	}
 }
 
-func tagRulesetTemplate() record {
-	return record{
-		"name":          tagRulesetName,
-		"target":        "tag",
-		"enforcement":   "active",
-		"conditions":    record{"ref_name": record{"include": []string{"refs/tags/v*"}, "exclude": []string{}}},
-		"rules":         []any{record{"type": "deletion"}, record{"type": "update"}, record{"type": "non_fast_forward"}},
-		"bypass_actors": []any{},
-	}
-}
-
-func extractEnvWaitTimer(name string, rules []rawRecord) (int64, error) {
+func extractEnvWaitTimer(name string, rules []ghProtectionRule) (int64, error) {
 	for _, rule := range rules {
-		if t, _ := decodeString(rule["type"]); t != "wait_timer" {
+		if rule.Type != "wait_timer" {
 			continue
 		}
-		rawTimer := rule["wait_timer"]
-		if isJSONNull(rawTimer) {
+		if isJSONNull(rule.WaitTimer) {
 			return 0, nil
 		}
-		v, ok := decodeStrictInt(rawTimer)
+		v, ok := decodeStrictInt(rule.WaitTimer)
 		if !ok || v < 0 {
-			return 0, fmt.Errorf("environment %s: invalid wait_timer value %s", name, strings.TrimSpace(string(rawTimer)))
+			return 0, fmt.Errorf("environment %s: invalid wait_timer value %s", name, strings.TrimSpace(string(rule.WaitTimer)))
 		}
 		return v, nil
 	}
 	return 0, nil
 }
 
-func extractEnvReviewers(name string, rules []rawRecord) (reviewers []record, preventSelf bool, err error) {
+func extractEnvReviewers(name string, rules []ghProtectionRule) (reviewers []reviewerReq, preventSelf bool, err error) {
 	firstRev := true
 	for _, rule := range rules {
-		if t, _ := decodeString(rule["type"]); t != "required_reviewers" {
+		if rule.Type != "required_reviewers" {
 			continue
 		}
 		if firstRev {
-			if b, ok := decodeBool(rule["prevent_self_review"]); ok {
-				preventSelf = b
+			if rule.PreventSelfReview != nil {
+				preventSelf = *rule.PreventSelfReview
 			}
 			firstRev = false
 		}
-		rawRevs, has := rule["reviewers"]
-		if !has || isJSONNull(rawRevs) {
-			continue
-		}
-		revItems, err := decodeRecords(rawRevs, name)
-		if err != nil {
-			return nil, false, err
-		}
-		for _, item := range revItems {
-			revObj, err := decodeRecord(item["reviewer"], name)
-			if err != nil {
-				return nil, false, err
-			}
-			rtype, _ := decodeString(item["type"])
-			rid, okID := decodeStrictInt(revObj["id"])
-			if (rtype != "User" && rtype != "Team") || !okID {
+		for _, item := range rule.Reviewers {
+			rid, okID := decodeStrictInt(item.Reviewer.ID)
+			if (item.Type != "User" && item.Type != "Team") || !okID {
 				return nil, false, fmt.Errorf("environment %s: unexpected reviewer shape; refusing to drop it", name)
 			}
-			reviewers = append(reviewers, record{"type": rtype, "id": rid})
+			reviewers = append(reviewers, reviewerReq{Type: item.Type, ID: rid})
 		}
 	}
 	return reviewers, preventSelf, nil
 }
 
-func environmentBody(name string, env rawRecord) (record, error) {
+func environmentBody(name string, env *ghEnvironment) (environmentReq, error) {
+	dbp := deploymentBranchPolicyReq{ProtectedBranches: false, CustomBranchPolicies: true}
 	if env == nil {
-		return record{
-			"deployment_branch_policy": record{"protected_branches": false, "custom_branch_policies": true},
-		}, nil
+		return environmentReq{DeploymentBranchPolicy: dbp}, nil
 	}
-	var rules []rawRecord
-	if rawRules, has := env["protection_rules"]; has && !isJSONNull(rawRules) {
-		var err error
-		rules, err = decodeRecords(rawRules, name)
-		if err != nil {
-			return nil, err
-		}
-	}
-	for _, rule := range rules {
-		switch t, _ := decodeString(rule["type"]); t {
+	for _, rule := range env.ProtectionRules {
+		switch rule.Type {
 		case "wait_timer", "required_reviewers", "branch_policy":
 		default:
-			return nil, fmt.Errorf("environment %s: unsupported protection rule type %q; refusing to drop it", name, t)
+			return environmentReq{}, fmt.Errorf("environment %s: unsupported protection rule type %q; refusing to drop it", name, rule.Type)
 		}
 	}
-	waitTimer, err := extractEnvWaitTimer(name, rules)
+	waitTimer, err := extractEnvWaitTimer(name, env.ProtectionRules)
 	if err != nil {
-		return nil, err
+		return environmentReq{}, err
 	}
-	reviewers, preventSelf, err := extractEnvReviewers(name, rules)
+	reviewers, preventSelf, err := extractEnvReviewers(name, env.ProtectionRules)
 	if err != nil {
-		return nil, err
+		return environmentReq{}, err
 	}
 	canBypass := true
-	if b, ok := decodeBool(env["can_admins_bypass"]); ok {
-		canBypass = b
+	if env.CanAdminsBypass != nil {
+		canBypass = *env.CanAdminsBypass
 	}
-	var revField any
-	if len(reviewers) > 0 {
-		revField = reviewers
-	}
-	return record{
-		"wait_timer":               waitTimer,
-		"prevent_self_review":      preventSelf,
-		"can_admins_bypass":        canBypass,
-		"reviewers":                revField,
-		"deployment_branch_policy": record{"protected_branches": false, "custom_branch_policies": true},
+	return environmentReq{
+		WaitTimer:              &waitTimer,
+		PreventSelfReview:      &preventSelf,
+		CanAdminsBypass:        &canBypass,
+		Reviewers:              reviewers,
+		DeploymentBranchPolicy: dbp,
 	}, nil
-}
-
-func formatInt64List(ids []int64) string {
-	parts := make([]string, len(ids))
-	for i, id := range ids {
-		parts[i] = strconv.FormatInt(id, 10)
-	}
-	return strings.Join(parts, ", ")
 }
 
 func duplicates(st repoState) string {
@@ -315,260 +130,312 @@ func duplicates(st repoState) string {
 
 func leftoverPolicies(st repoState) []string {
 	var problems []string
-	names := slices.Sorted(maps.Keys(st.otherPolicies))
-	for _, name := range names {
-		policies := st.otherPolicies[name]
+	for _, key := range slices.Sorted(maps.Keys(st.otherPolicies)) {
+		policies := st.otherPolicies[key]
 		if len(policies) == 0 {
 			continue
 		}
+		envName := key
+		if info, ok := st.environments[key]; ok {
+			envName = info.name
+		}
 		found := make([]string, 0, len(policies))
 		for _, item := range policies {
-			t, _ := decodeString(item["type"])
-			n, _ := decodeString(item["name"])
-			var idStr string
-			if idInt, ok := decodeStrictInt(item["id"]); ok {
-				idStr = strconv.FormatInt(idInt, 10)
-			} else {
-				idStr = fmt.Sprintf("%v", rawValueOrNil(item["id"]))
-			}
-			found = append(found, fmt.Sprintf("%s '%s' id %s", t, n, idStr))
+			found = append(found, fmt.Sprintf("%s '%s' id %s", item.Type, item.Name, formatPolicyID(item.ID)))
 		}
-		path := fmt.Sprintf("repos/%s/environments/%s/deployment-branch-policies/ID", st.repository, name)
+		path := fmt.Sprintf("repos/%s/environments/%s/deployment-branch-policies/ID", st.repository, url.PathEscape(envName))
 		problems = append(problems, fmt.Sprintf(
 			"environment %s: policies other than tag '%s' still allow deployments (%s); delete each only with the user's approval (`gh api --method DELETE %s`), then rerun",
-			name, releaseTags, strings.Join(found, ", "), path,
+			envName, releaseTags, strings.Join(found, ", "), path,
 		))
 	}
 	return problems
 }
 
-func mergeRuleset(existing rawRecord, tmpl record) (record, error) {
-	name, _ := tmpl["name"].(string)
+func mergeRuleset(existing *ghRulesetItem, tmpl rulesetReq) (rulesetReq, error) {
 	if existing == nil {
-		return nil, fmt.Errorf("ruleset '%s': missing existing definition; refusing to overwrite", name)
+		return rulesetReq{}, fmt.Errorf("ruleset '%s': missing existing definition; refusing to overwrite", tmpl.Name)
 	}
-	rawRules, ok := decodeSliceOpt(existing["rules"])
-	if !ok {
-		return nil, fmt.Errorf("ruleset '%s': expected rules list; refusing to overwrite", name)
+	if existing.Rules == nil {
+		return rulesetReq{}, fmt.Errorf("ruleset '%s': expected rules list; refusing to overwrite", tmpl.Name)
 	}
-	preserved := make([]any, 0, len(rawRules)+3)
-	present := make(map[string]bool)
-	for _, rr := range rawRules {
-		obj, okO := decodeRecordOpt(rr)
-		if !okO {
-			return nil, fmt.Errorf("ruleset '%s': unexpected rule entry; refusing to overwrite", name)
+	preserved := make([]jsontext.Value, 0, len(existing.Rules)+3)
+	present := make(map[string]bool, len(existing.Rules))
+	for _, rr := range existing.Rules {
+		if rr.Kind() != '{' {
+			return rulesetReq{}, fmt.Errorf("ruleset '%s': unexpected rule entry; refusing to overwrite", tmpl.Name)
 		}
-		rt, okT := decodeString(obj["type"])
-		if !okT || rt == "" {
-			return nil, fmt.Errorf("ruleset '%s': rule missing type string; refusing to overwrite", name)
+		var rt ghRulesetRuleType
+		if err := json.Unmarshal(rr, &rt); err != nil || rt.Type == "" {
+			return rulesetReq{}, fmt.Errorf("ruleset '%s': rule missing type string; refusing to overwrite", tmpl.Name)
 		}
-		var full map[string]any //allow:dynamic-map preserves full GitHub REST API repository JSON objects
-		if err := json.Unmarshal(rr, &full); err != nil {
-			return nil, fmt.Errorf("ruleset '%s': unexpected rule entry; refusing to overwrite", name)
-		}
-		preserved = append(preserved, full)
-		present[rt] = true
+		preserved = append(preserved, rr)
+		present[rt.Type] = true
 	}
-	reqRules, _ := tmpl["rules"].([]any)
-	for _, r := range reqRules {
-		rm, okR := r.(record)
-		if !okR {
-			continue
-		}
-		rt, _ := rm["type"].(string)
-		if rt != "" && !present[rt] {
-			preserved = append(preserved, rm)
-			present[rt] = true
+	for _, reqRule := range tmpl.Rules {
+		var rt ghRulesetRuleType
+		_ = json.Unmarshal(reqRule, &rt)
+		if rt.Type != "" && !present[rt.Type] {
+			preserved = append(preserved, reqRule)
+			present[rt.Type] = true
 		}
 	}
-	rawConds, ok := decodeRecordOpt(existing["conditions"])
-	if !ok {
-		return nil, fmt.Errorf("ruleset '%s': expected conditions object; refusing to overwrite", name)
+	if existing.Conditions == nil || existing.Conditions.RefName == nil || existing.Conditions.RefName.Include == nil {
+		return rulesetReq{}, fmt.Errorf("ruleset '%s': expected conditions.ref_name.include string list; refusing to overwrite", tmpl.Name)
 	}
-	rawRef, ok := decodeRecordOpt(rawConds["ref_name"])
-	if !ok {
-		return nil, fmt.Errorf("ruleset '%s': expected conditions.ref_name object; refusing to overwrite", name)
-	}
-	rawInc, ok := decodeSliceOpt(rawRef["include"])
-	if !ok {
-		return nil, fmt.Errorf("ruleset '%s': expected conditions.ref_name.include string list; refusing to overwrite", name)
-	}
-	tmplConds, _ := tmpl["conditions"].(record)
-	tmplRef, _ := tmplConds["ref_name"].(record)
-	tmplInc, _ := tmplRef["include"].([]string)
-	combined := slices.Clone(tmplInc)
-	for _, entry := range rawInc {
-		s, okS := decodeString(entry)
-		if !okS || s == "" {
-			return nil, fmt.Errorf("ruleset '%s': expected conditions.ref_name.include string list; refusing to overwrite", name)
+	combined := slices.Clone(tmpl.Conditions.RefName.Include)
+	for _, s := range existing.Conditions.RefName.Include {
+		if s == "" {
+			return rulesetReq{}, fmt.Errorf("ruleset '%s': expected conditions.ref_name.include string list; refusing to overwrite", tmpl.Name)
 		}
 		if !slices.Contains(combined, s) {
 			combined = append(combined, s)
 		}
 	}
-	tmpl["rules"] = preserved
-	tmplRef["include"] = combined
-	tmplRef["exclude"] = []string{}
-	tmplConds["ref_name"] = tmplRef
-	tmpl["conditions"] = tmplConds
+	tmpl.Rules = preserved
+	tmpl.Conditions.RefName.Include = combined
+	tmpl.Conditions.RefName.Exclude = jsontext.Value("[]")
 	return tmpl, nil
 }
 
 func protectsReleases(st repoState) bool {
-	en, ok := decodeBool(st.actions["enabled"])
-	return st.publishes || (st.public && ok && en)
+	return st.publishes || (st.public && st.actions.Enabled != nil && *st.actions.Enabled)
 }
 
-func plan(st repoState, opts BaselineOptions) (expected record, notes []string, writes []plannedWrite, secretWrites []string, err error) {
+func eqBool(p *bool, want bool) bool {
+	return p != nil && *p == want
+}
+
+func eqStr(p *string, want string) bool {
+	return p != nil && *p == want
+}
+
+type baselinePlan struct {
+	expected      map[string]jsontext.Value
+	notes         []string
+	writes        []plannedWrite
+	secretWrites  []string
+	needsRepoEdit bool
+}
+
+func jsonBool(v bool) jsontext.Value {
+	return jsontext.Value(strconv.FormatBool(v))
+}
+
+func jsonStr(v string) jsontext.Value {
+	return jsontext.Value(strconv.Quote(v))
+}
+
+func plan(st repoState, opts BaselineOptions) (baselinePlan, error) {
 	base := "repos/" + st.repository
-	expected = maps.Clone(mergePolicy)
-	for _, f := range opts.Disable {
-		expected["has_"+f] = false
+	bp := baselinePlan{
+		expected: map[string]jsontext.Value{
+			"delete_branch_on_merge":      jsonBool(true),
+			"allow_squash_merge":          jsonBool(true),
+			"allow_merge_commit":          jsonBool(false),
+			"allow_rebase_merge":          jsonBool(false),
+			"allow_update_branch":         jsonBool(true),
+			"squash_merge_commit_title":   jsonStr("PR_TITLE"),
+			"squash_merge_commit_message": jsonStr("PR_BODY"),
+			"vulnerability_alerts":        jsonBool(true),
+			"automated_security_fixes":    jsonBool(true),
+		},
 	}
-	expected["vulnerability_alerts"] = true
-	expected["automated_security_fixes"] = true
-	writes = []plannedWrite{
-		{method: "PUT", path: base + "/vulnerability-alerts"},
-		{method: "PUT", path: base + "/automated-security-fixes"},
+	s := st.state
+	bp.needsRepoEdit = !eqBool(s.DeleteBranchOnMerge, true) ||
+		!eqBool(s.AllowSquashMerge, true) ||
+		!eqBool(s.AllowMergeCommit, false) ||
+		!eqBool(s.AllowRebaseMerge, false) ||
+		!eqBool(s.AllowUpdateBranch, true) ||
+		!eqStr(s.SquashMergeCommitTitle, "PR_TITLE") ||
+		!eqStr(s.SquashMergeCommitMessage, "PR_BODY")
+	for _, f := range opts.Disable {
+		bp.expected["has_"+f] = jsonBool(false)
+		var cur *bool
+		switch f {
+		case "issues":
+			cur = s.HasIssues
+		case "wiki":
+			cur = s.HasWiki
+		case "projects":
+			cur = s.HasProjects
+		case "discussions":
+			cur = s.HasDiscussions
+		}
+		if !eqBool(cur, false) {
+			bp.needsRepoEdit = true
+		}
+	}
+	if !s.VulnerabilityAlerts {
+		bp.writes = append(bp.writes, plannedWrite{method: "PUT", path: base + "/vulnerability-alerts"})
+	}
+	if !s.AutomatedSecurityFixes {
+		bp.writes = append(bp.writes, plannedWrite{method: "PUT", path: base + "/automated-security-fixes"})
 	}
 	if st.secretScanning {
-		expected["secret_scanning"] = "enabled"
-		expected["secret_scanning_push_protection"] = "enabled"
+		bp.expected["secret_scanning"] = jsonStr("enabled")
+		bp.expected["secret_scanning_push_protection"] = jsonStr("enabled")
+		ssStr, _ := rawOrNil(s.SecretScanning).(string)
+		ppStr, _ := rawOrNil(s.SecretScanningPushProt).(string)
+		if ssStr != "enabled" || ppStr != "enabled" {
+			bp.needsRepoEdit = true
+		}
 	} else {
-		notes = append(notes, "secret scanning is unavailable (no security_and_analysis.secret_scanning); left unchanged")
+		bp.notes = append(bp.notes, "secret scanning is unavailable (no security_and_analysis.secret_scanning); left unchanged")
 	}
-	planActions(st, base, opts.SkipSHAPinning, expected, &notes, &writes)
-	if err := planRulesetsAndReleases(st, base, opts.Secrets, expected, &notes, &writes, &secretWrites); err != nil {
-		return nil, nil, nil, nil, err
+	planActions(st, base, opts.SkipSHAPinning, &bp)
+	if err := planRulesetsAndReleases(st, base, opts.Secrets, &bp); err != nil {
+		return baselinePlan{}, err
 	}
-	return expected, notes, writes, secretWrites, nil
+	return bp, nil
 }
 
-func planActions(st repoState, base string, skipPin bool, expected record, notes *[]string, writes *[]plannedWrite) {
-	enabledFlag, ok := decodeBool(st.actions["enabled"])
-	if !ok || !enabledFlag {
-		*notes = append(*notes, "GitHub Actions is disabled; Actions hardening left untouched")
+func planActions(st repoState, base string, skipPin bool, bp *baselinePlan) {
+	if st.actions.Enabled == nil || !*st.actions.Enabled {
+		bp.notes = append(bp.notes, "GitHub Actions is disabled; Actions hardening left untouched")
 		return
 	}
+	s := st.state
 	if !skipPin {
-		expected["sha_pinning_required"] = true
-		body := record{"enabled": true, "sha_pinning_required": true}
-		if allowed := rawValueOrNil(st.actions["allowed_actions"]); allowed != nil {
-			body["allowed_actions"] = allowed
+		bp.expected["sha_pinning_required"] = jsonBool(true)
+		if !eqBool(s.SHAPinningRequired, true) {
+			bp.writes = append(bp.writes, plannedWrite{
+				method: "PUT",
+				path:   base + "/actions/permissions",
+				body: actionsPermissionsReq{
+					Enabled:            true,
+					SHAPinningRequired: true,
+					AllowedActions:     st.actions.AllowedActions,
+				},
+			})
 		}
-		*writes = append(*writes, plannedWrite{method: "PUT", path: base + "/actions/permissions", body: body})
 	}
-	expected["default_workflow_permissions"] = "read"
-	expected["can_approve_pull_request_reviews"] = false
-	*writes = append(*writes, plannedWrite{
-		method: "PUT",
-		path:   base + "/actions/permissions/workflow",
-		body:   record{"default_workflow_permissions": "read", "can_approve_pull_request_reviews": false},
-	})
-	if st.public {
-		expected["fork_pr_approval_policy"] = "all_external_contributors"
-		*writes = append(*writes, plannedWrite{
+	bp.expected["default_workflow_permissions"] = jsonStr("read")
+	bp.expected["can_approve_pull_request_reviews"] = jsonBool(false)
+	if !eqStr(s.DefaultWorkflowPermissions, "read") || !eqBool(s.CanApprovePRReviews, false) {
+		bp.writes = append(bp.writes, plannedWrite{
 			method: "PUT",
-			path:   base + "/actions/permissions/fork-pr-contributor-approval",
-			body:   record{"approval_policy": "all_external_contributors"},
+			path:   base + "/actions/permissions/workflow",
+			body:   workflowPermissionsReq{DefaultWorkflowPermissions: "read", CanApprovePRReviews: false},
 		})
+	}
+	if st.public {
+		bp.expected["fork_pr_approval_policy"] = jsonStr("all_external_contributors")
+		if !eqStr(s.ForkPRApprovalPolicy, "all_external_contributors") {
+			bp.writes = append(bp.writes, plannedWrite{
+				method: "PUT",
+				path:   base + "/actions/permissions/fork-pr-contributor-approval",
+				body:   forkPRApprovalReq{ApprovalPolicy: "all_external_contributors"},
+			})
+		}
 	}
 }
 
-func planReleaseItems(st repoState, base string, secrets []string, expected record, notes *[]string, writes *[]plannedWrite, secretWrites *[]string) error {
+func planReleaseItems(st repoState, base string, secrets []string, bp *baselinePlan) error {
 	if !protectsReleases(st) && len(secrets) == 0 {
-		*notes = append(*notes, "no GitHub release, publishing environment, or public Actions workflow; immutable releases skipped")
+		bp.notes = append(bp.notes, "no GitHub release, publishing environment, or public Actions workflow; immutable releases skipped")
 		return nil
 	}
 	if st.immutableReleasesAvailable {
-		expected["immutable_releases"] = true
-		*writes = append(*writes, plannedWrite{method: "PUT", path: base + "/immutable-releases"})
+		bp.expected["immutable_releases"] = jsonBool(true)
+		if !eqBool(st.state.ImmutableReleases, true) {
+			bp.writes = append(bp.writes, plannedWrite{method: "PUT", path: base + "/immutable-releases"})
+		}
 	} else {
-		*notes = append(*notes, "private repository immutable releases unavailable (HTTP 403); skipped")
+		bp.notes = append(bp.notes, "private repository immutable releases unavailable (HTTP 403); skipped")
 	}
-	envSet := make(map[string]rawRecord, len(st.environments)+1)
+	envSet := make(map[string]envInfo, len(st.environments)+1)
 	maps.Copy(envSet, st.environments)
 	if len(secrets) > 0 && st.environmentsAvailable {
 		if _, ok := envSet[releaseEnvName]; !ok {
-			envSet[releaseEnvName] = nil
+			envSet[releaseEnvName] = envInfo{key: releaseEnvName, name: releaseEnvName}
 		}
 	}
-	envNames := slices.Sorted(maps.Keys(envSet))
-	for _, name := range envNames {
-		body, err := environmentBody(name, envSet[name])
+	for _, key := range slices.Sorted(maps.Keys(envSet)) {
+		env := envSet[key]
+		body, err := environmentBody(env.name, env.raw)
 		if err != nil {
 			return err
 		}
-		expected["environment."+name+".release_tags_only"] = true
-		*writes = append(*writes, plannedWrite{method: "PUT", path: base + "/environments/" + name, body: body})
-		if _, missing := st.missingTagPolicies[name]; missing {
-			*writes = append(*writes, plannedWrite{
+		bp.expected["environment."+key+".release_tags_only"] = jsonBool(true)
+		encoded := url.PathEscape(env.name)
+		needsEnvPut := env.raw == nil ||
+			env.raw.DeploymentBranchPolicy == nil ||
+			!eqBool(env.raw.DeploymentBranchPolicy.CustomBranchPolicies, true) ||
+			eqBool(env.raw.DeploymentBranchPolicy.ProtectedBranches, true)
+		if needsEnvPut {
+			bp.writes = append(bp.writes, plannedWrite{method: "PUT", path: base + "/environments/" + encoded, body: body})
+		}
+		if _, missing := st.missingTagPolicies[key]; missing {
+			bp.writes = append(bp.writes, plannedWrite{
 				method: "POST",
-				path:   base + "/environments/" + name + "/deployment-branch-policies",
-				body:   record{"name": releaseTags, "type": "tag"},
+				path:   base + "/environments/" + encoded + "/deployment-branch-policies",
+				body:   branchPolicyReq{Name: releaseTags, Type: "tag"},
 			})
 		}
 	}
 	if len(secrets) > 0 && st.environmentsAvailable {
 		for _, name := range secrets {
-			expected["environment."+releaseEnvName+".secret."+name] = true
-			*secretWrites = append(*secretWrites, name)
+			bp.expected["environment."+releaseEnvName+".secret."+name] = jsonBool(true)
+			bp.secretWrites = append(bp.secretWrites, name)
 		}
 	}
 	return nil
 }
 
-func planRulesetsAndReleases(st repoState, base string, secrets []string, expected record, notes *[]string, writes *[]plannedWrite, secretWrites *[]string) error {
+func planRulesetsAndReleases(st repoState, base string, secrets []string, bp *baselinePlan) error {
 	if !st.environmentsAvailable {
-		*notes = append(*notes, "private repository environments unavailable (HTTP 403); skipped")
+		bp.notes = append(bp.notes, "private repository environments unavailable (HTTP 403); skipped")
 	}
-	if err := planReleaseItems(st, base, secrets, expected, notes, writes, secretWrites); err != nil {
+	if err := planReleaseItems(st, base, secrets, bp); err != nil {
 		return err
 	}
 	if st.public {
-		expected["private_vulnerability_reporting"] = true
-		*writes = append(*writes, plannedWrite{method: "PUT", path: base + "/private-vulnerability-reporting"})
+		bp.expected["private_vulnerability_reporting"] = jsonBool(true)
+		if !eqBool(st.state.PrivateVulnReporting, true) {
+			bp.writes = append(bp.writes, plannedWrite{method: "PUT", path: base + "/private-vulnerability-reporting"})
+		}
 	} else {
-		*notes = append(*notes, "private repository: fork PR approval and private vulnerability reporting skipped")
+		bp.notes = append(bp.notes, "private repository: fork PR approval and private vulnerability reporting skipped")
 	}
 	if !st.rulesetsAvailable {
-		*notes = append(*notes, "private repository rulesets unavailable (HTTP 403); skipped")
+		bp.notes = append(bp.notes, "private repository rulesets unavailable (HTTP 403); skipped")
 		return nil
 	}
-	expected["default_branch_protected"] = true
-	branchProt, _ := st.report["default_branch_protected"].(bool)
+	bp.expected["default_branch_protected"] = jsonBool(true)
+	branchProt := eqBool(st.state.DefaultBranchProtected, true)
 	switch {
 	case branchProt:
-		*notes = append(*notes, "default branch already blocks deletion, force pushes, and merge commits; existing ruleset preserved")
+		bp.notes = append(bp.notes, "default branch already blocks deletion, force pushes, and merge commits; existing ruleset preserved")
 	case len(st.ownedRulesets) > 0:
 		merged, err := mergeRuleset(st.ownedRulesetDetail, branchRulesetTemplate())
 		if err != nil {
 			return err
 		}
-		*writes = append(*writes, plannedWrite{method: "PUT", path: fmt.Sprintf("%s/rulesets/%d", base, st.ownedRulesets[0]), body: merged})
+		bp.writes = append(bp.writes, plannedWrite{method: "PUT", path: fmt.Sprintf("%s/rulesets/%d", base, st.ownedRulesets[0]), body: merged})
 	default:
-		*writes = append(*writes, plannedWrite{method: "POST", path: base + "/rulesets", body: branchRulesetTemplate()})
+		bp.writes = append(bp.writes, plannedWrite{method: "POST", path: base + "/rulesets", body: branchRulesetTemplate()})
 	}
 	if !protectsReleases(st) {
 		return nil
 	}
-	return planTagRuleset(st, base, expected, notes, writes)
+	return planTagRuleset(st, base, bp)
 }
 
-func planTagRuleset(st repoState, base string, expected record, notes *[]string, writes *[]plannedWrite) error {
-	expected["release_tags_protected"] = true
-	tagsProt, _ := st.report["release_tags_protected"].(bool)
+func planTagRuleset(st repoState, base string, bp *baselinePlan) error {
+	bp.expected["release_tags_protected"] = jsonBool(true)
+	tagsProt := eqBool(st.state.ReleaseTagsProtected, true)
 	switch {
 	case tagsProt:
-		*notes = append(*notes, "active tag ruleset already protects release tags; existing ruleset preserved")
+		bp.notes = append(bp.notes, "active tag ruleset already protects release tags; existing ruleset preserved")
 	case len(st.ownedTagRulesets) > 0:
 		merged, err := mergeRuleset(st.ownedTagRulesetDetail, tagRulesetTemplate())
 		if err != nil {
 			return err
 		}
-		*writes = append(*writes, plannedWrite{method: "PUT", path: fmt.Sprintf("%s/rulesets/%d", base, st.ownedTagRulesets[0]), body: merged})
+		bp.writes = append(bp.writes, plannedWrite{method: "PUT", path: fmt.Sprintf("%s/rulesets/%d", base, st.ownedTagRulesets[0]), body: merged})
 	default:
-		*writes = append(*writes, plannedWrite{method: "POST", path: base + "/rulesets", body: tagRulesetTemplate()})
+		bp.writes = append(bp.writes, plannedWrite{method: "POST", path: base + "/rulesets", body: tagRulesetTemplate()})
 	}
 	return nil
 }

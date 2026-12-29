@@ -228,7 +228,7 @@ linters:
 		t.Fatalf("CompareGolangciYAML v2 mismatch (-want +got):\n%s", diffOut)
 	}
 
-	// Deleting warn-unused: true or generated: strict, or removing paths-except, must flag weakening;
+	// Deleting warn-unused: true or generated: strict, or removing paths-except, must flag weakening.
 	// strict -> disable must not flag because disable is stricter than strict.
 	v2ExceptBase := []byte(`version: "2"
 linters:
@@ -803,5 +803,181 @@ func TestDiffCheckSkipDirsSwapYAMLTrivyAndEscapedTripleQuotes(t *testing.T) {
 	pyFindings := diffcheck.InspectPySource("mod.py", pySrc, map[int]bool{1: true, 2: true})
 	if len(pyFindings) != 1 || !strings.Contains(pyFindings[0].Detail, "F401") {
 		t.Fatalf("expected only line 2 noqa outside escaped triple quotes, got %+v", pyFindings)
+	}
+}
+
+func TestDiffCheckHardeningRegressions(t *testing.T) {
+	t.Parallel()
+
+	// #nosec in Go source and fallback.
+	goFindings := diffcheck.InspectGoSource("a.go", "package a\n// #nosec G304\nfunc f() {}\n", map[int]bool{2: true})
+	if !slices.ContainsFunc(goFindings, func(f diffcheck.Finding) bool {
+		return f.Kind == "lint_suppression" && strings.Contains(f.Detail, "#nosec")
+	}) {
+		t.Fatalf("expected #nosec lint_suppression, got %+v", goFindings)
+	}
+
+	// pytest.mark.skipif, # ruff: noqa, and # ty: ignore.
+	pyTest := diffcheck.InspectPySource("test_a.py", "@pytest.mark.skipif(True, reason='x')\ndef test_x():\n    assert 1  # ruff: noqa: E501\n    y = 1  # ty: ignore[invalid-assignment]\n", map[int]bool{1: true, 3: true, 4: true})
+	if len(pyTest) != 3 {
+		t.Fatalf("expected 3 Python suppression findings, got %+v", pyTest)
+	}
+
+	// Structural golangci linter settings checks.
+	base := []byte(`version: "2"
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+linters:
+  settings:
+    gosec:
+      config:
+        global:
+          nosec: true
+    depguard:
+      rules:
+        stdlib-modern:
+          deny:
+            - pkg: encoding/json$
+    forbidigo:
+      forbid:
+        - pattern: ^fmt\.Print
+    govet:
+      enable-all: true
+      enable:
+        - shadow
+    staticcheck:
+      checks:
+        - all
+`)
+	cur := []byte(`version: "2"
+issues:
+  max-issues-per-linter: 10
+  max-same-issues: 3
+linters:
+  settings:
+    gosec:
+      excludes: [G304]
+      config:
+        global:
+          nosec: false
+    depguard:
+      rules:
+        stdlib-modern:
+          deny: []
+    forbidigo:
+      forbid: []
+    govet:
+      enable-all: false
+      enable: []
+      disable: [fieldalignment]
+    staticcheck:
+      checks:
+        - -SA1000
+`)
+	gFindings := diffcheck.CompareGolangciYAML(".golangci.yml", base, cur)
+	for _, want := range []string{
+		"max-issues-per-linter",
+		"max-same-issues",
+		"gosec.config.global.nosec",
+		"gosec.excludes",
+		"depguard.stdlib-modern.deny",
+		"forbidigo.forbid",
+		"govet.enable-all",
+		"govet.enable",
+		"govet.disable",
+		"staticcheck.checks",
+	} {
+		if !slices.ContainsFunc(gFindings, func(f diffcheck.Finding) bool { return strings.Contains(f.Detail, want) }) {
+			t.Fatalf("missing golangci weakening %q in %+v", want, gFindings)
+		}
+	}
+
+	// Rename evasion (.golangci.yml -> .golangci.yaml) and unborn HEAD non-staged scan.
+	repo := t.TempDir()
+	gitBin := testkit.RequireNativeBinary(t, "git")
+	runGit := func(args ...string) {
+		t.Helper()
+		res := testkit.Run(t, testkit.RunOpts{
+			Dir: repo,
+			Env: testkit.BaseEnv(t, t.TempDir(), "PATH="+filepath.Dir(gitBin)+":/usr/bin:/bin"),
+		}, gitBin, args...)
+		if res.ExitCode != 0 {
+			t.Fatalf("git %v failed: %s%s", args, res.Stdout, res.Stderr)
+		}
+	}
+	runGit("init", "-b", "main")
+	// Unborn HEAD non-staged scan must not crash with exit 128.
+	if err := os.WriteFile(filepath.Join(repo, "clean_test.go"), []byte("package p\nimport \"testing\"\nfunc TestOK(t *testing.T) {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	st := &app.State{Home: t.TempDir(), Runner: runner.NewOSRunner(), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
+	if err := diffcheck.Run(t.Context(), st, diffcheck.Options{Path: repo, AsJSON: true}); err != nil {
+		t.Fatalf("unborn HEAD non-staged diffcheck failed: %v (out=%s)", err, out.String())
+	}
+
+	if err := os.WriteFile(filepath.Join(repo, ".golangci.yml"), []byte("version: \"2\"\nlinters:\n  enable:\n    - gosec\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", ".golangci.yml")
+	runGit("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "init")
+	runGit("mv", ".golangci.yml", ".golangci.yaml")
+	if err := os.WriteFile(filepath.Join(repo, ".golangci.yaml"), []byte("version: \"2\"\nlinters:\n  enable: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", ".golangci.yaml")
+	out.Reset()
+	err := diffcheck.Run(t.Context(), st, diffcheck.Options{Path: repo, Staged: true, AsJSON: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected rename weakening SilentExitError(1), got %v (out=%s)", err, out.String())
+	}
+	if !strings.Contains(out.String(), "removed critical linter from linters.enable: gosec") {
+		t.Fatalf("expected gosec removal across rename, got %s", out.String())
+	}
+}
+
+func TestCompareGolangciLimitsForbidigoStaticcheckAndUnbornStaged(t *testing.T) {
+	t.Parallel()
+	base := []byte("version: \"2\"\nissues:\n  max-issues-per-linter: 0\n  max-same-issues: 0\nlinters:\n  settings:\n    forbidigo:\n      forbid:\n        - pattern: foo\n    staticcheck:\n      checks:\n        - all\n        - -ST1000\n")
+	strengthen := []byte("version: \"2\"\nissues:\n  max-issues-per-linter: 0\n  max-same-issues: 0\nlinters:\n  settings:\n    forbidigo:\n      forbid:\n        - pattern: foo\n        - pattern: bar\n    staticcheck:\n      checks:\n        - all\n")
+	if got := diffcheck.CompareGolangciYAML(".golangci.yml", base, strengthen); len(got) != 0 {
+		t.Fatalf("strengthening config should produce no findings, got %+v", got)
+	}
+	weaken := []byte("version: \"2\"\nlinters:\n  settings:\n    forbidigo:\n      forbid: []\n    staticcheck:\n      checks:\n        - all\n        - -ST1000\n")
+	got := diffcheck.CompareGolangciYAML(".golangci.yml", base, weaken)
+	details := make([]string, 0, len(got))
+	for _, f := range got {
+		details = append(details, f.Detail)
+	}
+	joined := strings.Join(details, "\n")
+	for _, want := range []string{"max-issues-per-linter weakened (0 -> default 50)", "max-same-issues weakened (0 -> default 3)", "forbidigo.forbid"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing %q in:\n%s", want, joined)
+		}
+	}
+
+	// Unborn HEAD with staged skip finding detected without --staged.
+	repo := t.TempDir()
+	gitBin := testkit.RequireNativeBinary(t, "git")
+	env := testkit.BaseEnv(t, t.TempDir(), "PATH="+filepath.Dir(gitBin)+":/usr/bin:/bin")
+	if res := testkit.Run(t, testkit.RunOpts{Dir: repo, Env: env}, gitBin, "init", "-b", "main"); res.ExitCode != 0 {
+		t.Fatal(res.Stderr)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "u_test.go"), []byte("package p\nimport \"testing\"\nfunc TestU(t *testing.T) { t.Skip(\"x\") }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res := testkit.Run(t, testkit.RunOpts{Dir: repo, Env: env}, gitBin, "add", "u_test.go"); res.ExitCode != 0 {
+		t.Fatal(res.Stderr)
+	}
+	// Overwrite working tree with clean lines without re-staging: unborn HEAD diffs the index.
+	if err := os.WriteFile(filepath.Join(repo, "u_test.go"), []byte("package p\n\n\n\nimport \"testing\"\nfunc TestU(t *testing.T) {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	st := &app.State{Home: t.TempDir(), Runner: runner.NewOSRunner(), Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
+	err := diffcheck.Run(t.Context(), st, diffcheck.Options{Path: repo, AsJSON: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 || !strings.Contains(out.String(), "test_suppression") {
+		t.Fatalf("unborn staged finding missed: err=%v out=%s", err, out.String())
 	}
 }

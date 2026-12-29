@@ -99,6 +99,20 @@ func TestRunAuditFixableUnfixedAndDedupe(t *testing.T) {
 	if err := misecheck.RunAudit(t.Context(), st, misecheck.AuditOptions{}); err != nil || !strings.Contains(out.String(), "1 unfixed advisory") {
 		t.Fatalf("unfixed text = (err=%v, stdout=%q)", err, out.String())
 	}
+
+	out.Reset()
+	st.Runner = &testkit.FakeRunner{
+		Bins: map[string]string{"mise": "/usr/bin/mise"},
+		RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{ReturnCode: 1, Stdout: `{"vulnerabilities":[
+				{"tool":"jq","version":"1.7.0","id":"GHSA-9","fixed":null},
+				{"tool":"yq","version":"4.0.0","id":"GHSA-10","fixed":null}
+			]}`}, nil
+		},
+	}
+	if err := misecheck.RunAudit(t.Context(), st, misecheck.AuditOptions{}); err != nil || !strings.Contains(out.String(), "2 unfixed advisories") {
+		t.Fatalf("multiple unfixed text = (err=%v, stdout=%q)", err, out.String())
+	}
 }
 
 func TestParseAuditOutputErrors(t *testing.T) {
@@ -120,5 +134,26 @@ func TestParseAuditOutputErrors(t *testing.T) {
 				t.Fatalf("expected error for %s", tc.name)
 			}
 		})
+	}
+}
+
+func TestRunAuditRelativeSourcePathScopedPerDir(t *testing.T) {
+	t.Parallel()
+	vulnJSON := `{"vulnerabilities":[{"source":{"path":"mise.lock"},"tool":"ruff","version":"0.1.0","id":"GHSA-1","fixed":["0.2.0"]}]}`
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"mise": "/usr/bin/mise"},
+		RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{ReturnCode: 1, Stdout: vulnJSON}, nil
+		},
+	}
+	res, err := misecheck.RunAuditTargets(t.Context(), r, []misecheck.AuditTarget{
+		{Label: "app-a", Dir: "/tmp/app-a", Cmd: []string{"mise", "audit", "--json"}},
+		{Label: "app-b", Dir: "/tmp/app-b", Cmd: []string{"mise", "audit", "--json"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Fixable) != 2 {
+		t.Fatalf("expected 2 distinct findings across dirs, got %+v", res.Fixable)
 	}
 }

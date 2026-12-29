@@ -52,7 +52,7 @@ Add these sections only for distributed, stateful, or high-risk platform designs
 - **Avoid premature microservices or custom queues**: Justify every new runtime component against its Day-2 operational tax.
 - **State what would reverse the decision**: Name the exact load, cost, compliance, or vendor threshold in plain words instead of calling it a flip condition.
 - **Model-check distributed designs before coding**: Specify and check invariants in Quint (TLA+) during the RFC phase for multi-step sagas, consensus, or locking protocols.
-- **Right-size implementation checks**: Keep routine code verification on Python's [2-tier verification ladder](../../python/references/testing/references/property-tests.md#verification-ladder) and skip Lean 4 unless building crypto primitives or prover-compiled policy kernels.
+- **Right-size implementation checks**: Keep routine code verification on Python's [2-tier verification ladder](../../python/references/testing/property-tests.md#verification-ladder) and skip Lean 4 unless building crypto primitives or prover-compiled policy kernels.
 
 ## Documentation
 

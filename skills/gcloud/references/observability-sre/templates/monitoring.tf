@@ -48,6 +48,18 @@ variable "runbook_url" {
   type        = string
 }
 
+variable "enable_public_uptime_check" {
+  description = "Enable external HTTPS uptime check and alert (keep false for private or IAP-fronted services)"
+  type        = bool
+  default     = false
+}
+
+variable "log_bucket_location" {
+  description = "Location for the project-level _Default log bucket (e.g. global or regional EU like europe-west1)"
+  type        = string
+  default     = "global"
+}
+
 variable "labels" {
   description = "Common labels for cost attribution"
   type        = map(string)
@@ -92,12 +104,19 @@ resource "google_pubsub_subscription" "alerts_pull" {
 }
 
 # Allow Cloud Monitoring notifications to publish to the alert topic.
-# Cloud Billing budgets publish via Google's billing-account-notifications system service account if you tighten IAM explicitly.
+# Cloud Billing budgets publish via Google's billing-budget-alert@system.gserviceaccount.com service account if you tighten IAM explicitly.
 resource "google_pubsub_topic_iam_member" "alerts_monitoring_publisher" {
   project = var.project
   topic   = google_pubsub_topic.alerts.name
   role    = "roles/pubsub.publisher"
   member  = "serviceAccount:service-${data.google_project.current.number}@gcp-sa-monitoring-notification.iam.gserviceaccount.com"
+}
+
+resource "google_pubsub_topic_iam_member" "alerts_billing_publisher" {
+  project = var.project
+  topic   = google_pubsub_topic.alerts.name
+  role    = "roles/pubsub.publisher"
+  member  = "serviceAccount:billing-budget-alert@system.gserviceaccount.com"
 }
 
 resource "google_monitoring_notification_channel" "pubsub" {
@@ -110,6 +129,7 @@ resource "google_monitoring_notification_channel" "pubsub" {
 }
 
 resource "google_monitoring_uptime_check_config" "service" {
+  count        = var.enable_public_uptime_check ? 1 : 0
   project      = var.project
   display_name = "${var.service_name} HTTPS health"
   timeout      = "10s"
@@ -132,6 +152,7 @@ resource "google_monitoring_uptime_check_config" "service" {
 }
 
 resource "google_monitoring_alert_policy" "uptime" {
+  count        = var.enable_public_uptime_check ? 1 : 0
   project      = var.project
   display_name = "${var.service_name} uptime check failed"
   combiner     = "OR"
@@ -139,7 +160,7 @@ resource "google_monitoring_alert_policy" "uptime" {
   conditions {
     display_name = "Uptime check failing from multiple regions"
     condition_threshold {
-      filter          = "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" resource.type=\"uptime_url\" metric.label.\"check_id\"=\"${google_monitoring_uptime_check_config.service.uptime_check_id}\""
+      filter          = "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" resource.type=\"uptime_url\" metric.label.\"check_id\"=\"${google_monitoring_uptime_check_config.service[0].uptime_check_id}\""
       duration        = "120s"
       comparison      = "COMPARISON_GT"
       threshold_value = 1
@@ -280,9 +301,10 @@ resource "google_monitoring_alert_policy" "error_logs" {
   }
 }
 
+# Project-level singleton: move to a shared project module when hosting multiple services.
 resource "google_logging_project_bucket_config" "default" {
   project        = var.project
-  location       = "global"
+  location       = var.log_bucket_location
   bucket_id      = "_Default"
   retention_days = 30
 }
@@ -325,6 +347,8 @@ resource "google_billing_budget" "project" {
     threshold_percent = 1.0
     spend_basis       = "FORECASTED_SPEND"
   }
+
+  depends_on = [google_pubsub_topic_iam_member.alerts_billing_publisher]
 
   all_updates_rule {
     pubsub_topic = google_pubsub_topic.alerts.id

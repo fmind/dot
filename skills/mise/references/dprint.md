@@ -20,8 +20,8 @@ run = ["dprint check"]
 ```
 
 ```yaml
-# lefthook.yml pre-commit job (with glob_matcher: doublestar)
-- name: format docs and configs
+# lefthook.yml pre-commit format group job (with glob_matcher: doublestar)
+- name: docs and configs
   glob: "**/*.{json,jsonc,md,toml,yaml,yml}"
   run: dprint fmt --allow-no-files -- {staged_files}
   stage_fixed: true
@@ -30,7 +30,7 @@ run = ["dprint check"]
 ## Gotchas
 
 - **Pin `npm:` plugin checksums**: Prefer `npm:@dprint/markdown@<version>@<sha256>` over unhashed specifiers or `.wasm` URLs.
-- **Update safely**: Preview via `dprint config update --dry-run` (honoring `--minimum-dependency-age`) and bound remote plugins via `DPRINT_AUTO_INSTALL` and `DPRINT_ALLOWED_HOSTS` per [upgrade-tools](upgrade-tools/GUIDE.md).
+- **Update safely**: Preview via `dprint config update --dry-run` (honoring `--minimum-dependency-age`) and bound remote plugins via `DPRINT_AUTO_INSTALL` and `DPRINT_ALLOWED_HOSTS`.
 - **Markdown wrapping**: Set `markdown.textWrap: "never"` so scannable lines stay intact, and set `"list.indentKind": "pythonMarkdown"` on Zensical sites.
 - **Excludes**: Ignore generated locks and `claims/` in `excludes` (`DPRINT_GLOBAL_GITIGNORE=1` handles global ignores), and pass `--allow-no-files` in hooks.
 

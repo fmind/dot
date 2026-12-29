@@ -1,6 +1,4 @@
 -- Docs: https://www.lazyvim.org/plugins/linting
-local tools = require("config.tools")
-
 local gci_severities = {
   error = vim.diagnostic.severity.ERROR,
   warning = vim.diagnostic.severity.WARN,
@@ -16,8 +14,9 @@ local function decode_json(output)
   return ok_json and type(decoded) == "table" and decoded or nil
 end
 
-local function norm_path(path)
-  return vim.fs.normalize(vim.fn.fnamemodify(path, ":p"))
+local function real_path(path)
+  local abs = vim.fn.fnamemodify(path, ":p")
+  return vim.fs.normalize(vim.uv.fs_realpath(abs) or abs)
 end
 
 local function zero_based(n)
@@ -33,8 +32,8 @@ local function matches_buffer(bufnr, cwd, filename)
   if bufname == "" then
     return false
   end
-  local cur = norm_path(bufname)
-  return cur == norm_path(filename) or cur == norm_path(vim.fs.joinpath(cwd or "", filename))
+  local cur = real_path(bufname)
+  return cur == real_path(filename) or cur == real_path(vim.fs.joinpath(cwd or "", filename))
 end
 
 return {
@@ -42,50 +41,48 @@ return {
     "mfussenegger/nvim-lint",
     opts = function(_, opts)
       opts.linters_by_ft = opts.linters_by_ft or {}
-      local ok, lint = pcall(require, "lint")
       opts.linters = opts.linters or {}
       local function assign_ft(filetypes, linters)
         for _, filetype in ipairs(filetypes) do
-          opts.linters_by_ft[filetype] = linters
+          opts.linters_by_ft[filetype] = vim.deepcopy(linters)
         end
       end
       local function root_gated(name, bin, markers, spec, gate_opts)
         local disk_only = gate_opts and gate_opts.disk_only or false
         local linter = spec or {}
-        if linter.cmd == nil then
-          linter.cmd = function()
-            return tools.resolve_executable(bin) or bin
-          end
-        end
         linter.condition = function(ctx)
-          local target = ok
+          local lint = package.loaded.lint
+          local target = lint
               and lint.linters
               and type(rawget(lint.linters, name)) == "table"
               and rawget(lint.linters, name)
             or nil
-          if disk_only and vim.bo.modified then
-            return false
-          end
-          local root = vim.fs.root(ctx.filename, markers)
-          local resolved = tools.resolve_executable(bin)
-          if not resolved or not root then
+          local function disable()
             if target then
               target.cwd = nil
-              target.cmd = bin
             end
             return false
+          end
+          if vim.bo.buftype ~= "" or not ctx.filename or ctx.filename == "" then
+            return disable()
+          end
+          if disk_only and vim.bo.modified then
+            return disable()
+          end
+          local root = vim.fs.root(ctx.filename, markers)
+          if vim.fn.executable(bin) ~= 1 or not root then
+            return disable()
           end
           -- LazyVim runs condition(ctx) synchronously right before lint.try_lint(names),
           -- and nvim-lint does not accept a function cwd.
           if target then
-            target.cwd = root
-            target.cmd = resolved
+            target.cwd = real_path(root)
           end
           return true
         end
         opts.linters[name] = linter
       end
-      -- Gate Vale on an explicit project config so code-only repos stay quiet; this also overrides markdownlint-cli2.
+      -- Gate Vale on an explicit project config so code-only repos stay quiet. This also overrides markdownlint-cli2.
       root_gated("vale", "vale", { ".vale.ini", "_vale.ini" })
       assign_ft({ "markdown", "markdown.mdx", "typst" }, { "vale" })
       -- Define golangci-lint v2 directly so nvim-lint's lazy __index never spawns
@@ -110,7 +107,7 @@ return {
           "--path-mode=abs",
           "--allow-parallel-runners",
           function()
-            return vim.fs.dirname(vim.api.nvim_buf_get_name(0))
+            return real_path(vim.fs.dirname(vim.api.nvim_buf_get_name(0)))
           end,
         },
         parser = function(output, bufnr, cwd)
@@ -138,8 +135,13 @@ return {
           return diagnostics
         end,
       }
-      if ok and lint.linters then
-        lint.linters.golangcilint = golangcilint
+      package.loaded["lint.linters.golangcilint"] = golangcilint
+      if
+        package.loaded.lint
+        and package.loaded.lint.linters
+        and rawget(package.loaded.lint.linters, "golangcilint") == nil
+      then
+        rawset(package.loaded.lint.linters, "golangcilint", golangcilint)
       end
       root_gated("golangcilint", "golangci-lint", "go.mod", golangcilint, { disk_only = true })
       return opts

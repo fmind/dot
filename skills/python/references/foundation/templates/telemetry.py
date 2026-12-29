@@ -64,6 +64,10 @@ def _format_cloud_event(_: object, __: str, event_dict: MutableMapping[str, obje
             event_dict["error_type"] = error_type
         if frames:
             event_dict["error_frames"] = frames
+            if event_dict.get("severity") in {"ERROR", "CRITICAL"}:
+                event_dict["@type"] = (
+                    "type.googleapis.com/google.devtools.clouderrorreporting.v1beta1.ReportedErrorEvent"
+                )
     event_dict.pop("exception", None)
     event_dict.pop("stack_info", None)
     span_ctx = trace.get_current_span().get_span_context()
@@ -72,10 +76,10 @@ def _format_cloud_event(_: object, __: str, event_dict: MutableMapping[str, obje
         span_hex = f"{span_ctx.span_id:016x}"
         event_dict["trace_id"] = trace_hex
         event_dict["span_id"] = span_hex
+        event_dict["logging.googleapis.com/spanId"] = span_hex
+        event_dict["logging.googleapis.com/trace_sampled"] = bool(span_ctx.trace_flags.sampled)
         if project := os.environ.get("GOOGLE_CLOUD_PROJECT", "").strip():
             event_dict["logging.googleapis.com/trace"] = f"projects/{project}/traces/{trace_hex}"
-            event_dict["logging.googleapis.com/spanId"] = span_hex
-            event_dict["logging.googleapis.com/trace_sampled"] = bool(span_ctx.trace_flags.sampled)
     return event_dict
 
 
@@ -87,6 +91,7 @@ def current_trace_id() -> str | None:
 
 def configure_logging(*, level: int = logging.INFO) -> None:
     """Configure structlog and stdlib logging as redacted JSON lines on stdout."""
+    structlog.reset_defaults()
     shared_processors: list[structlog.types.Processor] = [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_log_level,

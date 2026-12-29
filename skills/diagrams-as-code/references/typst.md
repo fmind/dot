@@ -17,36 +17,28 @@ Use [diagrams as code](../SKILL.md) for format selection and [write/slides](../.
 - For a framed mini C1/C2 card, wrap inputs -> grouped core container -> outputs inside an opaque `#FFFFFF` rounded card (`1pt + c.border` stroke) so light and dark GitHub themes stay crisp.
 - Keep raw flags and config dumps out of boxes (put them in a table below), and split complex topics into two simple diagrams.
 
-### 2. Import `fmind.typ` and compose with `fmind-diagram`
+### 2. Import `fmind.typ` and compose with native helpers
 
 - Copy `~/.agents/themes/typst/fmind.typ` beside your `.typ` source so builds stay offline and reproducible without dotfiles (pass `palette: "neutral"` for customer work).
-- Read tokens inside `context` via `palette-state.get()` (`c.success-surface` for actors/inputs, `c.selection` for primary steps, dashed border for external fallbacks, plus `flow-arrow`).
+- Prefer native `frame`, `diagram-actor`, `diagram-container`, `diagram-component`, `diagram-external`, `diagram-step`, `diagram-terminal`, and `flow-arrow` helpers instead of hand-rolling boxes.
 - Target ~680 to 720pt width for READMEs and docs, or <= 440pt for Google Docs per [write/doc](../../write/references/doc/GUIDE.md).
 
 ```typst
 #import "fmind.typ": *
 #show: fmind-diagram.with(margin: 20pt, size: 13pt)
 
-#let soft-box(bg, fg, w, title) = box(
-  width: w,
-  fill: bg,
-  radius: 14pt,
-  inset: (x: 18pt, y: 15pt),
-  align(center + horizon, text(weight: "bold", fill: fg, title)),
-)
-
-#context {
-  let c = palette-state.get()
+#frame(
+  inset: 18pt,
   grid(
     columns: (150pt, 54pt, 175pt, 54pt, 175pt),
     align: horizon,
-    soft-box(c.success-surface, c.success, 150pt, "User query"),
+    diagram-actor(width: 150pt, align(center, strong("User query"))),
     flow-arrow(length: 34pt),
-    soft-box(c.selection, c.primary, 175pt, "Search gateway"),
+    diagram-container(width: 175pt, align(center, strong("Search gateway"))),
     flow-arrow(length: 34pt),
-    soft-box(c.selection, c.primary, 175pt, "European search"),
-  )
-}
+    diagram-external(width: 175pt, align(center, strong("European search"))),
+  ),
+)
 ```
 
 ### 3. Format, compile 2x PNG, embed, and inspect
@@ -58,7 +50,7 @@ Use [diagrams as code](../SKILL.md) for format selection and [write/slides](../.
 ```bash
 # Copy the upstream theme beside your source once (omit fmind.typ from Vale/typstyle in that repo):
 cp ~/.agents/themes/typst/fmind.typ docs/assets/fmind.typ
-# Typst is global in fmind/dot; Neovim tinymist embeds typstyle formatting (or run: mise x typstyle -- typstyle -l 120 --line-ending lf -i docs/assets/concept.typ).
+# Typst is global in fmind/dot. Format via Neovim tinymist (embeds typstyle) or a project-pinned typstyle.
 typst compile --format png --ppi 192 docs/assets/concept.typ docs/assets/concept.png
 ```
 

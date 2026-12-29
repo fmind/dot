@@ -7,7 +7,7 @@ description: "Write task, delegation, and handoff prompts, or resume, compact, a
 
 Write self-contained prompts for an agent starting without this conversation.
 
-[agent-frameworks](../../../agent-frameworks/SKILL.md) owns embedded application prompts, and [continuation](references/continuation.md) owns native session resume or compaction when state carries over.
+[agent-frameworks](../../../agent-frameworks/SKILL.md) owns embedded application prompts, and [continuation](continuation.md) owns native session resume or compaction when state carries over.
 
 ## Workflow
 
@@ -19,7 +19,7 @@ Write self-contained prompts for an agent starting without this conversation.
 ### 2. Capture live state
 
 - Inspect working tree status, branch, completed proof, exact stopping point, remaining work, failed approaches, and key decision rationales.
-- Before `/clear`, follow [continuation](references/continuation.md) to save and copy the handoff prompt.
+- Before `/clear`, follow [continuation](continuation.md) to save and copy the handoff prompt.
 
 ```bash
 git status --short --branch
@@ -28,9 +28,9 @@ git status --short --branch
 ### 3. Draft non-empty sections
 
 - Include objective, authority, constraints and rejected approaches, verified facts, current state, next step, verification, and return format.
-- For non-trivial features or autonomous runs, add a lightweight Spec Contract per [spec-prd](../../../docs/references/spec-prd.md) with explicit `Out of Scope` items, testable invariants, target [verification tier](../../../python/references/testing/references/property-tests.md#verification-ladder) (`1`-`2`), and target [proof rung](../../../engineering/references/testing.md#proof-ladder).
+- For non-trivial features or autonomous runs, add a lightweight Spec Contract per [spec-prd](../../../docs/references/spec-prd.md) with explicit `Out of Scope` items, testable invariants, target [verification tier](../../../python/references/testing/property-tests.md#verification-ladder) (`1`-`2`), and target [proof rung](../../../engineering/references/testing.md#proof-ladder).
 - Route informal feedback bound for executable `tests/claims/` or Go claims through [spec](../../../docs/references/spec/GUIDE.md).
-- For high-stakes or unattended runs like `/goal`, link [Python acceptance specs](../../../python/references/testing/references/acceptance.md) or [Go acceptance specs](../../../go/references/testing/references/acceptance.md) (or opt-in holdout checks outside the workspace).
+- For high-stakes or unattended runs like `/goal`, link [Python acceptance specs](../../../python/references/testing/acceptance.md) or [Go acceptance specs](../../../go/references/testing/acceptance.md) (or opt-in holdout checks outside the workspace).
 
 ### 4. Save and verify
 
@@ -39,7 +39,7 @@ git status --short --branch
 
 ## References
 
-- [continuation](references/continuation.md): Resume, compact, or fork agy sessions, or copy a handoff before `/clear`.
+- [continuation](continuation.md): Resume, compact, or fork agy sessions, or copy a handoff before `/clear`.
 
 ## Gotchas
 

@@ -14,19 +14,19 @@ Deploy Go and Python services to Cloud Run via immutable `@sha256:` digests, pri
 ### 1. Confirm target and bootstrap once
 
 - Verify gcloud account, project, region, service name, and Artifact Registry repo before deploying.
-- Run [bootstrap.md](references/bootstrap.md) once for APIs, registry, separate runtime and deployer SAs, and WIF ([opentofu](../../../infra/references/opentofu/GUIDE.md) owns multi-service fleets).
+- Run [bootstrap.md](bootstrap.md) once for APIs, registry, separate runtime and deployer SAs, and WIF ([opentofu](../../../infra/references/opentofu/GUIDE.md) owns multi-service fleets).
 
 ### 2. Validate locally
 
-- Pin, lock, and install Trivy and Cosign, build a non-root `linux/amd64` image, and pass `mise run all` plus `check:image`.
-- Follow [deployment.md](references/deployment.md) and [containerize](../../../infra/references/containerize/GUIDE.md) for commands.
+- Pin, lock, and install Trivy and Cosign, build a non-root `linux/amd64` image, and pass `mise run all`.
+- Follow [deployment.md](deployment.md) and [containerize](../../../infra/references/containerize/GUIDE.md) for build and scan commands.
 
 ### 3. Publish, sign, and deploy privately
 
 - Once authorized, build and push one `@sha256:` digest and run the [cosign release sequence](../../../infra/references/cosign.md#release-sequence).
 - Deploy with `--service-account` plus `--invoker-iam-check --no-allow-unauthenticated` (or [service.yaml](templates/service.yaml), setting `GOMEMLIMIT` to ~80% of memory for Go).
-- Go services wire [deploy-go.yml](templates/deploy-go.yml) with shared [verify-private.jq](templates/verify-private.jq) and [probe-candidate](templates/probe-candidate/main.go) under `.github/scripts/`.
-- Python services wire [deploy.yml](templates/deploy.yml) with shared [verify-private.jq](templates/verify-private.jq) and [probe-candidate.py](templates/probe-candidate.py) under `.github/scripts/`.
+- Go and Python services share [deploy.yml](templates/deploy.yml) with [verify-private.jq](templates/verify-private.jq) and [probe-candidate.sh](templates/probe-candidate.sh) under `.github/scripts/`.
+- Services with `internal-and-cloud-load-balancing` ingress block direct `*.run.app` probes from GitHub runners, so probe over a VPC or LB path instead.
 - Use **Cloud Run Worker Pools** for non-HTTP queue-driven background or AI agents instead of idle services.
 
 ### 4. Verify and report
@@ -56,8 +56,8 @@ Deploy Go and Python services to Cloud Run via immutable `@sha256:` digests, pri
 
 ## References
 
-- [bootstrap](references/bootstrap.md): Bootstrap Cloud Run project APIs, Artifact Registry, service accounts, and WIF.
-- [deployment](references/deployment.md): Build, scan, sign, deploy private Cloud Run revisions, verify IAM, and run batch jobs.
+- [bootstrap](bootstrap.md): Bootstrap Cloud Run project APIs, Artifact Registry, service accounts, and WIF.
+- [deployment](deployment.md): Build, scan, sign, deploy private Cloud Run revisions, verify IAM, and run batch jobs.
 
 ## Official Skills
 

@@ -17,12 +17,49 @@ import (
 	"github.com/fmind/dot/dot/internal/fsx"
 )
 
+type parsedFrontmatter struct {
+	keys        []string
+	name        string
+	nameOK      bool
+	rawName     string
+	description string
+	descOK      bool
+}
+
+func decodeStrictFrontmatter(text, label string) (parsedFrontmatter, string, error) {
+	node, body, err := contextbudget.ParseFrontmatterNode(text, label)
+	if err != nil {
+		return parsedFrontmatter{}, body, err
+	}
+	var pm parsedFrontmatter
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		kNode, vNode := node.Content[i], node.Content[i+1]
+		key := kNode.Value
+		pm.keys = append(pm.keys, key)
+		switch key {
+		case "name":
+			if vNode.Tag == "!!str" {
+				pm.name = vNode.Value
+				pm.nameOK = true
+			}
+			pm.rawName = vNode.Value
+		case "description":
+			if vNode.Tag == "!!str" {
+				pm.description = vNode.Value
+				pm.descOK = true
+			}
+		}
+	}
+	return pm, body, nil
+}
+
 type skillSource struct {
 	name    string
 	path    string
 	rawText string
 	body    string
-	meta    map[string]any //allow:dynamic-map decodes dynamic SKILL.md YAML frontmatter
+	hasMeta bool
+	meta    parsedFrontmatter
 }
 
 func hasNonCacheFiles(dir string) bool {
@@ -99,11 +136,11 @@ func inspectSourceSkill(root, name, dir string) (*skillSource, []string) {
 	if err != nil {
 		return &skillSource{name: name, path: skillPath}, []string{relSkill + ": " + err.Error()}
 	}
-	meta, body, err := contextbudget.ParseFrontmatter(text, relSkill)
+	meta, body, err := decodeStrictFrontmatter(text, relSkill)
 	if err != nil {
 		return &skillSource{name: name, path: skillPath, rawText: text}, []string{err.Error()}
 	}
-	return &skillSource{name: name, path: skillPath, rawText: text, body: body, meta: meta}, nil
+	return &skillSource{name: name, path: skillPath, rawText: text, body: body, hasMeta: true, meta: meta}, nil
 }
 
 const (
@@ -115,20 +152,19 @@ const (
 )
 
 var (
-	namePattern                  = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
-	volatileFrontmatterVersionRe = regexp.MustCompile(`(?i)(?:==\s*\d|@\d+\.\d+|\bv?\d+\.\d+\.\d+\b|\b(?:python|go|node)\s+\d+\.\d+\b)`)
-	frontmatterFields            = map[string]struct{}{"description": {}, "name": {}}
+	namePattern       = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+	frontmatterFields = map[string]struct{}{"description": {}, "name": {}}
 )
 
-func parseSkillFrontmatter(p, root string) (meta map[string]any, body, rawText string, ok bool, findings []string) { //allow:dynamic-map decodes dynamic SKILL.md YAML frontmatter
+func parseSkillFrontmatter(p, root string) (meta parsedFrontmatter, body, rawText string, ok bool, findings []string) {
 	rel := relativePOSIX(root, p)
 	text, ok, errsOut := readUTF8(p, rel, "cannot read")
 	if !ok || len(errsOut) > 0 {
-		return nil, text, text, false, errsOut
+		return parsedFrontmatter{}, text, text, false, errsOut
 	}
-	meta, body, err := contextbudget.ParseFrontmatter(text, rel)
+	meta, body, err := decodeStrictFrontmatter(text, rel)
 	if err != nil {
-		return nil, text, text, false, []string{err.Error()}
+		return parsedFrontmatter{}, text, text, false, []string{err.Error()}
 	}
 	return meta, body, text, true, nil
 }
@@ -177,8 +213,9 @@ func badMarkers(text string) bool {
 }
 
 type guideEntry struct {
-	path string
-	meta map[string]any //allow:dynamic-map decodes dynamic SKILL.md YAML frontmatter
+	path    string
+	hasMeta bool
+	meta    parsedFrontmatter
 }
 
 func collectGuideEntries(dir, root string) ([]guideEntry, []string) {
@@ -188,10 +225,7 @@ func collectGuideEntries(dir, root string) ([]guideEntry, []string) {
 	for _, p := range paths {
 		meta, _, _, ok, ferrs := parseSkillFrontmatter(p, root)
 		errsOut = append(errsOut, ferrs...)
-		if !ok {
-			meta = nil
-		}
-		entries = append(entries, guideEntry{path: p, meta: meta})
+		entries = append(entries, guideEntry{path: p, hasMeta: ok, meta: meta})
 	}
 	return entries, errsOut
 }
@@ -199,8 +233,8 @@ func collectGuideEntries(dir, root string) ([]guideEntry, []string) {
 func renderGuideIndex(dir string, entries []guideEntry) string {
 	lines := []string{guideStart, ""}
 	for _, e := range entries {
-		if e.meta != nil {
-			lines = append(lines, fmt.Sprintf("- [%v](%s): %v", e.meta["name"], relativePOSIX(dir, e.path), e.meta["description"]))
+		if e.hasMeta {
+			lines = append(lines, fmt.Sprintf("- [%s](%s): %s", e.meta.name, relativePOSIX(dir, e.path), e.meta.description))
 		}
 	}
 	lines = append(lines, "", guideEnd)
@@ -210,20 +244,27 @@ func renderGuideIndex(dir string, entries []guideEntry) string {
 func singleGuideFindings(root, skill, relSkill, parentName string, targets []string, e guideEntry, names map[string]struct{}) []string {
 	var findings []string
 	rel := relativePOSIX(root, e.path)
+	relToSkill := relativePOSIX(filepath.Dir(skill), e.path)
+	parts := strings.Split(relToSkill, "/")
 	name := strings.TrimSuffix(filepath.Base(e.path), filepath.Ext(e.path))
 	if filepath.Base(e.path) == "GUIDE.md" {
+		if len(parts) != 3 || parts[0] != "references" {
+			findings = append(findings, rel+": indexed GUIDE.md must live at references/<name>/GUIDE.md")
+		}
 		name = filepath.Base(filepath.Dir(e.path))
 		if isSingleFileGuideDir(filepath.Dir(e.path)) {
 			findings = append(findings, fmt.Sprintf("%s: single-file guide directory must be flattened to references/%s.md", rel, name))
 		}
+	} else if len(parts) != 2 || parts[0] != "references" {
+		findings = append(findings, rel+": indexed guide must live at references/<name>.md or references/<name>/GUIDE.md")
 	}
 	if !namePattern.MatchString(name) || len(name) > maxName {
 		findings = append(findings, rel+": invalid guide name")
 	}
-	if len(e.meta) != 2 || e.meta["name"] == nil || e.meta["description"] == nil {
+	if len(e.meta.keys) != 2 || !e.meta.nameOK || !e.meta.descOK {
 		findings = append(findings, rel+": first-party guide frontmatter requires only name and description")
 	}
-	if e.meta["name"] != name {
+	if !e.meta.nameOK || e.meta.name != name {
 		findings = append(findings, fmt.Sprintf("%s: guide name must match %q", rel, name))
 	}
 	if strings.Contains("-"+name+"-", "-"+parentName+"-") {
@@ -233,13 +274,12 @@ func singleGuideFindings(root, skill, relSkill, parentName string, targets []str
 		findings = append(findings, fmt.Sprintf("%s: duplicate guide %q", relSkill, name))
 	}
 	names[name] = struct{}{}
-	desc, ok := e.meta["description"].(string)
-	if !ok || utf8.RuneCountInString(strings.TrimSpace(desc)) < 1 || utf8.RuneCountInString(strings.TrimSpace(desc)) > maxDescription {
+	desc := e.meta.description
+	if !e.meta.descOK || utf8.RuneCountInString(strings.TrimSpace(desc)) < 1 || utf8.RuneCountInString(strings.TrimSpace(desc)) > maxDescription {
 		findings = append(findings, fmt.Sprintf("%s: guide description must contain 1-%d characters", rel, maxDescription))
-	} else if volatileFrontmatterVersionRe.MatchString(desc) {
+	} else if hasVolatileVersion(desc) {
 		findings = append(findings, rel+": avoid volatile version pins in frontmatter description")
 	}
-	relToSkill := relativePOSIX(filepath.Dir(skill), e.path)
 	if !slices.Contains(targets, relToSkill) {
 		findings = append(findings, rel+": guide needs a direct link from SKILL.md")
 	}
@@ -267,7 +307,7 @@ func guideFindings(root, skill, body string, targets []string, entries []guideEn
 	parentName := filepath.Base(filepath.Dir(skill))
 	names := make(map[string]struct{})
 	for _, e := range entries {
-		if e.meta == nil {
+		if !e.hasMeta {
 			continue
 		}
 		findings = append(findings, singleGuideFindings(root, skill, relSkill, parentName, targets, e, names)...)
@@ -294,12 +334,12 @@ func skillFindings(root string, sk skillSource, validSupagents map[string]struct
 	if sk.rawText != "" {
 		findings = append(findings, checkUnsafeUnicode(sk.rawText, rel)...)
 	}
-	if sk.meta == nil {
+	if !sk.hasMeta {
 		return findings
 	}
 	meta, body, rawText, p := sk.meta, sk.body, sk.rawText, sk.path
 	var unknown []string
-	for k := range meta {
+	for _, k := range meta.keys {
 		if _, allowed := frontmatterFields[k]; !allowed {
 			unknown = append(unknown, k)
 		}
@@ -308,17 +348,20 @@ func skillFindings(root string, sk skillSource, validSupagents map[string]struct
 		slices.Sort(unknown)
 		findings = append(findings, rel+": unknown frontmatter fields: "+strings.Join(unknown, ", "))
 	}
-	declared, _ := meta["name"].(string)
-	if meta["name"] != sk.name {
-		findings = append(findings, fmt.Sprintf("%s: frontmatter name %v must match its directory %q", rel, meta["name"], sk.name))
+	declared := ""
+	if meta.nameOK {
+		declared = meta.name
+	}
+	if !meta.nameOK || meta.name != sk.name {
+		findings = append(findings, fmt.Sprintf("%s: frontmatter name %q must match its directory %q", rel, meta.rawName, sk.name))
 	}
 	if declared == "" || len(declared) > maxName || !namePattern.MatchString(declared) {
 		findings = append(findings, fmt.Sprintf("%s: name must be a lowercase hyphenated identifier of at most %d characters", rel, maxName))
 	}
-	desc, descOK := meta["description"].(string)
-	if !descOK || utf8.RuneCountInString(strings.TrimSpace(desc)) < 1 || utf8.RuneCountInString(strings.TrimSpace(desc)) > maxDescription {
+	desc := meta.description
+	if !meta.descOK || utf8.RuneCountInString(strings.TrimSpace(desc)) < 1 || utf8.RuneCountInString(strings.TrimSpace(desc)) > maxDescription {
 		findings = append(findings, fmt.Sprintf("%s: description must contain 1-%d characters", rel, maxDescription))
-	} else if volatileFrontmatterVersionRe.MatchString(desc) {
+	} else if hasVolatileVersion(desc) {
 		findings = append(findings, rel+": avoid volatile version pins in frontmatter description")
 	}
 	findings = append(findings, tokenCeilingFindings(rel, rawText, skillTokenLimit, "SKILL.md")...)
@@ -364,12 +407,9 @@ func repositorySkillFindings(root string) ([]string, int) {
 	if rerr != nil {
 		findings = append(findings, "agent context: "+rerr.Error())
 	} else {
-		for _, sc := range []string{"global", "local"} {
-			if b := rep.Budgets[sc]; !b.Passed {
-				findings = append(findings, fmt.Sprintf("%s AGENTS.md + skill discovery contains %d estimated tokens; must be below %d; %s", sc, b.EstimatedTokens, contextbudget.ContextTokenLimit, budgetHint))
-			}
-			if b := rep.SubagentBudgets[sc]; !b.Passed {
-				findings = append(findings, fmt.Sprintf("%s subagent discovery contains %d estimated tokens; must be below %d; %s", sc, b.EstimatedTokens, contextbudget.SubagentTokenLimit, budgetHint))
+		for _, reason := range rep.FailureReasons("global", "local") {
+			if strings.Contains(reason, "context ") || strings.Contains(reason, "subagents ") {
+				findings = append(findings, "agent context: "+reason+"; "+budgetHint)
 			}
 		}
 		for _, dup := range rep.Duplicates {
@@ -416,16 +456,14 @@ func planGuideUpdate(root string, sk skillSource) (*pendingGuideUpdate, []string
 	}
 	entries, eErrs := collectGuideEntries(filepath.Dir(sk.path), root)
 	for _, e := range entries {
-		if e.meta == nil {
+		if !e.hasMeta {
 			continue
 		}
 		gRel := relativePOSIX(root, e.path)
-		name, okName := e.meta["name"].(string)
-		if !okName || strings.TrimSpace(name) == "" {
+		if !e.meta.nameOK || strings.TrimSpace(e.meta.name) == "" {
 			eErrs = append(eErrs, gRel+": guide frontmatter requires a non-empty string name")
 		}
-		desc, okDesc := e.meta["description"].(string)
-		if !okDesc || strings.TrimSpace(desc) == "" {
+		if !e.meta.descOK || strings.TrimSpace(e.meta.description) == "" {
 			eErrs = append(eErrs, gRel+": guide frontmatter requires a non-empty string description")
 		}
 	}

@@ -37,27 +37,37 @@ func effectiveVersion() string {
 	return fallbackVersion
 }
 
-func newLogger(env string, w io.Writer) *slog.Logger {
-	if env == "production" {
-		return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
-			Level: slog.LevelInfo,
-			ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
-				switch a.Key {
-				case slog.LevelKey:
-					a.Key = "severity"
-					if lvl, ok := a.Value.Any().(slog.Level); ok && lvl == slog.LevelWarn {
-						a.Value = slog.StringValue("WARNING")
-					}
-				case slog.MessageKey:
-					a.Key = "message"
-				case slog.TimeKey:
-					a.Key = "time"
-				}
-				return a
-			},
-		}))
+func validateEnvironment(v string) error {
+	switch v {
+	case "development", "production":
+		return nil
+	default:
+		return fmt.Errorf("invalid environment %q (want development or production)", v)
 	}
-	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelDebug}))
+}
+
+func newLogger(env string, w io.Writer) *slog.Logger {
+	if env == "development" {
+		return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	}
+	// Fail closed to structured JSON Info logging on production or any unexpected value.
+	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			switch a.Key {
+			case slog.LevelKey:
+				a.Key = "severity"
+				if lvl, ok := a.Value.Any().(slog.Level); ok && lvl == slog.LevelWarn {
+					a.Value = slog.StringValue("WARNING")
+				}
+			case slog.MessageKey:
+				a.Key = "message"
+			case slog.TimeKey:
+				a.Key = "time"
+			}
+			return a
+		},
+	}))
 }
 
 func runServer(ctx context.Context, addr string, logger *slog.Logger, ver string) error {
@@ -123,9 +133,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 				Sources: cli.EnvVars("PORT"),
 			},
 			&cli.StringFlag{
-				Name:    "environment",
-				Value:   "development",
-				Sources: cli.EnvVars("ENVIRONMENT"),
+				Name:      "environment",
+				Value:     "development",
+				Sources:   cli.EnvVars("ENVIRONMENT"),
+				Validator: validateEnvironment,
 			},
 		},
 		Action: func(ctx context.Context, c *cli.Command) error {
@@ -137,7 +148,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 				return cli.Exit(fmt.Errorf("invalid port %d (want 1-65535)", port), 2)
 			}
 			logger := newLogger(c.String("environment"), c.Root().ErrWriter)
-			slog.SetDefault(logger)
 			return runServer(ctx, net.JoinHostPort(c.String("host"), strconv.Itoa(port)), logger, ver)
 		},
 	}
@@ -159,7 +169,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func main() {
-	// Convert broken stdout pipes to EPIPE errors so run exits 0 quietly.
-	signal.Ignore(syscall.SIGPIPE)
+	// Handle SIGPIPE in Go so broken stdout pipes return EPIPE without leaking SIG_IGN to children.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	os.Exit(run(os.Args, os.Stdout, os.Stderr))
 }

@@ -170,12 +170,23 @@ func TestThemeExternalsAndSkillReferences(t *testing.T) {
 	}
 	tmp := t.TempDir()
 	env := testkit.BaseEnv(t, tmp)
-	for _, p := range symlinks {
+	var batch strings.Builder
+	for i, p := range symlinks {
 		tmpl, err := os.ReadFile(p)
 		if err != nil {
 			t.Fatal(err)
 		}
-		rendered := strings.TrimSpace(testkit.RunChezmoi(t, tmp, "", string(tmpl), env, "execute-template"))
+		if i > 0 {
+			batch.WriteString("\n__DOT_TMPL_SEP__\n")
+		}
+		batch.Write(tmpl)
+	}
+	parts := strings.Split(testkit.RunChezmoi(t, tmp, "", batch.String(), env, "execute-template"), "\n__DOT_TMPL_SEP__\n")
+	if len(parts) != len(symlinks) {
+		t.Fatalf("batched template count = %d, want %d", len(parts), len(symlinks))
+	}
+	for i, p := range symlinks {
+		rendered := strings.TrimSpace(parts[i])
 		if !strings.HasPrefix(rendered, tmp+"/.agents/themes/") {
 			t.Fatalf("%s -> %q (expected prefix %s/.agents/themes/)", p, rendered, tmp)
 		}

@@ -15,20 +15,20 @@ Baseline rules live in [humanize](../../SKILL.md).
 
 ### Alignment and slices
 
-- **Align first (Step 0)**: Confirm audience, goal, provable facts, and register per [humanize](../../SKILL.md#align-first--offer-variants) before generating variants.
+- **Align first (Step 0)**: Confirm audience, goal, provable facts, and register per [humanize](../../SKILL.md#align--pre-send-gate) before generating variants.
 - **Calibrate slices first**: On large deliverables, calibrate a vertical slice first (3 hardest slides, doc Page 1, or `Overview` tab), then expand the winner to `2A`.
 - **Offer distinct choices**: Offer 3+ variants (`1A`/`1B`/`1C`) or Mode B (human-edit diff) on sent work to reduce review fatigue.
 
 ### Generalization and isolation
 
 - **Generalize without overfitting**: Capture the _why_ as single-owner principles, gotchas, or examples in [humanize](../../SKILL.md), and never duplicate rules or word lists.
-- **Keep rounds clean and isolated (`//`)**: Follow [round-layout](references/round-layout.md) for `.agents/calibrations/YYYY-MM-DD_<slug>/`, plain `127.0.0.1` directory listings (no `index.html`), UTF-8 HTML previews, and parallel isolation.
+- **Keep rounds clean and isolated (`//`)**: Follow [round-layout](round-layout.md) for `.agents/calibrations/YYYY-MM-DD_<slug>/`, plain `127.0.0.1` directory listings (no `index.html`), UTF-8 HTML previews, and parallel isolation.
 
 ## Workflow
 
 Steps 1 to 5 cover Mode A (variant round).
 
-For Mode B (human-edit diff on sent work), pair `draft.md` and `sent.md` per [round-layout](references/round-layout.md).
+For Mode B (human-edit diff on sent work), pair `draft.md` and `sent.md` per [round-layout](round-layout.md).
 
 ### 1. Scope and record
 
@@ -70,7 +70,7 @@ mise run apply
 
 ## Documentation
 
-- [round-layout](references/round-layout.md)
+- [round-layout](round-layout.md)
 - [humanize](../../SKILL.md)
 - [skillify](../../../skillify/SKILL.md)
 - [subagent](../../../subagent/SKILL.md)

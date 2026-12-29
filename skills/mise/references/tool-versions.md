@@ -6,7 +6,7 @@
 
 - **Workstation vs project**: `fmind/dot` tracks `latest` in `dot_config/mise/config.toml` and locks into `mise.lock`, while standalone projects pin fixed versions in their own `mise.toml` and `mise.lock`.
 - **Cooldown and checksums**: Keep `minimum_release_age = "2d"` (briefly `"0d"` only for urgent CVEs), `locked_require_checksum = true`, and `--locked` installs.
-- **Provenance**: `aqua.cosign`, `github_attestations`, and `slsa` default to `true`, while `locked_verify_provenance = true` is opt-in on uncached installs.
+- **Provenance**: `aqua.cosign`, `github_attestations`, and `slsa` default to `true`. Set `MISE_LOCKED_VERIFY_PROVENANCE="1"` on every uncached (`cache: false`) CI/CD install.
 - **Python pins**: Align `.python-version` with the mise Python pin inside `requires-python`, avoiding upper caps unless incompatibility is proven.
 - **Exact pins**: Seed overlapping tools from workstation locks (TOML-parsed, never `latest` or `$PATH`), replace template placeholders before delivery, and add `[tool_config] locked = true` after `mise lock`.
 

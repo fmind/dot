@@ -18,7 +18,7 @@ Turn informal specs or feedback into a plain-English draft, translate approved r
 ### 1. Distill input into a draft
 
 - Write plain prose per [humanize](../../../humanize/SKILL.md) with mnemonic IDs (`AUTH-1`, `AUTH-2`) in five sections: `Goal`, `Behaviors & Boundaries`, `Invariants` when stateful, `Out of Scope & Assumptions`, and numbered `Open Questions`.
-- Add visual maps and a 2-column domain-to-claims table above `Behaviors & Boundaries` per [visual-maps](references/visual-maps.md).
+- Add visual maps and a 2-column domain-to-claims table above `Behaviors & Boundaries` per [visual-maps](visual-maps.md).
 - Default to a `[DRAFT]` Markdown brief, escalating to [write/draft](../../../write/references/draft.md) for stakeholder docs.
 
 ### 2. Align and freeze
@@ -28,9 +28,9 @@ Turn informal specs or feedback into a plain-English draft, translate approved r
 
 ### 3. Translate approved rules into claims
 
-- Map IDs 1-to-1 to `@claim(id=..., status="todo", reason="...")` in `tests/claims/` ([pytest-claims](../../../python/references/testing/references/acceptance.md)) or `claims.Spec{Status: claims.Todo}` in `claim_<domain>_test.go` ([go-claims](../../../go/references/testing/references/acceptance.md)).
+- Map IDs 1-to-1 to `@claim(id=..., status="todo", reason="...")` in `tests/claims/` ([pytest-claims](../../../python/references/testing/acceptance.md)) or `claims.Spec{Status: claims.Todo}` in `claim_<domain>_test.go` ([go-claims](../../../go/references/testing/acceptance.md)).
 - Batch negative cases via `@pytest.mark.parametrize` or Go `c.Case`, reserving cold subprocesses for CLI proofs.
-- Add Hypothesis `@given` / `RuleBasedStateMachine` ([Python property tests](../../../python/references/testing/references/property-tests.md)) or Go `testing.F` (`go test -fuzz`) for high-risk invariants.
+- Add Hypothesis `@given` / `RuleBasedStateMachine` ([Python property tests](../../../python/references/testing/property-tests.md)) or Go `testing.F` (`go test -fuzz`) for high-risk invariants.
 
 ```bash
 pytest tests/claims --claims --claims-draft
@@ -61,7 +61,7 @@ git diff main -- claims/
 
 ## Documentation
 
-- [pytest-claims acceptance](../../../python/references/testing/references/acceptance.md)
-- [go-claims acceptance](../../../go/references/testing/references/acceptance.md)
-- [visual-maps](references/visual-maps.md)
+- [pytest-claims acceptance](../../../python/references/testing/acceptance.md)
+- [go-claims acceptance](../../../go/references/testing/acceptance.md)
+- [visual-maps](visual-maps.md)
 - [docs/adr-rfc](../adr-rfc.md)
