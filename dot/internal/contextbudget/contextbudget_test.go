@@ -284,3 +284,26 @@ func TestBuildReportInvalidSourceHintForDotSubdir(t *testing.T) {
 		t.Fatalf("got err=%v, want CodedError(not_found) with go -C dot hint", err)
 	}
 }
+
+func TestCompiledProjectSupagentsNotFlaggedAsDuplicate(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	src := filepath.Join(home, "src")
+	proj := filepath.Join(home, "proj")
+	writeFile(t, filepath.Join(src, "dot_agents/AGENTS.md"), "# Global\n")
+	writeFile(t, filepath.Join(src, "skills/alpha/SKILL.md"), "---\nname: alpha\ndescription: Alpha skill.\n---\n")
+	writeFile(t, filepath.Join(src, "dot_agents/supagents/fmind-review-code.md"), "---\nname: fmind-review-code\ndescription: Global reviewer.\n---\n")
+	writeFile(t, filepath.Join(proj, "AGENTS.md"), "# Local\n")
+	writeFile(t, filepath.Join(proj, ".agents/supagents/pub-review-content.md"), "---\nname: pub-review-content\ndescription: Local reviewer.\n---\n")
+	writeFile(t, filepath.Join(proj, ".agents/agents/pub-review-content.md"), "---\nname: pub-review-content\ndescription: Compiled AGY output.\n---\n")
+	writeFile(t, filepath.Join(proj, ".github/agents/pub-review-content.agent.md"), "---\nname: pub-review-content\ndescription: Compiled Copilot output.\n---\n")
+
+	rep, err := contextbudget.BuildReport(proj, "", src, home)
+	if err != nil {
+		t.Fatalf("BuildReport: %v", err)
+	}
+	if !rep.Passed || len(rep.DuplicateSubagents) != 0 {
+		t.Fatalf("compiled project supagents must not trigger duplicate subagents: passed=%v dups=%+v", rep.Passed, rep.DuplicateSubagents)
+	}
+}

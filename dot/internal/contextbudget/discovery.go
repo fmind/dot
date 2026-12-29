@@ -458,7 +458,7 @@ func duplicateSubagents(project string, entries []Entry) ([]DuplicateItem, error
 	displayByLower := make(map[string]string)
 	byLower := make(map[string][]string)
 	resolvedByLower := make(map[string]map[string]struct{})
-	knownLowers := make(map[string]struct{})
+	globalLowers := make(map[string]struct{})
 	for _, e := range entries {
 		if e.Kind != "subagent" {
 			continue
@@ -476,10 +476,12 @@ func duplicateSubagents(project string, entries []Entry) ([]DuplicateItem, error
 			resolvedByLower[low] = make(map[string]struct{})
 		}
 		resolvedByLower[low][res] = struct{}{}
-		knownLowers[low] = struct{}{}
+		if e.Scope == "global" {
+			globalLowers[low] = struct{}{}
+		}
 	}
-	if len(knownLowers) > 0 {
-		if err := collectHostAgentDuplicates(project, knownLowers, resolvedByLower, byLower); err != nil {
+	if len(globalLowers) > 0 {
+		if err := collectHostAgentDuplicates(project, globalLowers, resolvedByLower, byLower); err != nil {
 			return nil, err
 		}
 	}
