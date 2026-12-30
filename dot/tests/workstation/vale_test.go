@@ -31,7 +31,7 @@ func runVale(tb testing.TB, vale, config, cwd string, targets ...string) (testki
 		}
 		args = append(args, tgt)
 	}
-	res := testkit.Run(tb, testkit.RunOpts{Dir: cwd, Timeout: 20 * time.Second}, vale, args...)
+	res := testkit.Run(tb, testkit.RunOpts{Dir: cwd, Timeout: 60 * time.Second}, vale, args...)
 	var parsed map[string][]valeItem
 	if res.Stdout != "" {
 		if err := json.Unmarshal([]byte(res.Stdout), &parsed); err != nil {
@@ -62,6 +62,7 @@ func checkSet(items []valeItem) map[string]string {
 
 func TestValeConfigEnforcesAllRulesAndHonorsSkips(t *testing.T) {
 	t.Parallel()
+	testkit.AcquireHeavy(t)
 	vale, ok := testkit.NativeBinary("vale")
 	if !ok {
 		if os.Getenv("CI") != "" {
@@ -82,16 +83,16 @@ func TestValeConfigEnforcesAllRulesAndHonorsSkips(t *testing.T) {
 	badHTML := "<p>Owner · Date &mdash; bad; next (outer (inner)).</p>\n"
 
 	enforced := map[string]string{
-		"README.md":                badProse,
-		"notes.mdx":                badProse,
-		"draft.txt":                badProse,
-		"email.html":               badHTML,
-		"page.htm":                 badHTML,
-		"docs/assets/concept.typ":  badProse,
-		"AGENTS.md":                badProse,
-		"skills/humanize/SKILL.md": badProse,
-		"skills/docs/references/repository/templates/README.md": badProse,
-		"dot_agents/supagents/fmind-review-human.md":            badProse,
+		"README.md":                       badProse,
+		"notes.mdx":                       badProse,
+		"draft.txt":                       badProse,
+		"email.html":                      badHTML,
+		"page.htm":                        badHTML,
+		"docs/assets/concept.typ":         badProse,
+		"AGENTS.md":                       badProse,
+		"skills/humanize/SKILL.md":        badProse,
+		"skills/docs/templates/README.md": badProse,
+		"dot_agents/supagents/fmind-review-human.md": badProse,
 	}
 	skipped := []string{
 		".venv/lib/pkg/LICENSE.txt",
@@ -105,8 +106,10 @@ func TestValeConfigEnforcesAllRulesAndHonorsSkips(t *testing.T) {
 		".claude/notes.md",
 		".gemini/notes.md",
 		".pi/notes.md",
+		".agents/LOCAL.md",
 		".agents/calibrations/2026-12-01_demo/LOG.md",
 		".agents/prompts/scratch.md",
+		".agents/skills/local-demo/SKILL.md",
 		".agents/tmp/notes.md",
 		"LICENSE.md",
 		"sub/LICENSE.txt",

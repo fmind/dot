@@ -1,61 +1,60 @@
 ---
 name: http-probing
-description: "Probe HTTP with xh, run hurl smoke checks, query DNS with doggo."
+description: "Probe HTTP/DNS with xh, hurl, and doggo, benchmark with hyperfine and oha, and trace ports/processes with witr."
 ---
 
-# HTTP & DNS Probing
+# HTTP/DNS Probing, Benchmarking & Port Tracing
 
-Run ad-hoc read-only HTTP probes with `xh` and repeatable `.hurl` checks with `hurl` (use [smoke](smoke.md) for task and CLI matrices).
+Run read-only HTTP probes with `xh`, repeatable checks with `hurl`, DNS checks with `doggo`, benchmarks with `hyperfine` and `oha`, and port/process forensics with `witr`.
 
-State-changing calls require explicit approval.
+State-changing calls or load tests against non-local targets require explicit approval.
 
-## Workflow
+## HTTP Probing (`xh` and `hurl`)
 
-### 1. Probe headers and bounded bodies
-
-- Pass `--ignore-stdin` (non-TTY `xh` otherwise hangs ~300 s waiting on stdin) and `--print=h` or `--print=hb` (piped `xh` omits headers by default).
-- Check `Location` before `--follow` (can leak credentials cross-origin).
-- Inspect `${PIPESTATUS[0]}` or `$pipestatus[1]` because `head` masks HTTP errors (`141` is expected when `head -c` truncates).
-
-```bash
-xh --ignore-stdin --ignore-netrc --timeout 10 --print=h HEAD https://example.com/health
-xh --ignore-stdin --ignore-netrc --timeout 10 --print=hb GET https://example.com/api Range:bytes=0-65535 | head -c 65536
-```
-
-### 2. Assert repeatable checks with Hurl
-
-- Pin `hurl` per project (`mise use --pin hurl`) for committed `.hurl` suites, validating via `hurlfmt --check <suite.hurl>` (`--in-place` when editing).
-
-```bash
-printf 'GET https://example.com/health\nHTTP 200\n[Asserts]\njsonpath "$.status" == "ok"\n' | hurl --test --max-time 10
-```
-
-### 3. Guard credentials
-
-- Pass `--ignore-netrc` on unauthenticated calls (`xh` auto-sends matching `~/.netrc` entries).
-- Pass Hurl secrets via `HURL_SECRET_<name>` from `dot secret` (never `--variable`) and scope auth headers to the exact origin.
-- Skip `--verbose`, `--debug`, `--curl`, and persistent `--session` around secrets.
-
-## When the request fails before HTTP
-
-### DNS (`doggo`)
-
-- Query `A` and `AAAA` separately (`--ipv4` sets transport, `A` sets record type) without sending private hostnames to public resolvers.
-- For domain audits, check `TXT` (SPF), `_dmarc.<domain>`, `<selector>._domainkey.<domain>`, `CAA`, and `--do --ad`.
-
-### TLS and JWT (`step`)
-
-- Pin `smallstep/cli` per project (`mise use --pin step`) and never pass `--verify=no` or send private tokens externally.
-- `step crypto jwt inspect --insecure` skips signature verification offline with zero network calls.
-
-```bash
-doggo example.com. A --timeout=3s --json
-doggo example.com. AAAA --timeout=3s --do --ad --json
-step certificate inspect --bundle https://example.com
-printf '%s' "$JWT" | step crypto jwt inspect --insecure
-printf '%s' "$JWT" | step crypto jwt verify --jwks https://issuer.example.com/.well-known/jwks.json --iss https://issuer.example.com --aud api
-```
-
-## Gotchas
-
+- **Bound `xh` reads**: Pass `--ignore-stdin` (non-TTY `xh` otherwise hangs ~300 s) and `--ignore-netrc` (blocks ambient `~/.netrc`).
+- **Explicit `xh` output**: Pass `--print=h` or `--print=hb` because piped `xh` omits headers.
+- **Check redirects**: Inspect `Location` before `--follow` because it can leak credentials cross-origin.
+- **Check pipe status**: Inspect `${PIPESTATUS[0]}` or `$pipestatus[1]` when piping to `head`.
+- **Repeatable suites (`hurl`)**: Pin `hurl` per project (`mise use --pin hurl`), validate via `hurlfmt --check`, and bound with `--max-time`.
+- **`hurl` secrets**: Pass secrets via `HURL_SECRET_<name>`, never `--variable`.
 - **Multi-hop deadlines**: `xh`'s `--timeout` covers one request, while `hurl` uses `--max-time` (never `--location-trusted`).
+
+```bash
+xh --ignore-stdin --ignore-netrc --timeout 10 --print=h HEAD http://127.0.0.1:8080/health
+xh --ignore-stdin --ignore-netrc --timeout 10 --print=hb GET https://example.com/api Range:bytes=0-65535 | head -c 65536
+printf 'GET http://127.0.0.1:8080/health\nHTTP 200\n[Asserts]\njsonpath "$.status" == "ok"\n' | hurl --test --max-time 10
+```
+
+## Benchmarking (`hyperfine` and `oha`)
+
+- **Statistical discipline**: Measure against a same-session baseline with at least 3 warmups and 10 runs (or 30 s HTTP load).
+- **Cold vs steady state**: Measure cold starts and steady-state latency separately.
+- **`hyperfine` shell-less default**: Pass `-S` or `--shell=bash` for pipes, globs, or `$VAR`, and use `--env NAME=value` instead of inline env prefixes.
+- **`oha` exit codes**: Inspect `statusCodeDistribution` in JSON because `4xx`/`5xx`/`3xx` still exit `0`, pairing `--latency-correction` with `-q`.
+
+```bash
+hyperfine --warmup 3 --runs 10 'old-cmd' 'new-cmd'
+oha --no-tui -z 30s -c 50 -q 100 --latency-correction --output-format json -o oha.json http://127.0.0.1:8080/health
+```
+
+## DNS Probing (`doggo`)
+
+- **Structured, bounded reads**: Pass `-J` (`--json`), `--timeout 5s`, and `--color=false` for parseable DNS checks, using `-A` (`--authoritative`) or `--trace` to verify delegation.
+- **Encrypted resolvers**: Query explicit DoH (`@https://dns.google/dns-query`) or DoT (`@tls://1.1.1.1`) endpoints to bypass stale local caches.
+- **Globalping privacy**: Skip `--gp-from` unless external multi-region probing is explicitly requested because it routes queries through the third-party Globalping API.
+- **Numeric hostnames**: Pass `--query=<name>` for numeric single-label names because bare decimals parse as DNS record type numbers.
+
+```bash
+doggo example.com TXT @https://dns.google/dns-query -J --timeout 5s --color=false
+doggo example.com MX --authoritative --timeout 5s -J --color=false
+```
+
+## Stuck Ports & Process Origin (`witr`)
+
+- Use `witr --json` to trace a port, process, container, or file back to what started it instead of chaining `ps`, `lsof`, and `docker ps`.
+- Treat exit code `1` as found with warnings (exit `>= 2` indicates failure or not found).
+
+```bash
+witr --port 8080 --json
+witr all --listening --json
+```

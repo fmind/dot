@@ -48,7 +48,7 @@ func inspectSecret(home, label, overridePath string, fix bool) CheckResult {
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
 		cur = uint64(st.Mode & 0o7777)
 	}
-	if cur&^0o600 == 0 && cur != 0 {
+	if cur == 0o600 || cur == 0o400 {
 		return CheckResult{Name: label, Status: "pass", Details: fmt.Sprintf("secure (permissions: %04o)", cur), Condition: "healthy"}
 	}
 	if !fix {
@@ -88,7 +88,7 @@ func inspectSecretEntry(dirFD int, displayName, entryName string, fix bool) (fai
 		return []string{displayName + ": not owned by current user"}, false
 	}
 	cur := uint64(st.Mode & 0o7777)
-	if cur&^0o600 == 0 && cur != 0 {
+	if cur == 0o600 || cur == 0o400 {
 		return nil, false
 	}
 	if !fix {
@@ -117,7 +117,7 @@ func inspectSecretSubdir(parentFD int, displayName, entryName, target string, fi
 		return []string{displayName + ": not owned by current user"}, false
 	}
 	dirMode := uint64(st.Mode & 0o7777)
-	if dirMode&^0o700 != 0 {
+	if dirMode&^0o700 != 0 || dirMode == 0 {
 		if !fix {
 			failures = append(failures, fmt.Sprintf("%s: INSECURE permissions: %04o (expected 0700)", displayName, dirMode))
 		} else if err := unix.Fchmod(subFD, 0o700); err != nil {
@@ -182,7 +182,7 @@ func inspectSecretDir(home, label, overridePath string, fix bool, match func(str
 	repaired := false
 	var failures []string
 	dirMode := uint64(dirSt.Mode & 0o7777)
-	if dirMode&^0o700 != 0 {
+	if dirMode&^0o700 != 0 || dirMode == 0 {
 		if !fix {
 			failures = append(failures, fmt.Sprintf("INSECURE permissions: %04o (expected 0700)", dirMode))
 		} else if err := unix.Fchmod(dirFD, 0o700); err != nil {
@@ -220,12 +220,12 @@ func appendSigningKeyChecks(results []CheckResult, home, label, overridePath str
 	return results
 }
 
-func secretResults(home string, fix bool) []CheckResult {
+func secretResults(home string, fix bool, getenv func(string) string) []CheckResult {
 	var results []CheckResult
 	for _, key := range policy.ResolveDoctorSigningKeys(home) {
 		results = appendSigningKeyChecks(results, home, key.Label, key.Path, fix)
 	}
-	for _, target := range policy.ResolveDoctorSecretFiles(home) {
+	for _, target := range policy.ResolveDoctorSecretFiles(home, getenv) {
 		if !lexists(target.Path) {
 			continue
 		}
@@ -235,7 +235,7 @@ func secretResults(home string, fix bool) []CheckResult {
 		}
 		results = append(results, inspectSecret(home, label, target.Path, fix))
 	}
-	for _, dirTarget := range policy.ResolveDoctorSecretDirs(home) {
+	for _, dirTarget := range policy.ResolveDoctorSecretDirs(home, getenv) {
 		if !lexists(dirTarget.Path) {
 			continue
 		}
@@ -250,7 +250,7 @@ func secretResults(home string, fix bool) []CheckResult {
 		}
 		results = append(results, inspectSecretDir(home, label, dirTarget.Path, fix, match, dirTarget.Recurse))
 	}
-	for _, gwsDir := range policy.ResolveDoctorGWSDirs(home) {
+	for _, gwsDir := range policy.ResolveDoctorGWSDirs(home, getenv) {
 		if !lexists(gwsDir.Path) {
 			continue
 		}

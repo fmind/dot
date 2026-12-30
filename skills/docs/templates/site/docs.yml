@@ -1,0 +1,72 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
+# Docs: https://zensical.org/docs/publish-your-site/#github-pages
+# Save as .github/workflows/docs.yml and pin action SHAs with `arbitre update --apply`.
+# Requires Settings > Pages > Source: GitHub Actions. Pull requests build strictly but never deploy.
+name: Docs
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+defaults:
+  run:
+    shell: bash
+env:
+  MISE_LOCKED: "1"
+  MISE_LOCKED_VERIFY_PROVENANCE: "1"
+  UV_LOCKED: "1"
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install tools using mise
+        uses: jdx/mise-action@v5
+        with:
+          minimum_release_age: 2d
+          install_args: --locked
+          # Install tools fresh on every deploy. The build itself never reads a CI cache.
+          cache: false
+      - name: Sync locked environment
+        env:
+          UV_MALWARE_CHECK: "1"
+        run: uv sync --locked
+      - name: Validate and build site
+        run: |
+          mise run check
+          mise run build
+      - name: Verify no changes
+        run: git status --short && status="$(git status --porcelain)" && [ -z "$status" ]
+      - name: Upload Pages artifact
+        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+  deploy:
+    name: Deploy
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      pages: write # publish the Pages deployment
+      id-token: write # prove the deployment's OIDC identity to Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

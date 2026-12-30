@@ -65,12 +65,15 @@ func TestCodeModeSafeGitFlagsAndEffort(t *testing.T) {
 	repo := t.TempDir()
 	home := t.TempDir()
 	var agyArgs []string
+	var mu sync.Mutex
 	var gitCalls [][]string
 	r := &testkit.FakeRunner{
 		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] == "git" {
+				mu.Lock()
 				gitCalls = append(gitCalls, args)
+				mu.Unlock()
 				if slices.Contains(args, "rev-parse") {
 					if slices.Contains(args, "HEAD^{commit}") {
 						return runner.CommandResult{ReturnCode: 1}, nil
@@ -260,7 +263,7 @@ func TestFactcheckMergesSettingsRejectsSymlinkAndDeniedActions(t *testing.T) {
 	if settings.AllowNonWorkspaceAccess {
 		t.Fatal("allowNonWorkspaceAccess must be false")
 	}
-	if !slices.Contains(settings.Permissions.Deny, "read_file(/secret)") || !slices.Contains(settings.Permissions.Deny, "read_url(169.254.169.254)") {
+	if !slices.Contains(settings.Permissions.Deny, "read_file(/secret)") || !slices.Contains(settings.Permissions.Deny, "read_url(localhost)") {
 		t.Fatalf("merged deny missing expected entries: %v", settings.Permissions.Deny)
 	}
 	sorted := slices.Clone(settings.Permissions.Deny)
@@ -673,6 +676,7 @@ func TestMissingAgyValidatePayloadCachedDiffExtractAndSchema(t *testing.T) {
 		want    string
 	}{
 		{"bad_json", "{oops", "invalid JSON"},
+		{"trailing_garbage", `{"status":"SUCCESS","finished_reason":null,"structured_output":{"verdict":"PASS"}} trailing`, "trailing tokens"},
 		{"non_object", `["x"]`, "not a JSON object"},
 		{"bad_status", `{"status":"ERROR"}`, `status is "ERROR"`},
 		{"finished_reason", `{"status":"SUCCESS","finished_reason":"MAX_TOKENS"}`, "finished abnormally"},
@@ -1831,5 +1835,178 @@ func TestReviewJSONContractAndMultiAgentCustomSchema(t *testing.T) {
 	}
 	if strings.Contains(gotCustom, "spoofed") {
 		t.Fatalf("multi custom schema JSON kept spoofed agent: %s", gotCustom)
+	}
+}
+
+func TestMultiHarnessPiCopilotLockfilesBaseUntrackedAndPartialMultiAgent(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	repo := filepath.Join(home, "repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Stage compiled Pi reviewer agent with YAML frontmatter.
+	piAgentPath := filepath.Join(home, ".pi", "agent", "agents", "fmind-review-customrole.md")
+	if err := os.MkdirAll(filepath.Dir(piAgentPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(piAgentPath, []byte("---\nname: fmind-review-customrole\ndescription: Custom role.\n---\n# Custom Audit Rubric\nCheck everything.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Pi harness: dynamic alias, stripped frontmatter system prompt, read-only tools, fenced JSON output, lockfiles.diff & --base untracked files.
+	var piArgs []string
+	var stagedSystemPrompt string
+	var filesContent string
+	var lockDiffContent string
+	rPi := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git", "pi": "/usr/bin/pi"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if args[0] == "git" {
+				switch {
+				case slices.Contains(args, "rev-parse"):
+					return runner.CommandResult{Stdout: repo + "\n"}, nil
+				case slices.Contains(args, "merge-base"):
+					return runner.CommandResult{Stdout: "deadbeef\n"}, nil
+				case slices.Contains(args, "--name-status"):
+					return runner.CommandResult{Stdout: "M\tmain.go\n"}, nil
+				case slices.Contains(args, "--others"):
+					return runner.CommandResult{Stdout: "untracked.go\n"}, nil
+				case slices.Contains(args, ":(glob)**/go.sum"):
+					return runner.CommandResult{Stdout: "diff --git a/go.sum b/go.sum\n+mod v1.0.0\n"}, nil
+				case slices.Contains(args, "diff"):
+					return runner.CommandResult{Stdout: "diff --git a/main.go b/main.go\n+ok\n"}, nil
+				default:
+					return runner.CommandResult{Stdout: "main.go\n"}, nil
+				}
+			}
+			piArgs = slices.Clone(args)
+			for i, a := range args {
+				if a == "--append-system-prompt" && i+1 < len(args) {
+					if raw, err := os.ReadFile(args[i+1]); err == nil {
+						stagedSystemPrompt = string(raw)
+					}
+					workDir := filepath.Dir(args[i+1])
+					if raw, err := os.ReadFile(filepath.Join(workDir, "files.txt")); err == nil {
+						filesContent = string(raw)
+					}
+					if raw, err := os.ReadFile(filepath.Join(workDir, "lockfiles.diff")); err == nil {
+						lockDiffContent = string(raw)
+					}
+				}
+			}
+			return runner.CommandResult{Stdout: "```json\n{\"verdict\":\"PASS\",\"summary\":\"pi ok\",\"findings\":[]}\n```\n"}, nil
+		},
+	}
+	var out bytes.Buffer
+	if err := review.Run(t.Context(), newState(home, rPi, &out), review.Options{
+		Harness: "pi", Mode: "code", Base: "origin/main", Agents: []string{"customrole"}, Effort: "none", SkipContextCheck: true, AsJSON: true, Cwd: repo,
+	}); err != nil {
+		t.Fatalf("pi review failed: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), `"verdict":"PASS"`) || !strings.Contains(out.String(), `"summary":"pi ok"`) {
+		t.Fatalf("unexpected pi JSON output: %s", out.String())
+	}
+	joinedPi := strings.Join(piArgs, " ")
+	for _, want := range []string{"--tools read,grep,find,ls", "--thinking off", "--no-mcp", "lockfiles.diff"} {
+		if !strings.Contains(joinedPi, want) {
+			t.Fatalf("pi args missing %q: %s", want, joinedPi)
+		}
+	}
+	if strings.Contains(stagedSystemPrompt, "name: fmind-review-customrole") || !strings.Contains(stagedSystemPrompt, "# Custom Audit Rubric") {
+		t.Fatalf("pi system prompt frontmatter not stripped properly: %q", stagedSystemPrompt)
+	}
+	if !strings.Contains(filesContent, "??\tuntracked.go") {
+		t.Fatalf("expected untracked file in --base files.txt, got: %q", filesContent)
+	}
+	if !strings.Contains(lockDiffContent, "go.sum") {
+		t.Fatalf("expected lockfiles.diff captured, got: %q", lockDiffContent)
+	}
+
+	// 2. Copilot harness: read-only tool policy, secret deny rules, strict JSON parsing, and factcheck rejection.
+	var copilotArgs []string
+	rCopilot := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git", "copilot": "/usr/bin/copilot"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if args[0] == "git" {
+				if slices.Contains(args, "rev-parse") {
+					if slices.Contains(args, "HEAD^{commit}") {
+						return runner.CommandResult{ReturnCode: 1}, nil
+					}
+					return runner.CommandResult{Stdout: repo + "\n"}, nil
+				}
+				return runner.CommandResult{Stdout: ""}, nil
+			}
+			copilotArgs = slices.Clone(args)
+			return runner.CommandResult{Stdout: `{"verdict":"REVISE","summary":"copilot found issue","findings":[]}`}, nil
+		},
+	}
+	out.Reset()
+	if err := review.Run(t.Context(), newState(home, rCopilot, &out), review.Options{
+		Harness: "copilot", Mode: "code", Agents: []string{"security"}, Effort: "high", SkipContextCheck: true, AsJSON: true, Cwd: repo,
+	}); err != nil {
+		t.Fatalf("copilot review failed: %v\n%s", err, out.String())
+	}
+	joinedCopilot := strings.Join(copilotArgs, " ")
+	for _, want := range []string{"--agent fmind-review-security", "--allow-tool read", "--deny-tool write", "--deny-tool shell", "--deny-tool url", "--deny-tool read(.env)", "--reasoning-effort high"} {
+		if !strings.Contains(joinedCopilot, want) {
+			t.Fatalf("copilot args missing %q: %s", want, joinedCopilot)
+		}
+	}
+	if err := review.Run(t.Context(), newState(home, rCopilot, &out), review.Options{
+		Harness: "copilot", Mode: "factcheck", Extract: "/tmp/x.md",
+	}); err == nil || !strings.Contains(err.Error(), "only supported with --harness agy") {
+		t.Fatalf("expected factcheck rejection on copilot, got %v", err)
+	}
+
+	// 3. Partial multi-agent preservation: one agent succeeds, one fails -> both reported, exit 1.
+	rPartial := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git", "agy": "/usr/bin/agy"},
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if args[0] == "git" {
+				if slices.Contains(args, "rev-parse") {
+					if slices.Contains(args, "HEAD^{commit}") {
+						return runner.CommandResult{ReturnCode: 1}, nil
+					}
+					return runner.CommandResult{Stdout: repo + "\n"}, nil
+				}
+				return runner.CommandResult{Stdout: ""}, nil
+			}
+			for i, a := range args {
+				if a == "--agent" && i+1 < len(args) && args[i+1] == "fmind-review-security" {
+					return runner.CommandResult{ReturnCode: 1, Stderr: "upstream 503"}, nil
+				}
+			}
+			return runner.CommandResult{Stdout: `{"status":"SUCCESS","finished_reason":null,"denied_actions":[],"structured_output":{"verdict":"REVISE","summary":"minor nits","findings":[]}}`}, nil
+		},
+	}
+	out.Reset()
+	err := review.Run(t.Context(), newState(home, rPartial, &out), review.Options{
+		Mode: "code", Agents: []string{"code", "security"}, SkipContextCheck: true, AsJSON: true, Cwd: repo,
+	})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("partial multi-agent expected SilentExitError(1), got %v", err)
+	}
+	var partialDoc struct {
+		Verdict string               `json:"verdict"`
+		Agents  []review.AgentReview `json:"agents"`
+	}
+	if uerr := json.Unmarshal(out.Bytes(), &partialDoc); uerr != nil {
+		t.Fatalf("partial multi-agent JSON invalid: %v\n%s", uerr, out.String())
+	}
+	if partialDoc.Verdict != "REVISE" || len(partialDoc.Agents) != 2 || partialDoc.Agents[0].Verdict != "REVISE" || partialDoc.Agents[1].Verdict != "ERROR" || !strings.Contains(partialDoc.Agents[1].Error, "upstream 503") {
+		t.Fatalf("unexpected partial multi-agent report: %+v", partialDoc)
+	}
+
+	// 4. Dry-run replaces temp workDir with <workDir> placeholder.
+	out.Reset()
+	if err := review.Run(t.Context(), newState(home, rCopilot, &out), review.Options{
+		Harness: "copilot", Mode: "code", Agents: []string{"code"}, SkipContextCheck: true, DryRun: true, AsJSON: true, Cwd: repo,
+	}); err != nil {
+		t.Fatalf("copilot dry-run failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "<workDir>") || strings.Contains(out.String(), "agy-code-") {
+		t.Fatalf("dry-run leaked temp workDir path: %s", out.String())
 	}
 }

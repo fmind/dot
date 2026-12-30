@@ -34,7 +34,7 @@ go -C dot test ./tests/workstation
 
 ### 3. Apply and fold manual edits
 
-- Apply sources via `mise run apply`, running `run_after_dot-sync.sh` and `run_onchange_after_*` hooks for `bat`, `supagents`, and `systemd`.
+- Apply sources via `mise run apply`, running `run_after_*`, `run_once_after_*`, and `run_onchange_after_*` setup hooks.
 - Fold manual target updates like `~/.config/nvim/lazy-lock.json` back with `chezmoi re-add`.
 - Never `re-add` `mise.lock`, which `mise run lock` owns.
 
@@ -66,8 +66,8 @@ chezmoi unmanaged
 
 - **Hooks (`run_*`)**: Plain scripts run every apply, while `once_` and `onchange_` rerun only on content hash changes.
 - **Systemd daemon safety**: Never restart `antigravity-cli-daemon.service` on apply because active Remote Control sessions may run inside it.
-- **External SHA pins**: Checksum mismatches fail apply, so advance `fmind/theme` via `mise run upgrade` (`.mise/tasks/_pin-theme.py`) and update font archives manually.
-- **Headless-safe defaults**: `dot_local/bin/executable_nvim-tty` exits `1` without a TTY, and `zellij/config.kdl` forces `TERM "xterm-256color"`.
+- **External SHA pins**: Checksum mismatches fail apply, so advance `fmind/theme` via `mise run upgrade` and update font archives manually.
+- **Headless-safe defaults**: `dot_local/bin/executable_nvim-tty` exits `1` without a TTY.
 
 ## Documentation
 

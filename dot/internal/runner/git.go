@@ -5,9 +5,9 @@ import (
 	"maps"
 )
 
-// GitArgs builds argv for a hardened, non-interactive git command against root
+// gitArgs builds argv for a hardened, non-interactive git command against root
 // (omitting -C when root is empty so callers can pass RunOptions.Dir instead).
-func GitArgs(root string, args ...string) []string {
+func gitArgs(root string, args ...string) []string {
 	capLen := len(args) + 7
 	if root != "" {
 		capLen += 2
@@ -34,5 +34,5 @@ func RunGit(ctx context.Context, r Runner, root string, opts RunOptions, args ..
 	if opts.UnsetEnv == nil {
 		opts.UnsetEnv = LocalGitEnvVars()
 	}
-	return r.Run(ctx, GitArgs(root, args...), opts)
+	return r.Run(ctx, gitArgs(root, args...), opts)
 }

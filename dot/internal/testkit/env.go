@@ -26,8 +26,8 @@ func snapshotRealEnv() map[string]string {
 	return snap
 }
 
-// IsolatedEnvVars lists desktop, cloud, identity, multiplexer, and XDG variables dropped in isolated tests.
-var IsolatedEnvVars = []string{
+// isolatedEnvVars lists desktop, cloud, identity, multiplexer, and XDG variables dropped in isolated tests.
+var isolatedEnvVars = []string{
 	"ANTIGRAVITY_CLOUD_PROJECT",
 	"CHEZMOI_SOURCE_DIR",
 	"CLICOLOR_FORCE",
@@ -70,8 +70,8 @@ var IsolatedEnvVars = []string{
 }
 
 var isolatedEnvSet = func() map[string]struct{} {
-	m := make(map[string]struct{}, len(IsolatedEnvVars))
-	for _, k := range IsolatedEnvVars {
+	m := make(map[string]struct{}, len(isolatedEnvVars))
+	for _, k := range isolatedEnvVars {
 		m[k] = struct{}{}
 	}
 	return m

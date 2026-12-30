@@ -48,11 +48,9 @@ DISABLE_TELEMETRY=1 npx --yes skills@<version> install --frozen-lockfile
 
 ## Name collisions
 
-- **Check collisions first**: Compare frontmatter `name` against `~/.agents/skills` and `.agents/skills` per [same-name resolution](host-discovery.md#same-name-resolution).
+- **Check collisions first**: Compare frontmatter `name` against `~/.agents/skills` and `.agents/skills` per [same-name resolution](project-setup.md#same-name-resolution).
 - **Avoid duplicates**: Never install a duplicate where `~/.agents/skills` loads, and preview via `gh skill preview` or `skills use` instead.
 - **Isolated workers only**: Install a duplicate only in isolated workers or CI lacking the global catalog, stating the trade-off.
-- **Known skipped bundles**: Skip `cli/cli` `gh` (covered by [github](../../github/SKILL.md)), leaving `gh-skill` and `github/awesome-copilot` `github-issues` opt-in.
-- **Browser bundles**: Preview `ChromeDevTools/chrome-devtools-mcp` (`chrome-devtools-cli`, `a11y-debugging`, `memory-leak-debugging` only, skipping `chrome-devtools`).
-- Preview `microsoft/playwright-cli` (`playwright-cli` only, skipping `openai/skills` `playwright` and auditing `allowed-tools` on `npx`/`npm`).
-- Track `GoogleChrome/modern-web-guidance` project-scoped only.
-- **Workspace bundle**: Audit [googleworkspace/cli skills](https://github.com/googleworkspace/cli/tree/main/skills) individually before installing alongside [gws](../../gws/SKILL.md).
+- **Known repo overlaps**: Preview rather than duplicate overlapping skills from `cli/cli` ([github](../../github/SKILL.md)) or [googleworkspace/cli skills](https://github.com/googleworkspace/cli/tree/main/skills) ([gws](../../gws/SKILL.md)).
+- Preview overlapping browser bundles (`ChromeDevTools/chrome-devtools-mcp`, `microsoft/playwright-cli`, `openai/skills`) and audit `allowed-tools` on `npx`/`npm`.
+- Keep `GoogleChrome/modern-web-guidance` project-scoped only.

@@ -1,6 +1,7 @@
 package privacy
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -115,8 +116,8 @@ func checkIdentityFields(prefix, role, email, name string, matcher tokenMatcher)
 	var findings []string
 	if email != "" {
 		local, dom, ok := strings.Cut(email, "@")
-		if !ok || local == "" || dom == "" || !isAllowedEmailDomain(dom) {
-			findings = append(findings, fmt.Sprintf("%s: unapproved %s email %q; %s", prefix, role, email, emailHint))
+		if !ok || local == "" || dom == "" || !matcher.domains.isAllowed(dom) {
+			findings = append(findings, fmt.Sprintf("%s: unapproved %s email %q; %s", prefix, role, email, matcher.domains.hint))
 		} else if hits := matcher.find(email); len(hits) > 0 {
 			findings = append(findings, fmt.Sprintf("%s: %s email contains local workstation identifier %q", prefix, role, hits[0]))
 		}
@@ -206,8 +207,8 @@ func scanGitCommits(ctx context.Context, r runner.Runner, root string, matcher t
 		findings = append(findings, checkIdentityFields(pre, "author", ae, an, matcher)...)
 		findings = append(findings, checkIdentityFields(pre, "committer", ce, cn, matcher)...)
 		for _, hit := range findEmails(body) {
-			if !isAllowedEmailDomain(hit.domain) {
-				findings = append(findings, fmt.Sprintf("%s: commit message contains unapproved email %q; %s", pre, hit.full, emailHint))
+			if !matcher.domains.isAllowed(hit.domain) {
+				findings = append(findings, fmt.Sprintf("%s: commit message contains unapproved email %q; %s", pre, hit.full, matcher.domains.hint))
 			}
 		}
 		for _, tok := range matcher.find(body) {
@@ -322,15 +323,17 @@ func scanStagedBlobsWithLimit(ctx context.Context, r runner.Runner, root string,
 }
 
 func scanBatchedSmallBlobs(ctx context.Context, r runner.Runner, root string, small []stagedBlobMeta, matcher tokenMatcher) ([]string, error) {
+	const batchHeaderOverhead = 64
 	var findings []string
 	for i := 0; i < len(small); {
 		totalBytes := 0
 		end := i
 		for end < len(small) {
-			if end > i && totalBytes+small[end].size > maxBatchBlobBytes {
+			itemCost := small[end].size + batchHeaderOverhead
+			if end > i && totalBytes+itemCost > maxBatchBlobBytes {
 				break
 			}
-			totalBytes += small[end].size
+			totalBytes += itemCost
 			end++
 		}
 		chunk := small[i:end]
@@ -378,7 +381,7 @@ func parseCatFileBatchOutput(raw string, chunk []stagedBlobMeta, matcher tokenMa
 		content := raw[pos : pos+sz]
 		pos += sz + 1
 		for _, rel := range item.rels {
-			findings = append(findings, scanBlobBytes(rel, []byte(content), matcher)...)
+			findings = append(findings, scanBlobString(rel, content, matcher)...)
 		}
 	}
 	return findings
@@ -386,10 +389,7 @@ func parseCatFileBatchOutput(raw string, chunk []stagedBlobMeta, matcher tokenMa
 
 func groupStagedBlobs(blobs [][2]string) ([]string, map[string][]string) {
 	slices.SortFunc(blobs, func(a, b [2]string) int {
-		if c := strings.Compare(a[0], b[0]); c != 0 {
-			return c
-		}
-		return strings.Compare(a[1], b[1])
+		return cmp.Or(cmp.Compare(a[0], b[0]), cmp.Compare(a[1], b[1]))
 	})
 	grouped := make(map[string][]string)
 	var shaOrder []string

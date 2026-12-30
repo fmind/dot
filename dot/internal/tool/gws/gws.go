@@ -20,6 +20,7 @@ import (
 
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/runctx"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
@@ -32,21 +33,6 @@ var mimeOverrides = map[string]string{
 	".pdf":  "application/pdf",
 	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-}
-
-// RedactText masks PEM keys, credential headers, bearer/basic tokens, URL credentials, and OAuth token fields.
-func RedactText(text string) string {
-	return runner.RedactText(text)
-}
-
-// HasControlChar reports whether s contains ASCII control characters (0x00-0x1F or 0x7F).
-func HasControlChar(s string) bool {
-	for i := range len(s) {
-		if s[i] < 0x20 || s[i] == 0x7f {
-			return true
-		}
-	}
-	return false
 }
 
 // GuessMIME returns the media type for filename using common Office/doc overrides before stdlib mime lookup.
@@ -64,32 +50,43 @@ func GuessMIME(filename string) string {
 	return "application/octet-stream"
 }
 
+// ErrInvalidUTF8 reports non-UTF-8 input passed to ReadBoundedUTF8.
+var ErrInvalidUTF8 = errors.New("input is not valid UTF-8")
+
 // ReadBoundedUTF8 reads a bounded UTF-8 payload from stdin ("-") or a non-symlink regular file.
 func ReadBoundedUTF8(stdin io.Reader, source string, maxBytes int, tooLargeMsg string) ([]byte, error) {
-	limit := int64(maxBytes + 1)
-	var data []byte
-	var err error
-	if source == "-" {
-		data, err = io.ReadAll(io.LimitReader(stdin, limit))
-	} else {
-		data, err = fsx.ReadRegularSafe(source, "input file", int64(maxBytes))
-		if err != nil {
-			if errors.Is(err, fsx.ErrSymlink) {
-				return nil, err
-			}
-			return nil, fmt.Errorf("unreadable input file %s: %w", source, err)
-		}
-	}
+	data, err := readBoundedSource(stdin, source, maxBytes, tooLargeMsg)
 	if err != nil {
-		return nil, fmt.Errorf("unreadable input file %s: %w", source, err)
-	}
-	if len(data) > maxBytes {
-		return nil, errors.New(tooLargeMsg)
+		return nil, err
 	}
 	if !utf8.Valid(data) {
-		return nil, errors.New("input is not valid UTF-8")
+		return nil, ErrInvalidUTF8
 	}
 	return data, nil
+}
+
+func readBoundedSource(stdin io.Reader, source string, maxBytes int, tooLargeMsg string) ([]byte, error) {
+	if source == "-" {
+		data, err := io.ReadAll(io.LimitReader(stdin, int64(maxBytes+1)))
+		if err != nil {
+			return nil, fmt.Errorf("unreadable input file %s: %w", source, err)
+		}
+		if len(data) > maxBytes {
+			return nil, errors.New(tooLargeMsg)
+		}
+		return data, nil
+	}
+	data, err := fsx.ReadRegularSafe(source, "input file", int64(maxBytes))
+	if err == nil {
+		return data, nil
+	}
+	if errors.Is(err, fsx.ErrTooLarge) {
+		return nil, errors.New(tooLargeMsg)
+	}
+	if errors.Is(err, fsx.ErrSymlink) {
+		return nil, err
+	}
+	return nil, fmt.Errorf("unreadable input file %s: %w", source, err)
 }
 
 // Session owns a temporary directory containing an empty 0600 .env sentinel so gws never reads project .env files.
@@ -122,6 +119,21 @@ func NewSession(prefix string) (*Session, error) {
 	}
 	_ = f.Close()
 	return &Session{Dir: dir, CallerDir: callerDir, Root: root}, nil
+}
+
+// OpenSession creates an isolated gws session and resolves scoped env vars, closing the session on error.
+func OpenSession(ctx context.Context, state *runctx.State, prefix string) (*Session, map[string]string, error) {
+	sess, err := NewSession(prefix)
+	if err != nil {
+		return nil, nil, err
+	}
+	home, _ := state.ResolveHome()
+	sessEnv, err := sess.ResolveEnvWith(ctx, state.Runner, home, state.Timeout)
+	if err != nil {
+		sess.Close()
+		return nil, nil, err
+	}
+	return sess, sessEnv, nil
 }
 
 const (
@@ -200,7 +212,7 @@ type miseEnvProbe struct {
 
 func envMentionsWorkspace(v any) bool {
 	switch x := v.(type) {
-	case map[string]any: //allow:dynamic-map go-toml/v2 lacks RawMessage for polymorphic mise [env]
+	case map[string]any:
 		for k, val := range x {
 			if k == "_" || strings.HasPrefix(k, "GOOGLE_WORKSPACE_CLI_") {
 				return true
@@ -239,8 +251,10 @@ func fileMentionsWorkspaceEnv(path string) (bool, error) {
 	return doc.EnvFile != nil || doc.Settings.EnvFile != nil || doc.Underscore != nil || envMentionsWorkspace(doc.Env), nil
 }
 
-func hasWorkspaceMiseConfig(callerDir string) (bool, error) {
-	home, _ := os.UserHomeDir()
+func hasWorkspaceMiseConfig(callerDir, home string) (bool, error) {
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
 	cleanHome := ""
 	cleanMiseCfg := ""
 	if home != "" {
@@ -277,10 +291,15 @@ func hasWorkspaceMiseConfig(callerDir string) (bool, error) {
 // ResolveEnv resolves project-scoped GOOGLE_WORKSPACE_CLI_* env vars from local mise configs
 // before gws executes inside the isolated temp session directory.
 func (s *Session) ResolveEnv(ctx context.Context, r runner.Runner) (map[string]string, error) {
+	return s.ResolveEnvWith(ctx, r, "", miseEnvTimeout)
+}
+
+// ResolveEnvWith resolves project-scoped GOOGLE_WORKSPACE_CLI_* env vars using explicit home and timeout overrides.
+func (s *Session) ResolveEnvWith(ctx context.Context, r runner.Runner, home string, timeout time.Duration) (map[string]string, error) {
 	if s == nil || s.CallerDir == "" {
 		return map[string]string{}, nil
 	}
-	needsMise, err := hasWorkspaceMiseConfig(s.CallerDir)
+	needsMise, err := hasWorkspaceMiseConfig(s.CallerDir, home)
 	if err != nil {
 		return nil, err
 	}
@@ -291,19 +310,19 @@ func (s *Session) ResolveEnv(ctx context.Context, r runner.Runner) (map[string]s
 	if !ok {
 		return nil, errors.New("workspace mise config found, but `mise` is not on PATH")
 	}
+	if timeout <= 0 {
+		timeout = miseEnvTimeout
+	}
 	res, err := r.Run(ctx, []string{miseBin, "env", "--json"}, runner.RunOptions{
 		Dir:     s.CallerDir,
-		Timeout: miseEnvTimeout,
+		Timeout: timeout,
 		Check:   false,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("resolve workspace env via mise: %w", err)
 	}
 	if res.ReturnCode != 0 {
-		detail := runner.DiagnosticLine(res.Stderr, 200)
-		if detail == "" {
-			detail = runner.DiagnosticLine(res.Stdout, 200)
-		}
+		detail := res.Diagnostic(200)
 		if detail == "" {
 			detail = fmt.Sprintf("exit code %d", res.ReturnCode)
 		}
@@ -352,7 +371,7 @@ func truncateRunes(s string, limit int) string {
 }
 
 func redactJSONValue(raw jsontext.Value) string {
-	return truncateRunes(RedactText(strings.TrimSpace(string(raw))), 300)
+	return truncateRunes(runner.RedactText(strings.TrimSpace(string(raw))), 300)
 }
 
 type jsonErrorEnvelope struct {
@@ -383,7 +402,7 @@ func ParseJSONRaw(raw, label string) (jsontext.Value, error) {
 	text := strings.TrimSpace(raw)
 	if obj, ok := findTrailingJSONObject(text); ok {
 		var env jsonErrorEnvelope
-		if err := json.Unmarshal(obj, &env); err == nil && len(env.Error) > 0 {
+		if err := json.Unmarshal(obj, &env); err == nil && len(env.Error) > 0 && env.Error.Kind() != 'n' {
 			return nil, fmt.Errorf("%s: Google API error: %s", label, redactJSONValue(env.Error))
 		}
 		return obj, nil
@@ -401,7 +420,7 @@ func extractJSONError(raw string) string {
 		return ""
 	}
 	var env jsonErrorEnvelope
-	if err := json.Unmarshal(obj, &env); err != nil || len(env.Error) == 0 {
+	if err := json.Unmarshal(obj, &env); err != nil || len(env.Error) == 0 || env.Error.Kind() == 'n' {
 		return ""
 	}
 	return redactJSONValue(env.Error)
@@ -428,7 +447,7 @@ func summarizeGWSError(stderr, stdout string, rc int) (combined, summary string)
 	if rawCombined.IsValid() {
 		if rawCombined.Kind() == '{' {
 			var env jsonErrorEnvelope
-			if err := json.Unmarshal(rawCombined, &env); err == nil && len(env.Error) > 0 {
+			if err := json.Unmarshal(rawCombined, &env); err == nil && len(env.Error) > 0 && env.Error.Kind() != 'n' {
 				return combined, redactJSONValue(env.Error)
 			}
 		}

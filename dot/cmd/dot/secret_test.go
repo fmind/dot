@@ -11,8 +11,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/report"
+	"github.com/fmind/dot/dot/internal/runctx"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -63,10 +63,9 @@ func TestDotSecretInProcess(t *testing.T) {
 		{"list", "EXTRA"},
 		{"set", "--json", "SAMPLE_KEY"},
 		{"set"},
-		{"exec", "--json", "SAMPLE_KEY", "echo"},
-		{"delete", "UV_PUBLISH_TOKEN"},
+		{"exec", "--json", "SAMPLE_KEY", "--", "echo"},
+		{"exec", "SAMPLE_KEY", "echo", "hi"},
 		{"exec", "SAMPLE_KEY"},
-		{"check", "UV_PUBLISH_TOKEN"},
 		{"--version"},
 		{"exec", "--", "echo", "hi"},
 		{"exec", "SAMPLE_KEY", "--"},
@@ -141,30 +140,30 @@ func TestDotSecretInProcess(t *testing.T) {
 	}
 	// Root -c/--config is rejected on secret subcommands including exec.
 	var cfgExecOut, cfgExecErr bytes.Buffer
-	if rc := runCLI([]string{"dot", "-c", "/tmp/x.yaml", "secret", "exec", "SAMPLE_KEY", "echo", "hi"}, strings.NewReader(""), &cfgExecOut, &cfgExecErr); rc != 2 || cfgExecOut.Len() != 0 || !strings.Contains(cfgExecErr.String(), "--config is not supported") {
+	if rc := runCLI([]string{"dot", "-c", "/tmp/x.yaml", "secret", "exec", "SAMPLE_KEY", "--", "echo", "hi"}, strings.NewReader(""), &cfgExecOut, &cfgExecErr); rc != 2 || cfgExecOut.Len() != 0 || !strings.Contains(cfgExecErr.String(), "--config is not supported") {
 		t.Fatalf("dot -c /tmp/x.yaml secret exec = (%q, %q, %d), want --config usage error (exit 2)", cfgExecOut.String(), cfgExecErr.String(), rc)
 	}
-	passOut, passErr, passRC := execSecret("exec", "SAMPLE_KEY", "/definitely-missing-binary-for-test", "--color=bogus")
+	passOut, passErr, passRC := execSecret("exec", "SAMPLE_KEY", "--", "/definitely-missing-binary-for-test", "--color=bogus")
 	if passRC != 1 || passOut != "" || !strings.Contains(passErr, "required tools are missing") {
 		t.Fatalf("child --color=bogus must pass through untouched: (%q, %q, %d)", passOut, passErr, passRC)
 	}
 
-	// Child flags (-c, --json, --help) after positional NAME must pass through verbatim.
-	cFlagOut, cFlagErr, cFlagRC := execSecret("exec", "SAMPLE_KEY", "/definitely-missing-binary-for-test", "-c", "printf ok")
+	// Child flags (-c, --json, --help) after "--" must pass through verbatim.
+	cFlagOut, cFlagErr, cFlagRC := execSecret("exec", "SAMPLE_KEY", "--", "/definitely-missing-binary-for-test", "-c", "printf ok")
 	if cFlagRC != 1 || cFlagOut != "" || !strings.Contains(cFlagErr, "required tools are missing") {
 		t.Fatalf("child -c must pass through untouched: (%q, %q, %d)", cFlagOut, cFlagErr, cFlagRC)
 	}
-	childOut, childErr, childRC := execSecret("exec", "SAMPLE_KEY", "/definitely-missing-binary-for-test", "--json")
+	childOut, childErr, childRC := execSecret("exec", "SAMPLE_KEY", "--", "/definitely-missing-binary-for-test", "--json")
 	if childRC != 1 || childOut != "" || !strings.HasPrefix(childErr, "dot:") || strings.HasPrefix(strings.TrimSpace(childErr), "{") {
 		t.Fatalf("child --json must not trigger dot JSON error envelope: (%q, %q, %d)", childOut, childErr, childRC)
 	}
-	helpOut, helpErr, helpRC := execSecret("exec", "SAMPLE_KEY", "/definitely-missing-binary-for-test", "--help")
+	helpOut, helpErr, helpRC := execSecret("exec", "SAMPLE_KEY", "--", "/definitely-missing-binary-for-test", "--help")
 	if helpRC != 1 || helpOut != "" || !strings.Contains(helpErr, "required tools are missing") {
 		t.Fatalf("child --help must pass through untouched: (%q, %q, %d)", helpOut, helpErr, helpRC)
 	}
 	// Verify prescanRunFlags stops at positional argument for dot secret exec.
 	rootCmd := newCommand(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{}, new(string), new(runFlags))
-	if pf := prescanRunFlags(rootCmd, []string{"secret", "exec", "SAMPLE_KEY", "sh", "-c", "echo hi", "--json"}); pf.asJSON || pf.explicitConfig {
+	if pf := prescanRunFlags(rootCmd, []string{"secret", "exec", "SAMPLE_KEY", "--", "sh", "-c", "echo hi", "--json"}); pf.asJSON || pf.explicitConfig {
 		t.Fatalf("prescanRunFlags must stop at positional argument for dot secret exec: %+v", pf)
 	}
 
@@ -175,19 +174,19 @@ func TestDotSecretInProcess(t *testing.T) {
 		t.Fatalf("secret exec --help = (%q, %d)", execHelp, execHelpRC)
 	}
 
-	// Canceled context during set returns context.Canceled and exits 130 via production app.HandleEarlyExit.
+	// Canceled context during set returns context.Canceled and exits 130 via production runctx.HandleEarlyExit.
 	canceledCtx, cancel := context.WithCancel(t.Context())
 	cancel()
 	var setOut bytes.Buffer
 	var setErr testkit.TTYBuffer
 	var unknownCmd string
 	var flags runFlags
-	cmd := newCommandWithExit(testkit.NewTTYReader(""), &setOut, &setErr, &unknownCmd, &flags, os.Exit)
+	cmd := newCommand(testkit.NewTTYReader(""), &setOut, &setErr, &unknownCmd, &flags)
 	err := cmd.Run(canceledCtx, []string{"dot", "secret", "set", "CANCELED_KEY"})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled set err = %v, want context.Canceled", err)
 	}
-	if code, handled := app.HandleEarlyExit(canceledCtx, err, &setErr); !handled || code != 130 {
+	if code, handled := runctx.HandleEarlyExit(canceledCtx, err, &setErr); !handled || code != 130 {
 		t.Fatalf("HandleEarlyExit canceled set = (%d, %v, stderr=%q), want (130, true)", code, handled, setErr.String())
 	}
 	if !strings.Contains(setErr.String(), "Cancelled.") {
@@ -243,12 +242,36 @@ func TestDotSecretInProcess(t *testing.T) {
 		t.Fatalf("delete missing = (%q, %q, %d)", delMissOut, delMissErr, delMissCode)
 	}
 
-	// Plain-text list and check, plus error paths.
+	// Plain-text list and check, quiet flags, plus error paths.
 	if out, _, code := execSecret("list"); code != 0 || !strings.Contains(out, "SAMPLE_KEY") {
 		t.Fatalf("list = (%q, %d)", out, code)
 	}
+	if out, _, code := execSecret("list", "-q"); code != 0 || out != "" {
+		t.Fatalf("list -q = (%q, %d), want empty/0", out, code)
+	}
+	if out, _, code := execSecret("list", "-q", "--json"); code != 0 || !strings.Contains(out, `"secrets":[]`) {
+		t.Fatalf("list -q --json = (%q, %d), want filtered empty secrets/0", out, code)
+	}
 	if out, _, code := execSecret("check", "SAMPLE_KEY"); code != 0 || !strings.Contains(out, "SAMPLE_KEY") {
 		t.Fatalf("check = (%q, %d)", out, code)
+	}
+	if out, _, code := execSecret("check", "-q", "SAMPLE_KEY"); code != 0 || out != "" {
+		t.Fatalf("check -q = (%q, %d), want empty/0", out, code)
+	}
+	if out, _, code := execSecret("check", "-q", "--json", "SAMPLE_KEY"); code != 0 || !strings.Contains(out, `"secrets":[]`) {
+		t.Fatalf("check -q --json = (%q, %d), want filtered empty secrets/0", out, code)
+	}
+	if err := os.WriteFile(filepath.Join(secDir, "TEMP_QUIET"), []byte("gone\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, code := execSecret("delete", "-q", "TEMP_QUIET"); code != 0 || out != "" {
+		t.Fatalf("delete -q = (%q, %d), want empty/0", out, code)
+	}
+	if err := os.WriteFile(filepath.Join(secDir, "TEMP_QUIET_J"), []byte("gone\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, code := execSecret("delete", "-q", "--json", "TEMP_QUIET_J"); code != 0 || !strings.Contains(out, `"secrets":[]`) {
+		t.Fatalf("delete -q --json = (%q, %d), want filtered empty secrets/0", out, code)
 	}
 	if _, _, code := execSecret("check", "MISSING_KEY"); code != 1 {
 		t.Fatalf("check MISSING_KEY exit = %d, want 1", code)
@@ -269,87 +292,4 @@ func TestDotSecretInProcess(t *testing.T) {
 	if setCode != 2 || setJOut != "" || !strings.HasPrefix(setErrText, "dot: ") || strings.HasPrefix(strings.TrimSpace(setErrText), "{") || !strings.Contains(setErrText, "-json") {
 		t.Fatalf("dot secret set --json SAMPLE_KEY = (%q, %q, %d), want plain-text exit 2 rejecting -json", setJOut, setErrText, setCode)
 	}
-}
-
-func TestPromptPasswordWithCancelReader(t *testing.T) {
-	t.Parallel()
-
-	t.Run("normal read", func(t *testing.T) {
-		t.Parallel()
-		var errBuf bytes.Buffer
-		exited := false
-		prompt := promptPasswordWithCancelReader(t.Context(), strings.NewReader(""), &errBuf, func(int) {
-			exited = true
-		}, func(int) ([]byte, error) {
-			return []byte("top-secret"), nil
-		})
-		got, err := prompt("Enter secret: ")
-		if err != nil || got != "top-secret" {
-			t.Fatalf("prompt = (%q, %v), want (%q, nil)", got, err, "top-secret")
-		}
-		if exited {
-			t.Fatal("onExit should not fire on normal password read")
-		}
-		if errBuf.String() != "Enter secret: \n" {
-			t.Fatalf("stderr = %q, want %q", errBuf.String(), "Enter secret: \n")
-		}
-	})
-
-	t.Run("pre-canceled context", func(t *testing.T) {
-		t.Parallel()
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		var errBuf bytes.Buffer
-		calledReader := false
-		prompt := promptPasswordWithCancelReader(ctx, strings.NewReader(""), &errBuf, func(int) {
-			t.Error("onExit should not fire on pre-canceled context")
-		}, func(int) ([]byte, error) {
-			calledReader = true
-			return nil, nil
-		})
-		if _, err := prompt("Enter secret: "); err == nil {
-			t.Fatal("expected context error")
-		}
-		if calledReader || errBuf.Len() != 0 {
-			t.Fatalf("pre-canceled prompt should not read or write stderr: called=%v stderr=%q", calledReader, errBuf.String())
-		}
-	})
-
-	t.Run("cancel while reading without race", func(t *testing.T) {
-		t.Parallel()
-		ctx, cancel := context.WithCancel(t.Context())
-		var errBuf bytes.Buffer
-		entered := make(chan struct{})
-		release := make(chan struct{})
-		exitCode := make(chan int, 1)
-
-		prompt := promptPasswordWithCancelReader(ctx, strings.NewReader(""), &errBuf, func(code int) {
-			exitCode <- code
-			close(release)
-		}, func(int) ([]byte, error) {
-			close(entered)
-			<-release
-			return nil, context.Canceled
-		})
-
-		done := make(chan error, 1)
-		go func() {
-			_, err := prompt("Enter secret: ")
-			done <- err
-		}()
-
-		<-entered
-		cancel()
-		code := <-exitCode
-		err := <-done
-		if code != 130 {
-			t.Fatalf("exit code = %d, want 130", code)
-		}
-		if err == nil {
-			t.Fatal("expected error after cancellation")
-		}
-		if got := errBuf.String(); !strings.Contains(got, "Enter secret: ") || !strings.Contains(got, "Cancelled.\n") {
-			t.Fatalf("stderr = %q, want prompt and Cancelled.", got)
-		}
-	})
 }

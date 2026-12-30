@@ -13,10 +13,8 @@ Default doc diagram format ([syntax](https://mermaid.js.org/intro/syntax-referen
 
 - **Bare labels**: Use 2 to 3 factual words per node, moving flags and schemas below.
 - **Honest topology**: Label only non-obvious edges, using `flowchart LR` up to 4 ranks before `flowchart TB`.
-- **Classic dark-safe (v12 + v13)**: `flowchart`, `sequenceDiagram`, `classDiagram`, `stateDiagram-v2`, and `erDiagram` read `--md-mermaid-*`.
-- **Portable `-beta` (v12)**: `architecture-beta`, `block-beta`, `xychart-beta`, `sankey-beta` (verify `kanban`, `packet`, `treemap`, `radar`).
-- **v13-only (pre-render SVG/PNG)**: `swimlane`, `zenuml`, `c4-beta`, `treeView`, `usecase`, `agentflow`, `eventmodeling`.
-- Also v13-only: `venn`, `wardley`, `cynefin`, `ishikawa`, `railroad`, `json`, `yaml`.
+- **Classic dark-safe types**: `flowchart`, `sequenceDiagram`, `classDiagram`, `stateDiagram-v2`, and `erDiagram` auto-theme cleanly across GitHub and Zensical.
+- **Newer or experimental types**: Verify rendering and dark-mode contrast in the target viewer first, pre-rendering unsupported types to SVG or PNG.
 
 ### 2. Patterns by diagram type
 
@@ -41,14 +39,11 @@ flowchart LR
   Evidence --> Decision --> Outcome
 ```
 
-### 4. Validate and render with v13 CLI
+### 4. Validate and render with the Mermaid CLI
 
-- Pipe fences or `.mmd` to `mermaid render --warnings` (`npm:mermaid` v13, Node >= 20, exit `0` ok, `1` error, `2` bad format).
-- Check both Light and Dark renders for clipping, crossings, wrap drift, contrast, and width.
-- Warning codes: `CONFIG_UNKNOWN_KEY`, `CONFIG_REMOVED_KEY` (`htmlLabels`), `CONFIG_SECURE_KEY`, `LOOK_REMOVED`, `MARKDOWN_NOT_READ`.
-- Also check `HTML_NOT_RENDERED`, `ELK_NOT_INSTALLED`, `GRID_NOT_INSTALLED`, `TIDY_TREE_NOT_INSTALLED`.
-- Plugins (`--plugin` or `@mermaid-js/mermaid-max`): `@mermaid-js/layout-{elk,grid,tidy-tree}` and `plugin-{hand-drawn,html-labels,icons,interactions}`.
-- Generate code maps with `tach show --mermaid -o -`. Rasterize SVGs via Typst (`#image("diagram.svg")`, `--format png --ppi 192`).
+- Pipe fences or `.mmd` to `mermaid render --warnings` (see `mermaid --help` for exit codes and optional `--plugin` layout or rendering packages).
+- Check both Light and Dark renders for clipping, crossings, wrap drift, contrast, and width, resolving every `--warnings` stderr diagnostic.
+- Rasterize SVGs via Typst (`#image("diagram.svg")`, `--format png --ppi 192`).
 
 ```bash
 mermaid render diagram.mmd --format svg --warnings > diagram.svg
@@ -59,20 +54,16 @@ mermaid font-table path/to/font.woff2 > font-table.json
 
 ### 5. Zensical and themed exports
 
-- **Zensical baseline**: Enabled in [zensical.toml](../../docs/references/site/templates/zensical.toml) via `unpkg.com/mermaid@12/dist/mermaid.min.js` (~5.5 MB).
-- Mirror it with `privacy.assets_include` (`"unpkg.com/mermaid@*"`).
-- **Dark mode and zoom**: `~/.agents/themes/zensical/fmind.css` themes the 5 classic types.
-- No native zoom (`zensical/ui#353`), so keep diagrams compact and scope `zensical.extensions.preview` away from Mermaid blocks.
-- **v13 preload trap**: `extra_javascript` (`unpkg.com/mermaid@13/dist/mermaid.min.js`, ~2.6 MB) breaks `slate` dark-mode contrast and mirrors v12 + v13.
-- Pre-render v13-only types via `<picture>` or a light card instead.
-- **Themed exports**: Merge `~/.agents/themes/mermaid/fmind.json` (`theme: base`, `xyChart` in `themeVariables`, omit `mmdc`, `look`, `layout: dagre`).
-- **Dark-mode CSS**: Host pages include `~/.agents/themes/mermaid/fmind.css` because v13 removed `themeCSS`.
-- **Font tables**: `fontTables` is JS-API-only (`initialize({ fontTables })`), needing a Node wrapper if standalone Google Sans SVGs clip labels.
+- **Zensical baseline**: Mirror bundled Mermaid assets per [zensical.toml](../../docs/templates/site/zensical.toml) and check `slate` contrast on overrides.
+- **Dark mode and previews**: `~/.agents/themes/zensical/fmind.css` themes classic types. Keep diagrams compact and scope `zensical.extensions.preview` off Mermaid.
+- **Unsupported types**: Pre-render diagram types unsupported by the target viewer via `<picture>` or a light card instead.
+- **Themed exports**: Merge `~/.agents/themes/mermaid/fmind.json` (avoid `mmdc`, `look`, and global `layout: dagre`) and include `~/.agents/themes/mermaid/fmind.css`.
+- **Font tables**: Check `mermaid --help` before writing a JS wrapper for `fontTables` if standalone custom-font SVGs clip labels.
 
 ## Gotchas
 
 - **Bare `#` in `sequenceDiagram`**: Truncates silently (`Ticket #412` -> `Ticket`). Write `Ticket 412` or `#35;`.
-- **Markdown labels**: Wrap in backticks (``A["`**bold**`"]``) or v13 warns `MARKDOWN_NOT_READ`.
-- **Raw HTML or `<br/>`**: Prints literally (`HTML_NOT_RENDERED`). Keep labels short and put detail below.
-- **Plugin fallback**: `elk`, `grid`, and `tidy-tree` fall back unless `@mermaid-js/layout-*` is registered.
-- **Global `layout: dagre`**: Flattens v13 mindmaps into ~8:1 horizontal strips. Omit `layout` from shared configs.
+- **Markdown labels**: Wrap in backticks (``A["`**bold**`"]``) so Markdown labels render instead of warning.
+- **Raw HTML or `<br/>`**: Prints literally. Keep labels short and put detail below.
+- **Plugin fallback**: `elk`, `grid`, and `tidy-tree` fall back unless their layout plugin is registered.
+- **Global `layout: dagre`**: Flattens mindmaps into ~8:1 horizontal strips. Omit `layout` from shared configs.

@@ -11,7 +11,7 @@ Measure acquisition, conversions, and organic search using official read-only MC
 
 - Distinguish the **Data API** (reports, funnels, realtime) from the **Admin API** (properties, conversions, streams).
 - Pass the numeric **Property ID** to APIs and MCP tools, never the `G-...` **Measurement ID** used in frontend tags, and bound queries and API quotas.
-- Register [google-analytics-mcp](https://github.com/googleanalytics/google-analytics-mcp) project-scoped per [mcp-setup](../../agent-harnesses/references/mcp-setup.md) read-only (add `--allow-write` only when approved).
+- Register [google-analytics-mcp](https://github.com/googleanalytics/google-analytics-mcp) project-scoped per [mcp-setup](../../agent-harnesses/references/mcp-setup.md) read-only (check its README and `--help` for invocation and any approved write flag).
 - Use isolated ADC holding `analytics.readonly` outside `~/.config/gcloud` (never hardcode `GOOGLE_APPLICATION_CREDENTIALS`), and filter internal traffic and bots.
 
 ```json
@@ -27,7 +27,7 @@ Measure acquisition, conversions, and organic search using official read-only MC
 
 ## Google Search Console & BigQuery Exports
 
-- Google publishes no official first-party **GSC** MCP server: prefer the Search Console API or **BigQuery** Bulk Data Export over unvetted third-party wrappers.
+- Prefer the Search Console API, **BigQuery** Bulk Data Export, or an official Google MCP server (verify availability live) over unvetted third-party wrappers.
 - Track clicks, impressions, CTR, position, sitemaps, and **Core Web Vitals** per [web-frontend](../../web-frontend/SKILL.md) across identical brand vs non-brand windows.
 - Export daily **GA4** (`analytics_<property_id>.events_*`) and **GSC** (`searchdata_site_impression`) tables to a regional EU **BigQuery** dataset to avoid sampling.
 - Dry-run first, prune `_TABLE_SUFFIX` or `data_date`, cap `--maximum_bytes_billed` per [bigquery](../../gcloud/references/bigquery.md), and publish curated SQL views for **Looker Studio**.

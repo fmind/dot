@@ -1,18 +1,17 @@
 package configsync
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 
@@ -37,16 +36,6 @@ type configSpec struct {
 	Remove   []string       `json:"remove"`
 }
 
-type rawConfigSpec struct {
-	Target   jsontext.Value `json:"target"`
-	Mode     jsontext.Value `json:"mode"`
-	Format   jsontext.Value `json:"format"`
-	OS       jsontext.Value `json:"os"`
-	Defaults jsontext.Value `json:"defaults"`
-	Managed  jsontext.Value `json:"managed"`
-	Remove   jsontext.Value `json:"remove"`
-}
-
 func resolveHomeRel(raw, home, specPath string) (string, error) {
 	if !strings.HasPrefix(raw, "~/") || len(raw) <= 2 {
 		return "", fmt.Errorf("%s: path must start with '~/': %q", specPath, raw)
@@ -68,14 +57,17 @@ func resolveHomeRel(raw, home, specPath string) (string, error) {
 	return target, nil
 }
 
-func expandString(s, home, specPath string) (any, error) {
+func expandString(s, home, specPath string, securityFloor *bool, getenv func(string) string) (jsontext.Value, error) {
 	if s == "${builtin:antigravity-deny}" {
-		rules := policy.ExpandAntigravityDenyRules(home)
-		out := make([]any, len(rules))
-		for i, r := range rules {
-			out[i] = r
+		if securityFloor != nil {
+			*securityFloor = true
 		}
-		return out, nil
+		rules := policy.ExpandAntigravityDenyRules(home, getenv)
+		raw, err := json.Marshal(rules)
+		if err != nil {
+			return nil, err
+		}
+		return jsontext.Value(raw), nil
 	}
 	var expandErr error
 	out := tokenRe.ReplaceAllStringFunc(s, func(m string) string {
@@ -94,70 +86,75 @@ func expandString(s, home, specPath string) (any, error) {
 		expandErr = fmt.Errorf("%s: unknown placeholder ${%s}", specPath, expr)
 		return m
 	})
-	return out, expandErr
+	if expandErr != nil {
+		return nil, expandErr
+	}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return nil, err
+	}
+	return jsontext.Value(raw), nil
 }
 
-func expandValue(val any, home, specPath string) (any, error) {
-	switch x := val.(type) {
-	case string:
-		return expandString(x, home, specPath)
-	case []any:
-		out := make([]any, len(x))
-		for i, item := range x {
-			v, err := expandValue(item, home, specPath)
-			if err != nil {
-				return nil, err
-			}
-			out[i] = v
-		}
-		return out, nil
-	case map[string]any: //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
-		out := make(map[string]any, len(x)) //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
-		for k, val := range x {
-			v, err := expandValue(val, home, specPath)
-			if err != nil {
-				return nil, err
-			}
-			out[k] = v
-		}
-		return out, nil
-	default:
-		return val, nil
-	}
-}
-
-func decodeOptionalString(raw jsontext.Value, errMsg string) (string, bool, error) {
-	if len(raw) == 0 || raw.Kind() == 'n' {
-		return "", false, nil
-	}
-	var s string
-	if err := json.Unmarshal(raw, &s); err != nil {
-		return "", false, errors.New(errMsg)
-	}
-	return s, true, nil
-}
-
-func validateSpecRemove(specPath string, rawRemove jsontext.Value) ([]string, error) {
-	if len(rawRemove) == 0 || rawRemove.Kind() == 'n' {
-		return nil, nil
-	}
-	if rawRemove.Kind() != '[' {
-		return nil, errors.New(specPath + ": remove must be a list of strings")
-	}
+func expandArray(val jsontext.Value, home, specPath string, securityFloor *bool, getenv func(string) string) (jsontext.Value, error) {
 	var items []jsontext.Value
-	if err := json.Unmarshal(rawRemove, &items); err != nil {
-		return nil, errors.New(specPath + ": remove must be a list of strings")
+	if err := json.Unmarshal(val, &items); err != nil {
+		return nil, err
 	}
-	out := make([]string, len(items))
-	for i, item := range items {
-		if item.Kind() != '"' {
-			return nil, errors.New(specPath + ": remove must be a list of strings")
+	var buf bytes.Buffer
+	enc := jsontext.NewEncoder(&buf)
+	if err := enc.WriteToken(jsontext.BeginArray); err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		v, err := expandValue(item, home, specPath, securityFloor, getenv)
+		if err != nil {
+			return nil, err
 		}
-		if err := json.Unmarshal(item, &out[i]); err != nil {
-			return nil, errors.New(specPath + ": remove must be a list of strings")
+		if err := enc.WriteValue(v); err != nil {
+			return nil, err
 		}
 	}
-	return out, nil
+	if err := enc.WriteToken(jsontext.EndArray); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSpace(buf.Bytes()), nil
+}
+
+func expandObjectValue(val jsontext.Value, home, specPath string, securityFloor *bool, getenv func(string) string) (jsontext.Value, error) {
+	obj, err := jsonc.ParseObject(string(val), specPath, jsonc.FormatJSON)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range obj {
+		exp, err := expandValue(v, home, specPath, securityFloor, getenv)
+		if err != nil {
+			return nil, err
+		}
+		obj[k] = exp
+	}
+	raw, err := json.Marshal(obj, json.Deterministic(true))
+	if err != nil {
+		return nil, err
+	}
+	return jsontext.Value(raw), nil
+}
+
+func expandValue(val jsontext.Value, home, specPath string, securityFloor *bool, getenv func(string) string) (jsontext.Value, error) {
+	switch val.Kind() {
+	case '"':
+		var s string
+		if err := json.Unmarshal(val, &s); err != nil {
+			return nil, err
+		}
+		return expandString(s, home, specPath, securityFloor, getenv)
+	case '[':
+		return expandArray(val, home, specPath, securityFloor, getenv)
+	case '{':
+		return expandObjectValue(val, home, specPath, securityFloor, getenv)
+	default:
+		return slices.Clone(val), nil
+	}
 }
 
 func validateSpecObjectField(specPath, name string, val jsontext.Value) (jsontext.Value, error) {
@@ -170,52 +167,42 @@ func validateSpecObjectField(specPath, name string, val jsontext.Value) (jsontex
 	return val, nil
 }
 
-func validateRawSpec(specPath string, raw rawConfigSpec) (configSpec, error) {
-	var spec configSpec
-	target, hasTarget, err := decodeOptionalString(raw.Target, specPath+": target must be a string")
-	if err != nil || !hasTarget {
+func validateSpec(specPath string, spec configSpec) (configSpec, error) {
+	if spec.Target == "" {
 		return configSpec{}, errors.New(specPath + ": target must be a string")
 	}
-	spec.Target = target
-	spec.Format = "json"
-	if format, hasFormat, ferr := decodeOptionalString(raw.Format, specPath+": unsupported config format"); ferr != nil {
-		return configSpec{}, ferr
-	} else if hasFormat {
-		if format != "json" && format != "jsonc" {
-			return configSpec{}, fmt.Errorf("%s: unsupported config format %v", specPath, format)
-		}
-		spec.Format = format
+	if spec.Format == "" {
+		spec.Format = "json"
+	} else if spec.Format != "json" && spec.Format != "jsonc" {
+		return configSpec{}, fmt.Errorf("%s: unsupported config format %v", specPath, spec.Format)
 	}
-	if osVal, hasOS, oerr := decodeOptionalString(raw.OS, specPath+": unsupported os filter"); oerr != nil {
-		return configSpec{}, oerr
-	} else if hasOS {
-		if osVal != "linux" && osVal != "darwin" {
-			return configSpec{}, fmt.Errorf("%s: unsupported os filter %v", specPath, osVal)
-		}
-		spec.OS = osVal
+	if spec.OS != "" && spec.OS != "linux" && spec.OS != "darwin" {
+		return configSpec{}, fmt.Errorf("%s: unsupported os filter %v", specPath, spec.OS)
 	}
-	if mode, hasMode, merr := decodeOptionalString(raw.Mode, specPath+": mode must be an octal string like '0600'"); merr != nil {
-		return configSpec{}, merr
-	} else if hasMode {
-		if !modeRe.MatchString(mode) {
-			return configSpec{}, errors.New(specPath + ": mode must be an octal string like '0600'")
-		}
-		spec.Mode = mode
+	if spec.Mode != "" && !modeRe.MatchString(spec.Mode) {
+		return configSpec{}, errors.New(specPath + ": mode must be an octal string like '0600'")
 	}
-	if spec.Defaults, err = validateSpecObjectField(specPath, "defaults", raw.Defaults); err != nil {
+	var err error
+	if spec.Defaults, err = validateSpecObjectField(specPath, "defaults", spec.Defaults); err != nil {
 		return configSpec{}, err
 	}
-	if spec.Managed, err = validateSpecObjectField(specPath, "managed", raw.Managed); err != nil {
-		return configSpec{}, err
-	}
-	if spec.Remove, err = validateSpecRemove(specPath, raw.Remove); err != nil {
+	if spec.Managed, err = validateSpecObjectField(specPath, "managed", spec.Managed); err != nil {
 		return configSpec{}, err
 	}
 	return spec, nil
 }
 
+func readSpecFileBounded(specPath string) ([]byte, error) {
+	root, err := os.OpenRoot(filepath.Dir(specPath))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return fsx.ReadRootFileBounded(root, filepath.Base(specPath), maxSpecFileBytes)
+}
+
 func loadSpec(specPath string) (configSpec, error) {
-	data, err := fsx.ReadRootFile(filepath.Dir(specPath), filepath.Base(specPath))
+	data, err := readSpecFileBounded(specPath)
 	if err != nil {
 		return configSpec{}, err
 	}
@@ -223,59 +210,67 @@ func loadSpec(specPath string) (configSpec, error) {
 	if !val.IsValid() || val.Kind() != '{' {
 		return configSpec{}, fmt.Errorf("%s: invalid JSON configuration", specPath)
 	}
-	var raw rawConfigSpec
-	if err := json.Unmarshal(data, &raw, json.RejectUnknownMembers(true)); err != nil {
-		if strings.Contains(err.Error(), "unknown object member") {
+	var spec configSpec
+	if err := json.Unmarshal(data, &spec, json.RejectUnknownMembers(true)); err != nil {
+		if errors.Is(err, json.ErrUnknownName) {
 			return configSpec{}, fmt.Errorf("%s: unknown spec keys: %w", specPath, err)
 		}
 		return configSpec{}, fmt.Errorf("%s: invalid JSON: %w", specPath, err)
 	}
-	return validateRawSpec(specPath, raw)
+	return validateSpec(specPath, spec)
 }
 
-func expandSpecObject(raw jsontext.Value, home, specPath string) (map[string]any, error) { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
+func expandSpecObject(raw jsontext.Value, home, specPath string, securityFloor *bool, getenv func(string) string) (jsonc.Object, error) {
 	if len(raw) == 0 {
-		return map[string]any{}, nil //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
+		return jsonc.Object{}, nil
 	}
-	parsed, err := jsonc.ParseObject(string(raw), specPath, "json")
+	parsed, err := jsonc.ParseObject(string(raw), specPath, jsonc.FormatJSON)
 	if err != nil {
 		return nil, err
 	}
-	exp, err := expandValue(parsed, home, specPath)
-	if err != nil {
-		return nil, err
+	out := make(jsonc.Object, len(parsed))
+	for k, v := range parsed {
+		exp, err := expandValue(v, home, specPath, securityFloor, getenv)
+		if err != nil {
+			return nil, err
+		}
+		out[k] = exp
 	}
-	if obj, ok := exp.(map[string]any); ok { //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
-		return obj, nil
-	}
-	return map[string]any{}, nil //allow:dynamic-map deep-merges arbitrary JSON/JSONC/TOML config specs
+	return out, nil
 }
 
-func mergeLoadedSpec(specPath, target string, spec configSpec, existingText, home string) (rendered, status string, err error) {
-	current, err := jsonc.ParseObject(existingText, target, spec.Format)
+func mergeLoadedSpec(specPath, target string, spec configSpec, existingText, home string, getenv func(string) string) (rendered, status string, securityFloor bool, err error) {
+	current, err := jsonc.ParseObject(existingText, target, jsonc.Format(spec.Format))
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
-	defaults, err := expandSpecObject(spec.Defaults, home, specPath)
+	defaults, err := expandSpecObject(spec.Defaults, home, specPath, &securityFloor, getenv)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
-	managed, err := expandSpecObject(spec.Managed, home, specPath)
+	managed, err := expandSpecObject(spec.Managed, home, specPath, &securityFloor, getenv)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
-	desired := jsonc.DeepMerge(jsonc.DeepMerge(defaults, current), managed)
+	withDefaults, err := jsonc.DeepMerge(defaults, current)
+	if err != nil {
+		return "", "", false, err
+	}
+	desired, err := jsonc.DeepMerge(withDefaults, managed)
+	if err != nil {
+		return "", "", false, err
+	}
 	for _, k := range spec.Remove {
 		delete(desired, k)
 	}
-	if strings.TrimSpace(existingText) != "" && reflect.DeepEqual(current, desired) {
-		return "", "ok", nil
+	if strings.TrimSpace(existingText) != "" && jsonc.Equal(current, desired) {
+		return "", "ok", securityFloor, nil
 	}
 	out, err := jsonc.FormatObject(desired)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
-	return out, "changed", nil
+	return out, "changed", securityFloor, nil
 }
 
 const maxSpecFileBytes = 4 << 20
@@ -286,12 +281,12 @@ func readRegularUTF8(p, label string) (string, error) {
 		return "", fmt.Errorf("failed to read %s %s: %w", label, p, err)
 	}
 	defer func() { _ = root.Close() }()
-	data, err := fsx.ReadRootFileBounded(root, filepath.Base(p), maxSpecFileBytes)
+	data, err := fsx.ReadRootUTF8Bounded(root, filepath.Base(p), maxSpecFileBytes)
 	if err != nil {
+		if errors.Is(err, fsx.ErrInvalidUTF8) {
+			return "", errors.New(p + " is not valid UTF-8")
+		}
 		return "", fmt.Errorf("failed to read %s %s: %w", label, p, err)
-	}
-	if !utf8.Valid(data) {
-		return "", errors.New(p + " is not valid UTF-8")
 	}
 	return string(data), nil
 }
@@ -300,8 +295,11 @@ func ensurePrivateParents(dir, home string) error {
 	if err := fsx.RejectSymlinkPath(dir, home, "config directory"); err != nil {
 		return err
 	}
-	if info, err := os.Lstat(dir); err == nil && info.IsDir() {
-		return nil
+	if info, err := os.Lstat(dir); err == nil {
+		if info.IsDir() {
+			return nil
+		}
+		return fmt.Errorf("config directory path is not a directory: %s", dir)
 	}
 	var missing []string
 	cur := dir
@@ -401,17 +399,21 @@ func (p plannedWrite) apply(home string) error {
 	return nil
 }
 
-func planModeRepair(specID, target, label string, curMode, wantMode os.FileMode) (Result, plannedWrite) {
+func planModeRepair(specID, target, label string, curMode, wantMode os.FileMode, wantDiff bool) (Result, plannedWrite) {
 	if curMode == wantMode {
 		return Result{Spec: specID, Target: target, Status: "ok"}, plannedWrite{}
 	}
 	note := fmt.Sprintf("mode %04o -> %04o", curMode, wantMode)
+	diffText := ""
+	if wantDiff {
+		diffText = "# " + label + ": " + note + "\n"
+	}
 	return Result{
 		Spec:   specID,
 		Target: target,
 		Status: "changed",
 		Reason: note,
-		Diff:   "# " + label + ": " + note + "\n",
+		Diff:   diffText,
 	}, plannedWrite{
 		specID:     specID,
 		target:     target,
@@ -422,7 +424,7 @@ func planModeRepair(specID, target, label string, curMode, wantMode os.FileMode)
 	}
 }
 
-func planOneSpec(specPath, home, activeOS string, wantDiff bool) (Result, plannedWrite, error) {
+func planOneSpec(specPath, home, activeOS string, wantDiff bool, getenv func(string) string) (Result, plannedWrite, error) {
 	spec, err := loadSpec(specPath)
 	if err != nil {
 		return Result{}, plannedWrite{}, err
@@ -438,18 +440,23 @@ func planOneSpec(specPath, home, activeOS string, wantDiff bool) (Result, planne
 	if spec.OS != "" && spec.OS != activeOS {
 		return Result{Spec: filepath.Base(specPath), Target: target, Status: "skipped", Reason: spec.OS + " only"}, plannedWrite{}, nil
 	}
-	existing, info, _, err := readExistingConfig(target, home)
+	existing, info, exists, err := readExistingConfig(target, home)
 	if err != nil {
 		return Result{}, plannedWrite{}, err
 	}
-	rendered, status, err := mergeLoadedSpec(specPath, target, spec, existing, home)
+	rendered, status, securityFloor, err := mergeLoadedSpec(specPath, target, spec, existing, home, getenv)
 	if err != nil {
 		return Result{}, plannedWrite{}, err
 	}
 	label := displayTargetLabel(target, home)
-	if status == "ok" {
-		res, pw := planModeRepair(filepath.Base(specPath), target, label, info.Mode().Perm(), mode)
+	if status == "ok" && exists && info != nil {
+		res, pw := planModeRepair(filepath.Base(specPath), target, label, info.Mode().Perm(), mode, wantDiff)
+		res.SecurityFloor = securityFloor
 		return res, pw, nil
+	}
+	reason := ""
+	if exists && info != nil && info.Mode().Perm() != mode {
+		reason = fmt.Sprintf("mode %04o -> %04o", info.Mode().Perm(), mode)
 	}
 	diffText := ""
 	if wantDiff {
@@ -464,5 +471,5 @@ func planOneSpec(specPath, home, activeOS string, wantDiff bool) (Result, planne
 		privateParents: true,
 		writeContent:   true,
 	}
-	return Result{Spec: filepath.Base(specPath), Target: target, Status: "changed", Diff: diffText}, pw, nil
+	return Result{Spec: filepath.Base(specPath), Target: target, Status: "changed", Reason: reason, Diff: diffText, SecurityFloor: securityFloor}, pw, nil
 }

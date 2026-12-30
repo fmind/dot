@@ -215,6 +215,10 @@ func TestDiagnosticBlock(t *testing.T) {
 	if strings.Contains(got, "\x1b[") || strings.Contains(got, "sk-") {
 		t.Fatalf("DiagnosticBlock leaked ANSI or secret: %q", got)
 	}
+	short := "alpha\nbeta"
+	if gotShort := runner.DiagnosticBlock(short, 10, 4000); gotShort != short {
+		t.Fatalf("short DiagnosticBlock = %q, want %q", gotShort, short)
+	}
 	for _, tc := range []struct {
 		name     string
 		input    string
@@ -357,23 +361,16 @@ func TestOSRunnerExactEnvAndCheckStderr(t *testing.T) {
 		t.Fatalf("Check error did not redact stderr: %v", checkErr)
 	}
 
-	// MaxOutputBytes bounds captured stdout/stderr without blocking and returns an error.
-	_, boundErr := r.Run(t.Context(), []string{"sh", "-c", `printf '%0100d' 0`}, runner.RunOptions{
-		MaxOutputBytes: 32,
-		Timeout:        2 * time.Second,
-	})
-	if boundErr == nil || !strings.Contains(boundErr.Error(), "exceeded size limit") {
-		t.Fatalf("expected output size limit error, got %v", boundErr)
+	// UUIDs, SHA-256 digests, and plain prose key: values must not be mangled into <redacted>.
+	keepSamples := []string{
+		"request 550e8400-e29b-41d4-a716-446655440000 failed",
+		"sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 ok",
+		`{"key": "auth", "status": "ok"}`,
 	}
-
-	// Non-zero exit with Check: false must also error on truncated output.
-	_, boundNZErr := r.Run(t.Context(), []string{"sh", "-c", `printf '%0100d' 0; exit 2`}, runner.RunOptions{
-		MaxOutputBytes: 32,
-		Check:          false,
-		Timeout:        2 * time.Second,
-	})
-	if boundNZErr == nil || !strings.Contains(boundNZErr.Error(), "exceeded size limit") {
-		t.Fatalf("expected non-zero exit output size limit error, got %v", boundNZErr)
+	for _, sample := range keepSamples {
+		if got := runner.RedactText(sample); got != sample {
+			t.Fatalf("RedactText(%q) = %q, want unchanged", sample, got)
+		}
 	}
 }
 
@@ -408,6 +405,13 @@ func TestOSRunnerInteractiveWhichGitEnvAndParallelEdges(t *testing.T) {
 	cancel()
 	if _, err := r.Run(canceledCtx, []string{"sleep", "5"}, runner.RunOptions{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled Run err = %v, want context.Canceled", err)
+	}
+	expiredCtx, expireCancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer expireCancel()
+	if _, err := r.Run(expiredCtx, []string{"sleep", "5"}, runner.RunOptions{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expired Run err = %v, want TimeoutError wrapping DeadlineExceeded", err)
+	} else if _, ok := errors.AsType[*errs.TimeoutError](err); !ok {
+		t.Fatalf("expired Run err = %T (%v), want *errs.TimeoutError", err, err)
 	}
 
 	// Interactive: empty command, exit 0 with piped streams, non-zero exit code, and cancellation.
@@ -573,6 +577,23 @@ func TestDiagnosticTailAndStopAfterStdoutBytes(t *testing.T) {
 		if got := runner.RedactText(benign); got != benign {
 			t.Fatalf("RedactText(%q) over-redacted to %q", benign, got)
 		}
+	}
+	// DiagnosticBlock must strictly obey maxBytes even when maxBytes <= maxSuffixBytes.
+	tight := runner.DiagnosticBlock(strings.Repeat("x", 60)+"\nsecond line", 10, 29)
+	if len(tight) > 29 {
+		t.Fatalf("DiagnosticBlock exceeded maxBytes (len=%d > 29): %q", len(tight), tight)
+	}
+	// Interactive returns TimeoutError when deadline expires.
+	intCtx, intCancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer intCancel()
+	if _, err := r.Interactive(intCtx, []string{"sh", "-c", "sleep 10"}, runner.InteractiveOptions{
+		Stdin:  strings.NewReader(""),
+		Stdout: &strings.Builder{},
+		Stderr: &strings.Builder{},
+	}); err == nil {
+		t.Fatal("Interactive should return timeout error on deadline exceeded")
+	} else if _, ok := errors.AsType[*errs.TimeoutError](err); !ok {
+		t.Fatalf("Interactive timeout err = %T %v, want *errs.TimeoutError", err, err)
 	}
 }
 

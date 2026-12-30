@@ -19,116 +19,117 @@ const (
 
 func TestClipboardKeepsNativeWaylandSelection(t *testing.T) {
 	t.Parallel()
-	cases := []struct{ name, platform, display, kernel string }{
-		{"linux-wayland", "linux", "", linuxKernel},
-		{"wayland-desktop", "linux", ":0", linuxKernel},
-		{"android-vm-wayland", "linux", ":0", androidKernel},
-		{"mac", "mac", ":0", linuxKernel},
+	tmp := t.TempDir()
+	binDir := filepath.Join(tmp, "bin")
+	for _, tool := range []string{"xclip", "wl-copy", "wl-paste"} {
+		testkit.WriteExecutable(t, filepath.Join(binDir, tool), "#!/bin/sh\nexit 0\n", 0o755)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			tmp := t.TempDir()
-			binDir := filepath.Join(tmp, "bin")
-			for _, tool := range []string{"xclip", "wl-copy", "wl-paste"} {
-				testkit.WriteExecutable(t, filepath.Join(binDir, tool), "#!/bin/sh\nexit 0\n", 0o755)
-			}
-			// Short /tmp path keeps Unix socket below 108-byte sun_path limit.
-			runtimeDir, err := os.MkdirTemp("", "wl-*") //nolint:usetesting // sun_path limit requires short prefix.
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = os.RemoveAll(runtimeDir) })
-			var lc net.ListenConfig
-			ln, err := lc.Listen(t.Context(), "unix", filepath.Join(runtimeDir, "wayland-fixture"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = ln.Close() })
+	// Short /tmp path keeps Unix socket below 108-byte sun_path limit.
+	runtimeDir, err := os.MkdirTemp("", "wl-*") //nolint:usetesting // sun_path limit requires short prefix.
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(runtimeDir) })
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "unix", filepath.Join(runtimeDir, "wayland-fixture"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
 
-			runLua(t, tmp, `
-local has = vim.fn.has
-vim.fn.has = function(feature)
-  if feature == "linux" or feature == "mac" then return feature == vim.env.TEST_PLATFORM and 1 or 0 end
-  return has(feature)
-end
-dofile(vim.env.OPTIONS_CONFIG)
-assert(vim.g.clipboard == nil, "configuration overrode the native clipboard provider")
-if vim.env.TEST_PLATFORM == "linux" and has("linux") == 1 then
-  assert(vim.fn["provider#clipboard#Executable"]() == "wl-copy", "Wayland provider was lost")
+	runLua(t, tmp, `
+local orig_has = vim.fn.has
+local cases = {
+  { name = "linux-wayland", platform = "linux", display = "", kernel = vim.env.LINUX_KERNEL },
+  { name = "wayland-desktop", platform = "linux", display = ":0", kernel = vim.env.LINUX_KERNEL },
+  { name = "android-vm-wayland", platform = "linux", display = ":0", kernel = vim.env.ANDROID_KERNEL },
+  { name = "mac", platform = "mac", display = ":0", kernel = vim.env.LINUX_KERNEL },
+}
+for _, tc in ipairs(cases) do
+  vim.g.clipboard = nil
+  package.loaded["config.clipboard"] = nil
+  vim.env.DISPLAY = tc.display ~= "" and tc.display or nil
+  vim.env.XDG_RUNTIME_DIR = vim.env.WL_RUNTIME_DIR
+  vim.env.WAYLAND_DISPLAY = "wayland-fixture"
+  vim.env.TEST_KERNEL = tc.kernel
+  vim.fn.has = function(feature)
+    if feature == "linux" or feature == "mac" then return feature == tc.platform and 1 or 0 end
+    return orig_has(feature)
+  end
+  dofile(vim.env.OPTIONS_CONFIG)
+  assert(vim.g.clipboard == nil, tc.name .. ": configuration overrode the native clipboard provider")
+  if tc.platform == "linux" and vim.fn.has("linux") == 1 then
+    assert(vim.fn["provider#clipboard#Executable"]() == "wl-copy", tc.name .. ": Wayland provider was lost")
+  end
 end
 `, 30*time.Second,
-				"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
-				"DISPLAY="+tc.display,
-				"XDG_RUNTIME_DIR="+runtimeDir,
-				"WAYLAND_DISPLAY=wayland-fixture",
-				"TEST_KERNEL="+tc.kernel,
-				"TEST_PLATFORM="+tc.platform,
-				"OPTIONS_CONFIG="+filepath.Join(testkit.RepoRoot(t), "dot_config/nvim/lua/config/options.lua"),
-			)
-		})
-	}
+		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"WL_RUNTIME_DIR="+runtimeDir,
+		"LINUX_KERNEL="+linuxKernel,
+		"ANDROID_KERNEL="+androidKernel,
+		"OPTIONS_CONFIG="+filepath.Join(testkit.RepoRoot(t), "dot_config/nvim/lua/config/options.lua"),
+	)
 }
 
 func TestLinuxWithoutWaylandUsesXclipOnX11ElseOSC52(t *testing.T) {
 	t.Parallel()
-	cases := []struct{ name, display, kernel, wayland, ssh, tmux, expected string }{
-		{"no-display", "", linuxKernel, "", "", "", "osc52-write"},
-		{"android-vm", ":0", androidKernel, "", "", "", "osc52-write"},
-		{"android-vm-missing-wayland", ":0", androidKernel, "wayland-proxy-0", "", "", "osc52-write"},
-		{"x11-desktop", ":0", linuxKernel, "", "", "", "xclip"},
-		{"x11-missing-wayland", ":0", linuxKernel, "wayland-missing", "", "", "xclip"},
-		{"ssh", "", linuxKernel, "", "10.0.0.1 1 10.0.0.2 22", "", "none"},
-		{"ssh-missing-wayland", "", linuxKernel, "wayland-missing", "10.0.0.1 1 10.0.0.2 22", "", "none"},
-		{"tmux", "", linuxKernel, "", "", "tmux-socket,1,0", "none"},
-		{"tmux-missing-wayland", "", linuxKernel, "wayland-missing", "", "tmux-socket,1,0", "none"},
+	tmp := t.TempDir()
+	binDir := filepath.Join(tmp, "bin")
+	for _, tool := range []string{"xclip", "wl-copy", "wl-paste"} {
+		testkit.WriteExecutable(t, filepath.Join(binDir, tool), "#!/bin/sh\nexit 0\n", 0o755)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			tmp := t.TempDir()
-			binDir := filepath.Join(tmp, "bin")
-			for _, tool := range []string{"xclip", "wl-copy", "wl-paste"} {
-				testkit.WriteExecutable(t, filepath.Join(binDir, tool), "#!/bin/sh\nexit 0\n", 0o755)
-			}
-			runLua(t, tmp, `
+	runLua(t, tmp, `
 vim.fn.has = function(feature) return feature == "linux" and 1 or 0 end
 local sent
 package.preload["vim.ui.clipboard.osc52"] = function()
   return { copy = function(reg) return function(lines, regtype) sent = { reg, lines, regtype } end end }
 end
-local had_wayland = (vim.env.WAYLAND_DISPLAY or "") ~= ""
-dofile(vim.env.OPTIONS_CONFIG)
-if had_wayland then
-  assert(vim.env.WAYLAND_DISPLAY == nil, "stale WAYLAND_DISPLAY was not cleared")
+local cases = {
+  { name = "no-display", display = "", kernel = vim.env.LINUX_KERNEL, wayland = "", ssh = "", tmux = "", expected = "osc52-write" },
+  { name = "android-vm", display = ":0", kernel = vim.env.ANDROID_KERNEL, wayland = "", ssh = "", tmux = "", expected = "osc52-write" },
+  { name = "android-vm-missing-wayland", display = ":0", kernel = vim.env.ANDROID_KERNEL, wayland = "wayland-proxy-0", ssh = "", tmux = "", expected = "osc52-write" },
+  { name = "x11-desktop", display = ":0", kernel = vim.env.LINUX_KERNEL, wayland = "", ssh = "", tmux = "", expected = "xclip" },
+  { name = "x11-missing-wayland", display = ":0", kernel = vim.env.LINUX_KERNEL, wayland = "wayland-missing", ssh = "", tmux = "", expected = "xclip" },
+  { name = "ssh", display = "", kernel = vim.env.LINUX_KERNEL, wayland = "", ssh = "10.0.0.1 1 10.0.0.2 22", tmux = "", expected = "none" },
+  { name = "ssh-missing-wayland", display = "", kernel = vim.env.LINUX_KERNEL, wayland = "wayland-missing", ssh = "10.0.0.1 1 10.0.0.2 22", tmux = "", expected = "none" },
+  { name = "tmux", display = "", kernel = vim.env.LINUX_KERNEL, wayland = "", ssh = "", tmux = "tmux-socket,1,0", expected = "none" },
+  { name = "tmux-missing-wayland", display = "", kernel = vim.env.LINUX_KERNEL, wayland = "wayland-missing", ssh = "", tmux = "tmux-socket,1,0", expected = "none" },
+}
+for _, tc in ipairs(cases) do
+  sent = nil
+  vim.g.clipboard = nil
+  package.loaded["config.clipboard"] = nil
+  vim.env.DISPLAY = tc.display ~= "" and tc.display or nil
+  vim.env.TEST_KERNEL = tc.kernel
+  vim.env.XDG_RUNTIME_DIR = vim.env.WORK_DIR
+  vim.env.WAYLAND_DISPLAY = tc.wayland ~= "" and tc.wayland or nil
+  vim.env.SSH_CONNECTION = tc.ssh ~= "" and tc.ssh or nil
+  vim.env.TMUX = tc.tmux ~= "" and tc.tmux or nil
+  local had_wayland = tc.wayland ~= ""
+  dofile(vim.env.OPTIONS_CONFIG)
+  if had_wayland then
+    assert(vim.env.WAYLAND_DISPLAY == nil, tc.name .. ": stale WAYLAND_DISPLAY was not cleared")
+  end
+  if tc.expected == "none" then
+    assert(vim.g.clipboard == nil, tc.name .. ": SSH and tmux must keep Neovim's own clipboard providers")
+    assert(vim.fn["provider#clipboard#Executable"]() ~= "wl-copy", tc.name .. ": stale Wayland display caused wl-copy fallback")
+  elseif tc.expected == "xclip" then
+    assert(vim.g.clipboard.name == "xclip", tc.name .. ": an X11 desktop should keep xclip for paste from other apps")
+  else
+    assert(vim.g.clipboard.name == tc.expected, tc.name .. ": OSC 52 provider not installed")
+    vim.g.clipboard.copy["+"]({ "x" }, "V")
+    assert(sent[1] == "+" and sent[2][1] == "x" and sent[3] == "V", tc.name .. ": OSC 52 sequence not emitted")
+    assert(vim.deep_equal(vim.g.clipboard.paste["+"](), { { "x" }, "V" }), tc.name .. ": paste cache lost yank or regtype")
+    assert(vim.deep_equal(vim.g.clipboard.paste["*"](), { {}, "v" }), tc.name .. ": primary selection must stay separate")
+  end
 end
-if vim.env.EXPECTED == "none" then
-  assert(vim.g.clipboard == nil, "SSH and tmux must keep Neovim's own clipboard providers")
-  assert(vim.fn["provider#clipboard#Executable"]() ~= "wl-copy", "stale Wayland display caused wl-copy fallback")
-  return
-end
-if vim.env.EXPECTED == "xclip" then
-  assert(vim.g.clipboard.name == "xclip", "an X11 desktop should keep xclip for paste from other apps")
-  return
-end
-assert(vim.g.clipboard.name == vim.env.EXPECTED, "OSC 52 provider not installed")
-vim.g.clipboard.copy["+"]({ "x" }, "V")
-assert(sent[1] == "+" and sent[2][1] == "x" and sent[3] == "V", "OSC 52 sequence not emitted")
-assert(vim.deep_equal(vim.g.clipboard.paste["+"](), { { "x" }, "V" }), "paste cache lost yank or regtype")
-assert(vim.deep_equal(vim.g.clipboard.paste["*"](), { {}, "v" }), "primary selection must stay separate")
 `, 30*time.Second,
-				"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
-				"DISPLAY="+tc.display,
-				"TEST_KERNEL="+tc.kernel,
-				"XDG_RUNTIME_DIR="+tmp,
-				"WAYLAND_DISPLAY="+tc.wayland,
-				"SSH_CONNECTION="+tc.ssh,
-				"TMUX="+tc.tmux,
-				"EXPECTED="+tc.expected,
-				"OPTIONS_CONFIG="+filepath.Join(testkit.RepoRoot(t), "dot_config/nvim/lua/config/options.lua"),
-			)
-		})
-	}
+		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"WORK_DIR="+tmp,
+		"LINUX_KERNEL="+linuxKernel,
+		"ANDROID_KERNEL="+androidKernel,
+		"OPTIONS_CONFIG="+filepath.Join(testkit.RepoRoot(t), "dot_config/nvim/lua/config/options.lua"),
+	)
 }
 
 func TestSecretBufferAutocmdDisablesPersistenceForSecretsOnly(t *testing.T) {
@@ -236,7 +237,7 @@ func TestLazyBootstrapPinsExactCommitAndFailsClosed(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	tmp := t.TempDir()
-	copyFile(t, filepath.Join(root, "dot_config/nvim/lazy-lock.json"), filepath.Join(tmp, "config/nvim/lazy-lock.json"))
+	testkit.CopyFile(t, filepath.Join(root, "dot_config/nvim/lazy-lock.json"), filepath.Join(tmp, "config/nvim/lazy-lock.json"))
 	runLua(t, tmp, `
 local calls = {}
 local setup_opts
@@ -254,8 +255,6 @@ assert(calls[2][1] == "git" and calls[2][4] == "checkout" and calls[2][5] == "--
 assert(calls[2][6]:match("^[0-9a-f]+$") and #calls[2][6] == 40, "expected 40-char commit SHA")
 local disabled = setup_opts and setup_opts.performance and setup_opts.performance.rtp and setup_opts.performance.rtp.disabled_plugins or {}
 assert(vim.list_contains(disabled, "zip"), "disabled_plugins must disable Neovim 0.13 zip plugin: " .. vim.inspect(disabled))
-assert(not vim.list_contains(disabled, "zipPlugin"), "disabled_plugins must not keep obsolete zipPlugin: " .. vim.inspect(disabled))
-assert(not vim.list_contains(disabled, "tohtml"), "disabled_plugins must not keep removed tohtml: " .. vim.inspect(disabled))
 `, 30*time.Second, "LAZY_CONFIG="+filepath.Join(root, "dot_config/nvim/lua/config/lazy.lua"))
 
 	testkit.AcquireHeavy(t)
@@ -651,7 +650,6 @@ assert(#notes == 3 and notes[3].level == vim.log.levels.INFO, "file buffer must 
 assert(vim.fn.getreg('"') == file_path, "file buffer must copy full path")
 
 dofile(vim.env.AUTOCMD_CONFIG)
-assert(vim.fn.exists("#checktime_idle") == 0, "redundant checktime_idle augroup must be removed")
 for _, ft in ipairs({ "markdown", "markdown.mdx" }) do
   vim.opt_local.formatoptions = "tcqlt"
   vim.bo.filetype = ft

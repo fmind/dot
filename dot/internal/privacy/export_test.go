@@ -1,6 +1,9 @@
 package privacy
 
-// WorkstationTokens exposes loadWorkstationTokens with env fallback for tests.
+import "os"
+
+// WorkstationTokens exposes loadWorkstationPolicy with env fallback for tests.
 func WorkstationTokens(home string, includeHostname bool, configPath string) ([]string, error) {
-	return loadWorkstationTokens(home, includeHostname, configPath, true)
+	tokens, _, err := loadWorkstationPolicy(home, includeHostname, configPath, true, os.Getenv)
+	return tokens, err
 }

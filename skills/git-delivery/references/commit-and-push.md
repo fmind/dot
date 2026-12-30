@@ -38,7 +38,7 @@ git commit -m "<subject>"
 
 ### 4. Push, heal pre-push, and verify
 
-- Push directly (`dot` enables `push.autoSetupRemote` and `push.default=simple` for new branches without `-u`).
+- Push directly without `-u` when `push.autoSetupRemote` is enabled.
 - Fix failing pre-push checks without weakening assertions, and reconcile remote refs before retrying uncertain pushes.
 - Amend only the unpublished commit just created when fixes belong to its scope, or make a separate authorized commit otherwise.
 - Confirm remote ref matches local SHA and report subject, SHA, and destination (hosted CI is separate).
@@ -48,8 +48,8 @@ git commit -m "<subject>"
 ### Hooks and partial staging
 
 - **Keep hooks enabled**: Never pass `--no-verify` or `LEFTHOOK=0`, and verify `lefthook check-install` exits `0` when configured (`mise run install` on fresh clones).
-- **Run full suites on commit-only tasks**: `pre-commit` runs fast format and lint checks while full suites live in `pre-push` per [lefthook](lefthook.md).
-- **Split mixed dirty trees**: Partial staging hides unstaged hunks during Lefthook runs, so use [split mixed dirty trees](worktree.md#split-mixed-dirty-trees).
+- **Run full suites on commit-only tasks**: `pre-commit` runs fast staged checks only, while full checks and tests run in `pre-push` per [lefthook](lefthook.md).
+- **Split mixed dirty trees**: Partial staging hides unstaged hunks during Lefthook runs, so use an isolated [worktree](worktree.md).
 
 ### Signing and commit safety
 
@@ -59,7 +59,7 @@ git commit -m "<subject>"
 
 ### Merge and rebase conflicts
 
-- **Managed conflict config**: `fmind/dot` enables `merge.conflictStyle=zdiff3` and `rerere` globally, so never persist those on external machines without consent.
+- **Conflict config**: Never persist global conflict settings (`merge.conflictStyle`, `rerere`) on external machines without consent.
 - **Regenerate locks**: Inspect both sides with `git log --merge --oneline -- <file>`, regenerate lockfiles (`uv lock`, `mise lock`), and continue with `GIT_EDITOR=true`.
 - **Gate dirty trees**: Run `mise run all` (via [worktree](worktree.md) on dirty trees), require authority for `--force-with-lease`, and never force-push `main`.
 

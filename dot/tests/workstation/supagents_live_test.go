@@ -102,11 +102,11 @@ func TestSupagentLiveCalibration(t *testing.T) {
 			}
 			model := os.Getenv("SUPAGENT_CAL_MODEL")
 			if model == "" {
-				model = "gemini-helium"
+				model = config.DefaultReviewModel
 			}
 			effort := os.Getenv("SUPAGENT_CAL_EFFORT")
 			if effort == "" && !config.HasModelEffortSuffix(model) {
-				effort = "medium"
+				effort = config.DefaultReviewEffort
 			}
 			timeoutSec := 120
 			if raw := os.Getenv("SUPAGENT_CAL_TIMEOUT"); raw != "" {
@@ -119,7 +119,7 @@ func TestSupagentLiveCalibration(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = os.RemoveAll(sandbox) })
-			copyFile(t, compiled, filepath.Join(sandbox, ".agents/agents", filepath.Base(compiled)))
+			testkit.CopyFile(t, compiled, filepath.Join(sandbox, ".agents/agents", filepath.Base(compiled)))
 			target := filepath.Join(sandbox, c.Filename)
 			switch {
 			case c.ContentBase64 != "":

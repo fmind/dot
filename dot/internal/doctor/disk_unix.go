@@ -15,9 +15,13 @@ func diskFreeBytes(path string) (dev, free uint64, err error) {
 	if err := unix.Stat(path, &devStat); err != nil {
 		return 0, 0, err
 	}
-	if st.Bsize > 0 {
+	blockSize := st.Frsize
+	if blockSize <= 0 {
+		blockSize = st.Bsize
+	}
+	if blockSize > 0 {
 		//nolint:unconvert // statfs integer signedness varies across linux/darwin arches
-		free = uint64(st.Bavail) * uint64(st.Bsize)
+		free = uint64(st.Bavail) * uint64(blockSize)
 	}
 	//nolint:unconvert // dev integer width varies across linux/darwin arches
 	return uint64(devStat.Dev), free, nil

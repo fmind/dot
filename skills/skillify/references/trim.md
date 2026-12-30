@@ -19,17 +19,17 @@ wc -lwm <path>
 dot context --project . --details
 ```
 
-| Config                   | Snapshot command                    |
-| :----------------------- | :---------------------------------- |
-| Mise tasks               | `mise tasks ls --json --hidden`     |
-| Mise tools               | `mise ls --current --json`          |
-| Mise env                 | `mise env --json`                   |
-| Mise settings            | `mise settings`                     |
-| dprint                   | `dprint resolved-config`            |
-| Ruff                     | `ruff check --show-settings <file>` |
-| Docker Compose           | `docker compose config`             |
-| chezmoi target           | `chezmoi cat <target>`              |
-| YAML (`mikefarah/yq` v4) | `yq -o json <file>`                 |
+| Config         | Snapshot command                    |
+| :------------- | :---------------------------------- |
+| Mise tasks     | `mise tasks ls --json --hidden`     |
+| Mise tools     | `mise ls --current --json`          |
+| Mise env       | `mise env --json`                   |
+| Mise settings  | `mise settings`                     |
+| dprint         | `dprint resolved-config`            |
+| Ruff           | `ruff check --show-settings <file>` |
+| Docker Compose | `docker compose config`             |
+| chezmoi target | `chezmoi cat <target>`              |
+| YAML (`yq`)    | `yq -o json <file>`                 |
 
 ### 2. Cut in order while preserving invariants
 
@@ -45,4 +45,4 @@ dot context --project . --details
 
 - **Delete, do not compress**: Never trade readable lines for clever one-liners or dense regexes.
 - **Search shared strings first**: Run `rg` before rewording triggers, error strings, or test-matched phrases.
-- **Trim code only with tests**: Defer dead code removal until behavior tests pass per [testing](../../engineering/references/testing.md).
+- **Trim code only with tests**: Defer dead code removal until behavior tests pass per [craft](../../engineering/references/craft.md).

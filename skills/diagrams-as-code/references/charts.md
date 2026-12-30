@@ -14,8 +14,8 @@ Render reproducible comparison, FinOps, and evaluation charts from code using Al
 - **Reproducible sources**: Commit the generating `.py` script with pinned inputs or seed beside static `.png` and `.svg` outputs.
 
 ```bash
-# Optional ephemeral Altair run without modifying project deps:
-UV_MALWARE_CHECK=1 uv run --no-project --preview-features malware-check --exclude-newer '2 days' --with altair --with vl-convert-python plot.py
+# Optional ephemeral Altair run:
+UV_MALWARE_CHECK=1 uv run --no-project --with altair --with vl-convert-python plot.py
 ```
 
 ## Workflow
@@ -23,7 +23,7 @@ UV_MALWARE_CHECK=1 uv run --no-project --preview-features malware-check --exclud
 ### 1. Plot comparative value with honest defaults
 
 - Draw charts only against a baseline, target, or alternative, skipping standalone single-system views.
-- Default to sorted horizontal bars starting at zero with `#E8EAED` gridlines, a dashed baseline, winner highlight, muted peers, and delta labels.
+- Default to sorted horizontal bars starting at zero with subtle neutral gridlines (`DESIGN.md`), a dashed baseline, winner highlight, muted peers, and delta labels.
 - Stamp `[DRAFT]` on unverified draft charts, and place sample size, units, and direction (*"lower is better"*) in one quiet bottom note.
 - Apply client colors (never mix), else use `~/.agents/DESIGN.md` categorical and gain/loss roles with direct labels or dashes (never `jet` or rainbow).
 
@@ -44,4 +44,4 @@ chart.properties(background="#FFFFFF").save("out.svg")
 - **Default Altair 5,000-row cap**: Pre-aggregate in [polars](../../mlops/references/polars.md) or [sql](../../sql/SKILL.md) instead of embedding raw tables into Vega-Lite JSON.
 - **Colliding category labels**: Switch to horizontal bars instead of 45-degree X-axis labels, and pass `bbox_inches="tight"` with `pad_inches=0.15` in Matplotlib.
 - **Log scales and stats**: Annotate log ticks with rationale, and keep error bars, CIs, and small multiples for technical reviews rather than exec slides.
-- **Domain pairings**: Route evaluation runs to [mlops/training](../../mlops/references/training/GUIDE.md) and cost math to [finops](../../estimate/references/finops.md).
+- **Domain pairings**: Route evaluation runs to [mlops/training](../../mlops/references/training.md) and cost math to [finops](../../estimate/references/finops.md).

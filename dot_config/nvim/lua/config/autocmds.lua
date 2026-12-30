@@ -66,12 +66,17 @@ local secret_templates = {
 local function build_secret_patterns()
   local patterns = {
     "*/.aws/credentials",
+    "*/.aws/sso/cache/*",
+    "*/.azure/accessTokens.json",
+    "*/.azure/msal_token_cache.json",
     "*/.cache/huggingface/*",
+    "*/.config/age/*",
     "*/.config/antigravity/plugin-secrets.json",
     "*/.config/bf/credentials/*",
     "*/.config/chezmoi/key.txt",
     "*/.config/configstore/firebase-tools.json",
     "*/.config/dot/secrets/*",
+    "*/.config/fnox/*",
     "*/.config/gcloud/access_tokens.db",
     "*/.config/gcloud/application_default_credentials.json",
     "*/.config/gcloud/credentials.db",
@@ -80,6 +85,8 @@ local function build_secret_patterns()
     "*/.config/gws/*",
     "*/.config/gws-*/*",
     "*/.config/pup/*",
+    "*/.config/resend/*",
+    "*/.config/sops/*",
     "*/.copilot/apps.json",
     "*/.copilot/hosts.json",
     "*/.databrickscfg",
@@ -89,6 +96,7 @@ local function build_secret_patterns()
     "*/.gemini/oauth_creds.json",
     "*/.git-credentials",
     "*/.gnupg/*",
+    "*/.kaggle/kaggle.json",
     "*/.kube/config",
     "*/.my.cnf",
     "*/.netrc",
@@ -104,6 +112,8 @@ local function build_secret_patterns()
     "*/.vault-token",
     ".env",
     ".env.*",
+    ".fnox.local.toml",
+    "fnox.local.toml",
     "*.pem",
     "*.key",
   }
@@ -115,6 +125,7 @@ local function build_secret_patterns()
     end
   end
   add_env("CLOUDSDK_CONFIG", "/*")
+  add_env("FNOX_AGE_KEY_FILE", "")
   add_env("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "/*")
   add_env("GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE", "")
   add_env("SONARQUBE_CLI_KEYCHAIN_FILE", "")

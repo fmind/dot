@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -92,11 +93,17 @@ func TestReadBinaryMetaReadsVCSAndHandlesNonGo(t *testing.T) {
 
 //nolint:paralleltest // mutates buildinfo.Version to test EffectiveVersion branches
 func TestEffectiveVersionAndVersionTarget(t *testing.T) {
+	if os.Getenv("DOT_BUILDINFO_VERSION_PROBE") == "1" {
+		t.Log("dot version " + buildinfo.EffectiveVersion())
+		return
+	}
+
+	versionTarget := reflect.TypeFor[buildinfo.BinaryMeta]().PkgPath() + ".Version"
 	if got := buildinfo.EffectiveVersion(); got == "" {
 		t.Fatal("EffectiveVersion() returned empty string")
 	}
-	if !strings.HasSuffix(buildinfo.VersionTarget, "/internal/buildinfo.Version") || strings.HasPrefix(buildinfo.VersionTarget, ".") {
-		t.Fatalf("unexpected VersionTarget %q", buildinfo.VersionTarget)
+	if !strings.HasSuffix(versionTarget, "/internal/buildinfo.Version") || strings.HasPrefix(versionTarget, ".") {
+		t.Fatalf("unexpected versionTarget %q", versionTarget)
 	}
 	if buildinfo.ValidVersion("bad ver") {
 		t.Fatal("ValidVersion accepted invalid version")
@@ -104,7 +111,7 @@ func TestEffectiveVersionAndVersionTarget(t *testing.T) {
 	if !buildinfo.ValidVersion("1.2.3") {
 		t.Fatal("ValidVersion rejected valid version")
 	}
-	wantFlags := "-s -w -X " + buildinfo.VersionTarget + "=1.2.3"
+	wantFlags := "-s -w -X " + versionTarget + "=1.2.3"
 
 	origVer := buildinfo.Version
 	t.Cleanup(func() { buildinfo.Version = origVer })
@@ -118,25 +125,18 @@ func TestEffectiveVersionAndVersionTarget(t *testing.T) {
 	}
 	buildinfo.Version = origVer
 
-	tmp := t.TempDir()
-	probeDir, err := os.MkdirTemp(".", "probe-") //nolint:usetesting // internal/buildinfo cannot be imported from t.TempDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(probeDir) })
-	if err := os.WriteFile(filepath.Join(probeDir, "main.go"), []byte("package main\n\nimport (\n\t\"fmt\"\n\n\t\"github.com/fmind/dot/dot/internal/buildinfo\"\n)\n\nfunc main() { fmt.Println(\"dot version \" + buildinfo.EffectiveVersion()) }\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	testkit.AcquireHeavy(t)
-	builtBin := filepath.Join(tmp, "dot-versioned")
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-ldflags", wantFlags, "-o", builtBin, "./"+probeDir)
-	cmd.Env = testkit.RealHomeEnv(t)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build versioned failed: %v\n%s", err, out)
+	cmd := exec.CommandContext(
+		t.Context(),
+		"go", "test", "-v", "-count=1", "-trimpath", "-ldflags", wantFlags,
+		"-run", "^TestEffectiveVersionAndVersionTarget$", ".",
+	)
+	cmd.Env = append(testkit.RealHomeEnv(t), "DOT_BUILDINFO_VERSION_PROBE=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go test versioned probe failed: %v\n%s", err, out)
 	}
-	if out, err := exec.CommandContext(t.Context(), builtBin).Output(); err != nil {
-		t.Fatalf("run versioned failed: %v", err)
-	} else if string(out) != "dot version 1.2.3\n" {
-		t.Fatalf("probe output = %q, want %q", string(out), "dot version 1.2.3\n")
+	if !strings.Contains(string(out), "dot version 1.2.3") {
+		t.Fatalf("probe output missing expected version:\n%s", out)
 	}
 }

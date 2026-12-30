@@ -29,12 +29,7 @@ return {
       if type(opts.sources) == "table" then
         local lua_sources = type(opts.sources.per_filetype) == "table" and opts.sources.per_filetype.lua or nil
         if type(lua_sources) == "table" then
-          local filtered = {}
-          for key, value in pairs(lua_sources) do
-            if type(key) ~= "number" then
-              filtered[key] = value
-            end
-          end
+          local filtered = lua_sources.inherit_defaults and { inherit_defaults = true } or {}
           for _, source in ipairs(lua_sources) do
             if source ~= "lazydev" then
               filtered[#filtered + 1] = source

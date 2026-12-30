@@ -50,11 +50,12 @@ type StatusRecord struct {
 	Behind         int    `json:"behind"`
 	Stashes        int    `json:"stashes,omitzero"`
 	Operation      string `json:"operation"`
+	UpstreamGone   bool   `json:"upstream_gone,omitempty"`
 	NeedsAttention bool   `json:"needs_attention"`
 }
 
 func (r StatusRecord) computeNeedsAttention() bool {
-	return r.Error != "" || r.Dirty || r.Upstream == "" || r.Ahead > 0 || r.Behind > 0 || r.Stashes > 0 || r.Operation != ""
+	return r.Error != "" || r.Dirty || r.Upstream == "" || r.UpstreamGone || r.Ahead > 0 || r.Behind > 0 || r.Stashes > 0 || r.Operation != ""
 }
 
 func readGitDirPointer(dir, dotGit string) string {
@@ -68,7 +69,12 @@ func readGitDirPointer(dir, dotGit string) string {
 	if !info.Mode().IsRegular() {
 		return ""
 	}
-	raw, err := fsx.ReadRootFile(dir, ".git")
+	rootFS, err := os.OpenRoot(dir)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = rootFS.Close() }()
+	raw, err := fsx.ReadRootFileBounded(rootFS, ".git", 8192)
 	if err != nil {
 		return ""
 	}
@@ -81,10 +87,13 @@ func readGitDirPointer(dir, dotGit string) string {
 	if cand == "" {
 		return ""
 	}
-	if filepath.IsAbs(cand) {
-		return cand
+	if !filepath.IsAbs(cand) {
+		cand = fsx.EvalReal(filepath.Join(dir, cand))
 	}
-	return fsx.EvalReal(filepath.Join(dir, cand))
+	if targetInfo, terr := os.Stat(cand); terr != nil || !targetInfo.IsDir() {
+		return ""
+	}
+	return cand
 }
 
 func resolveGitDir(ctx context.Context, s *app.State, dir string, deadline time.Time) (string, error) {
@@ -144,9 +153,7 @@ func inspectOne(ctx context.Context, s *app.State, dir string, fetch bool) (Stat
 			break
 		}
 	}
-	if op == "" && bi.upstream != "" && !bi.hasAB {
-		op = "upstream gone"
-	}
+	upstreamGone := bi.upstream != "" && !bi.hasAB
 	rec.Branch = bi.branch
 	rec.Dirty = bi.dirty
 	rec.Upstream = bi.upstream
@@ -154,6 +161,7 @@ func inspectOne(ctx context.Context, s *app.State, dir string, fetch bool) (Stat
 	rec.Behind = bi.behind
 	rec.Stashes = bi.stashes
 	rec.Operation = op
+	rec.UpstreamGone = upstreamGone
 	rec.NeedsAttention = rec.computeNeedsAttention()
 	return rec, nil
 }
@@ -181,8 +189,7 @@ func writeStatusOutput(s *app.State, total int, visible []StatusRecord, failed, 
 		return err
 	}
 	if onlyAttn && len(visible) == 0 {
-		_, err := fmt.Fprintf(s.Stdout, "All %d repositories are clean and in sync.\n", total)
-		return err
+		return nil
 	}
 	return renderStatusTable(s, visible)
 }
@@ -242,6 +249,8 @@ func statusNotes(item StatusRecord) string {
 	var notes []string
 	if item.Upstream == "" {
 		notes = append(notes, "no upstream")
+	} else if item.UpstreamGone {
+		notes = append(notes, "upstream gone")
 	}
 	if item.Stashes == 1 {
 		notes = append(notes, "1 stash")
@@ -266,7 +275,7 @@ func statusRow(item StatusRecord) (row []string, hasNote bool) {
 		stateLbl = "dirty"
 	}
 	ahead, behind := strconv.Itoa(item.Ahead), strconv.Itoa(item.Behind)
-	if item.Error != "" || item.Upstream == "" || item.Operation == "upstream gone" {
+	if item.Error != "" || item.Upstream == "" || item.UpstreamGone {
 		ahead, behind = "-", "-"
 	}
 	noteStr := statusNotes(item)

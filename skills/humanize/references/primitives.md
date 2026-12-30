@@ -1,31 +1,8 @@
-# Visual Primitives and Rewrites
+# Visual Primitives
 
 Actively apply renderer-supported **bold**, _italics_, semantic colors (`~/.agents/DESIGN.md`, unless client branding applies), links, callouts, tables, and diagrams.
 
-Use them to help readers scan effortlessly without visual clutter.
-
-## Before and after
-
-For Chat investigation rewrites, see [collaboration](examples/collaboration.md#4-investigation-takeaway-and-peer-trade-off-ask).
-
-### Incident jargon to plain update
-
-Before:
-
-> At 09:12 UTC `checkout-api` returned `502` for `eu-west1` (`pg_pool_max=20`, `read_replica_enabled=false`).
->
-> Scaled instances `2`->`6`, set `pg_pool_max=60`, enabled replica at 09:27 UTC. 15 min impact (`~1.8%` failed checkouts).
-
-After:
-
-> **European checkout errors are resolved after a 15-minute disruption.**
->
-> Under 2% of European checkouts failed between 09:12 and 09:27 UTC. We tripled DB capacity and enabled a read replica ahead of tonight's peak.
->
-> | Area    | Previous limit | Current setup       | Follow-up     |
-> | :------ | :------------- | :------------------ | :------------ |
-> | DB pool | Saturated (20) | **60 active slots** | Alert at 75%  |
-> | Reads   | Single primary | **Replica enabled** | Load test Fri |
+Use them to help readers scan effortlessly without visual clutter. See [channels](examples/channels.md) for concrete voice examples.
 
 ## Channel primitives
 
@@ -38,7 +15,6 @@ Apply `~/.agents/DESIGN.md` semantic color tokens instead of ad-hoc palettes or 
 | **Google Docs (`.gdoc`)** | [write/doc](../../write/references/doc/GUIDE.md)                                              | 1-2p (~120-250w summary): summary card, color pills, links, tables, PNGs      | Tiny cards, KPI strips, middots                 |
 | **Google Docs (`.md`)**   | [write/doc](../../write/references/doc/GUIDE.md#native-markdown-md-dialect)                   | Headings, **bold**/color accents, internal/external links, tech table, PNGs   | Raw HTML, `<details>`, emoji, prose backticks   |
 | **GitHub PRs & Docs**     | [github](../../github/SKILL.md), [docs/repository](../../docs/references/repository/GUIDE.md) | `- [x]` checks, Quickstart, human links, showcase diagram                     | Forced README tables, `Nit:`, emoji             |
-| **Zensical**              | [docs/site](../../docs/references/site/GUIDE.md)                                              | 4-space admonitions, tabs, Mermaid, SVG/Typst PNGs (`pymdownx.mark`)          | GitHub `[!IMPORTANT]` alerts, walls             |
-| **Jira / Confluence**     | [cloud-ops/acli](../../cloud-ops/references/saas-ops.md#atlassian)                            | ADF panels, lists, compact tables, expand macros                              | Raw Markdown, emoji                             |
-| **Slides**                | [slides](../../write/references/slides/GUIDE.md)                                              | ~35-75w live (~50-95w async): title + lead, `DRAFT` pill, cards, source       | Pill kickers, variant footers, middots, walls   |
-| **Sheets**                | [write/sheets](../../write/references/sheets/GUIDE.md)                                        | 1-page `Overview` (KPIs, 1-2 tables, 1 chart), single-hue scale, `Sources`    | Inline sparklines, ISO headers, dup source cols |
+| **Zensical**              | [docs/site](../../docs/references/site.md)                                                    | 4-space admonitions, tabs, highlights, Mermaid, SVG/Typst PNGs                | GitHub `[!IMPORTANT]` alerts, walls             |
+| **Slides**                | [write/slides](../../write/references/slides.md)                                              | ~35-75w live (~50-95w async): title + lead, `DRAFT` pill, cards, source       | Pill kickers, variant footers, middots, walls   |
+| **Sheets**                | [write/sheets](../../write/references/sheets.md)                                              | 1-page `Overview` (KPIs, 1-2 tables, 1 chart), single-hue scale, `Sources`    | Inline sparklines, ISO headers, dup source cols |

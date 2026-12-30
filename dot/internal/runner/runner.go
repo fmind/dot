@@ -57,6 +57,14 @@ type CommandResult struct {
 	ReturnCode int
 }
 
+// Diagnostic returns the first sanitized diagnostic line from Stderr, falling back to Stdout.
+func (r CommandResult) Diagnostic(limit int) string {
+	if detail := DiagnosticLine(r.Stderr, limit); detail != "" {
+		return detail
+	}
+	return DiagnosticLine(r.Stdout, limit)
+}
+
 // RunOptions configures a non-interactive subprocess execution.
 type RunOptions struct {
 	Dir                  string
@@ -66,7 +74,6 @@ type RunOptions struct {
 	ExactEnv             bool
 	Timeout              time.Duration
 	Check                bool
-	MaxOutputBytes       int
 	StopAfterStdoutBytes int
 }
 
@@ -166,12 +173,13 @@ func killProcessGroup(cmd *exec.Cmd) {
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 }
 
-func startProcessGroupWatcher(ctx context.Context, pid int, grace time.Duration, onKill func()) func() {
+func startProcessGroupWatcher(ctx context.Context, pid int, grace time.Duration, onKill func()) (disableOnKill, stop func()) {
 	done := make(chan struct{})
 	var (
-		mu   sync.Mutex
-		once sync.Once
-		wg   sync.WaitGroup
+		mu         sync.Mutex
+		once       sync.Once
+		wg         sync.WaitGroup
+		skipOnKill bool
 	)
 	wg.Go(func() {
 		select {
@@ -189,7 +197,7 @@ func startProcessGroupWatcher(ctx context.Context, pid int, grace time.Duration,
 				default:
 				}
 				_ = syscall.Kill(-pid, syscall.SIGKILL)
-				if onKill != nil {
+				if onKill != nil && !skipOnKill {
 					onKill()
 				}
 				mu.Unlock()
@@ -197,7 +205,12 @@ func startProcessGroupWatcher(ctx context.Context, pid int, grace time.Duration,
 		case <-done:
 		}
 	})
-	return func() {
+	disableOnKill = func() {
+		mu.Lock()
+		skipOnKill = true
+		mu.Unlock()
+	}
+	stop = func() {
 		once.Do(func() {
 			mu.Lock()
 			close(done)
@@ -205,6 +218,7 @@ func startProcessGroupWatcher(ctx context.Context, pid int, grace time.Duration,
 		})
 		wg.Wait()
 	}
+	return disableOnKill, stop
 }
 
 func signalProcessGroup(cmd *exec.Cmd, sig syscall.Signal) error {
@@ -242,27 +256,24 @@ func (r OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (Comm
 	if opts.Input != "" {
 		cmd.Stdin = strings.NewReader(opts.Input)
 	}
-	stdoutLimit := defaultMaxStdoutBytes
-	stderrLimit := defaultMaxStderrBytes
-	if opts.MaxOutputBytes > 0 {
-		stdoutLimit = opts.MaxOutputBytes
-		stderrLimit = opts.MaxOutputBytes
-	}
-	stderr := &limitedBuffer{limit: stderrLimit}
+	stderr := &limitedBuffer{limit: defaultMaxStderrBytes}
 	cmd.Stderr = stderr
 	if opts.StopAfterStdoutBytes > 0 {
 		return runWithStdoutPrefix(ctx, runCtx, cmd, args[0], grace, stderr, opts)
 	}
-	stdout := &limitedBuffer{limit: stdoutLimit}
+	stdout := &limitedBuffer{limit: defaultMaxStdoutBytes}
 	cmd.Stdout = stdout
 
 	if err := cmd.Start(); err != nil {
+		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			return CommandResult{}, &errs.TimeoutError{Command: args[0], Err: context.DeadlineExceeded}
+		}
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return CommandResult{}, context.Canceled
 		}
 		return CommandResult{}, fmt.Errorf("failed to run %s: %w", args[0], err)
 	}
-	stopWatcher := startProcessGroupWatcher(runCtx, cmd.Process.Pid, grace, nil)
+	_, stopWatcher := startProcessGroupWatcher(runCtx, cmd.Process.Pid, grace, nil)
 	err := cmd.Wait()
 	if errors.Is(err, exec.ErrWaitDelay) {
 		killProcessGroup(cmd)
@@ -277,6 +288,9 @@ func runWithStdoutPrefix(ctx, runCtx context.Context, cmd *exec.Cmd, name string
 		return CommandResult{}, fmt.Errorf("failed to open stdout pipe for %s: %w", name, err)
 	}
 	if err := cmd.Start(); err != nil {
+		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			return CommandResult{}, &errs.TimeoutError{Command: name, Err: context.DeadlineExceeded}
+		}
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return CommandResult{}, context.Canceled
 		}
@@ -286,7 +300,7 @@ func runWithStdoutPrefix(ctx, runCtx context.Context, cmd *exec.Cmd, name string
 	closePipe := func() {
 		closeOnce.Do(func() { _ = pipe.Close() })
 	}
-	stopWatcher := startProcessGroupWatcher(runCtx, cmd.Process.Pid, grace, closePipe)
+	disablePipeClose, stopWatcher := startProcessGroupWatcher(runCtx, cmd.Process.Pid, grace, closePipe)
 	buf := make([]byte, opts.StopAfterStdoutBytes)
 	n, readErr := io.ReadFull(pipe, buf)
 	if readErr == nil {
@@ -294,7 +308,7 @@ func runWithStdoutPrefix(ctx, runCtx context.Context, cmd *exec.Cmd, name string
 		stopWatcher()
 		_ = cmd.Wait()
 		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-			return CommandResult{}, &errs.TimeoutError{Command: name}
+			return CommandResult{}, &errs.TimeoutError{Command: name, Err: context.DeadlineExceeded}
 		}
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return CommandResult{}, context.Canceled
@@ -310,7 +324,8 @@ func runWithStdoutPrefix(ctx, runCtx context.Context, cmd *exec.Cmd, name string
 		_ = cmd.Wait()
 		return CommandResult{}, fmt.Errorf("failed to read stdout from %s: %w", name, readErr)
 	}
-	closeOnce.Do(func() {})
+	// Prevent the watcher from closing the pipe concurrently with cmd.Wait while keeping SIGKILL active.
+	disablePipeClose()
 	waitErr := cmd.Wait()
 	if errors.Is(waitErr, exec.ErrWaitDelay) {
 		killProcessGroup(cmd)
@@ -328,7 +343,7 @@ func finalizeRunResult(ctx, runCtx context.Context, name, stdoutStr, stderrStr s
 		return res, nil
 	}
 	if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-		return CommandResult{}, &errs.TimeoutError{Command: name}
+		return CommandResult{}, &errs.TimeoutError{Command: name, Err: context.DeadlineExceeded}
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return CommandResult{}, context.Canceled
@@ -348,11 +363,7 @@ func finalizeRunResult(ctx, runCtx context.Context, name, stdoutStr, stderrStr s
 
 func formatExitFailure(name string, res CommandResult) string {
 	msg := "command failed (" + strconv.Itoa(res.ReturnCode) + "): " + name
-	detail := DiagnosticLine(res.Stderr, 160)
-	if detail == "" {
-		detail = DiagnosticLine(res.Stdout, 160)
-	}
-	if detail != "" {
+	if detail := res.Diagnostic(160); detail != "" {
 		return msg + ": " + detail
 	}
 	return msg
@@ -397,6 +408,9 @@ func (r OSRunner) Interactive(ctx context.Context, args []string, opts Interacti
 		}
 	}
 	if err := cmd.Start(); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return 1, &errs.TimeoutError{Command: args[0], Err: context.DeadlineExceeded}
+		}
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return 130, context.Canceled
 		}
@@ -404,7 +418,7 @@ func (r OSRunner) Interactive(ctx context.Context, args []string, opts Interacti
 	}
 	var stopWatcher func()
 	if detached {
-		stopWatcher = startProcessGroupWatcher(ctx, cmd.Process.Pid, grace, nil)
+		_, stopWatcher = startProcessGroupWatcher(ctx, cmd.Process.Pid, grace, nil)
 	}
 	err := cmd.Wait()
 	if detached && errors.Is(err, exec.ErrWaitDelay) {
@@ -415,6 +429,9 @@ func (r OSRunner) Interactive(ctx context.Context, args []string, opts Interacti
 	}
 	if err == nil {
 		return 0, nil
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return 1, &errs.TimeoutError{Command: args[0], Err: context.DeadlineExceeded}
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return 130, context.Canceled

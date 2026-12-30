@@ -23,7 +23,7 @@ func verdictTone(verdict string) string {
 		return "pass"
 	case "REVISE":
 		return "warn"
-	case "BLOCK":
+	case "BLOCK", "ERROR":
 		return "fail"
 	default:
 		return "dim"
@@ -189,7 +189,11 @@ func writeMultiReviewText(state *app.State, overall string, agentReports []Agent
 	summaryRows := make([][]string, len(agentReports))
 	var combinedRows [][]string
 	for i, ar := range agentReports {
-		summaryRows[i] = []string{ar.Agent, ar.Verdict, strconv.Itoa(len(ar.Findings)), ar.Summary}
+		summary := ar.Summary
+		if ar.Error != "" {
+			summary = ar.Error
+		}
+		summaryRows[i] = []string{ar.Agent, ar.Verdict, strconv.Itoa(len(ar.Findings)), summary}
 		for _, f := range ar.Findings {
 			combinedRows = append(combinedRows, []string{ar.Agent, f.Severity, f.ID, f.Loc, f.Conf, f.Issue})
 		}
@@ -217,9 +221,10 @@ func writeMultiReviewText(state *app.State, overall string, agentReports []Agent
 
 type dryRunReport struct {
 	Mode            string     `json:"mode"`
+	Harness         string     `json:"harness"`
 	ReviewMode      string     `json:"review_mode"`
 	Cwd             string     `json:"cwd"`
-	Model           string     `json:"model"`
+	Model           string     `json:"model,omitempty"`
 	Effort          string     `json:"effort,omitempty"`
 	Timeout         string     `json:"timeout"`
 	Agents          []string   `json:"agents"`
@@ -237,16 +242,21 @@ func writeDryRunOutput(state *app.State, opts Options, rep dryRunReport) error {
 	w := state.Stdout
 	color := state.UseColor(w)
 	lines := [][2]string{
+		{"harness", rep.Harness},
 		{"mode", rep.ReviewMode},
-		{"model", rep.Model},
-		{"timeout", rep.Timeout},
-		{"agents", strings.Join(rep.Agents, ", ")},
-		{"evidence", fmt.Sprintf("%d bytes", rep.EvidenceBytes)},
-		{"commands", fmt.Sprintf("%d planned agy invocation(s)", len(rep.Commands))},
+	}
+	if rep.Model != "" {
+		lines = append(lines, [2]string{"model", rep.Model})
 	}
 	if rep.Effort != "" {
-		lines = append(lines[:2], append([][2]string{{"effort", rep.Effort}}, lines[2:]...)...)
+		lines = append(lines, [2]string{"effort", rep.Effort})
 	}
+	lines = append(lines,
+		[2]string{"timeout", rep.Timeout},
+		[2]string{"agents", strings.Join(rep.Agents, ", ")},
+		[2]string{"evidence", fmt.Sprintf("%d bytes", rep.EvidenceBytes)},
+		[2]string{"commands", fmt.Sprintf("%d planned %s invocation(s)", len(rep.Commands), rep.Harness)},
+	)
 	if rep.Base != "" {
 		lines = append(lines, [2]string{"base", rep.Base})
 	}

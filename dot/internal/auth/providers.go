@@ -48,7 +48,7 @@ func OneOffScopes(grants, configured []string, expand func(string) string, valid
 }
 
 func warnPlaintext(s *app.State, entry *GitHubEntry) {
-	if GitHubTokenPlaintext(entry) && !GitHubPlaintextHeadlessOK(entry) {
+	if GitHubTokenPlaintext(entry) && !GitHubPlaintextHeadlessOK(entry, s.Getenv) {
 		notice(s, "Warning: the GitHub token is stored in plaintext hosts.yml; unlock the system keyring, then run gh auth logout and dot login github to move it to the keyring.", "warn")
 	}
 }
@@ -59,46 +59,67 @@ func tightenWorkspaceDir(s *app.State, dir string, unlinkNames []string) {
 	}
 }
 
-func planWorkspace(s *app.State, grants []string) ([][]string, []string, error) {
+type authPlan struct {
+	cmds         [][]string
+	extra        []string
+	scopes       []string
+	removeScopes []string
+}
+
+func planWorkspace(s *app.State, grants []string) (authPlan, error) {
 	cfg, err := s.Config()
 	if err != nil {
-		return nil, nil, err
+		return authPlan{}, err
 	}
 	configured := cfg.Auth.Workspace.Scopes()
 	extra, err := OneOffScopes(grants, configured, policy.ExpandGoogleScope, policy.IsValidGoogleScope, policy.WorkspaceForbiddenScopes)
 	if err != nil {
-		return nil, nil, err
+		return authPlan{}, err
 	}
 	all := append(slices.Clone(configured), extra...)
 	if len(all) > policy.WorkspaceScopeLimit {
-		return nil, nil, fmt.Errorf("workspace login would request %d scopes, exceeding the %d-scope limit", len(all), policy.WorkspaceScopeLimit)
+		return authPlan{}, fmt.Errorf("workspace login would request %d scopes, exceeding the %d-scope limit", len(all), policy.WorkspaceScopeLimit)
 	}
 	cmd := []string{"gws", "auth", "login", "--scopes", strings.Join(all, ",")}
-	return [][]string{cmd}, extra, nil
+	return authPlan{cmds: [][]string{cmd}, extra: extra, scopes: all}, nil
 }
 
-func planGitHub(grants []string, reconcile bool) ([][]string, []string, error) {
+func planGitHub(s *app.State, grants []string, reconcile bool, observedRemove []string) (authPlan, error) {
 	var extra []string
 	var err error
 	if !reconcile {
 		extra, err = OneOffScopes(grants, policy.GitHubScopes, nil, nil, policy.GitHubForbiddenScopes)
 		if err != nil {
-			return nil, nil, err
+			return authPlan{}, err
 		}
 	}
 	scopes := append(slices.Clone(policy.GitHubScopes), extra...)
-	removeList := slices.Clone(policy.GitHubRemoveScopes)
-	if !reconcile {
-		removeList = slices.Sorted(maps.Keys(policy.GitHubForbiddenScopes))
+	removeSet := make(map[string]struct{}, len(policy.GitHubForbiddenScopes)+len(observedRemove))
+	for bad := range policy.GitHubForbiddenScopes {
+		removeSet[bad] = struct{}{}
 	}
-	web := []string{"gh", "auth", "login", "--hostname", GitHubHost, "--scopes", strings.Join(scopes, ","), "--web", "--clipboard"}
-	refresh := []string{"gh", "auth", "refresh", "--hostname", GitHubHost, "--scopes", strings.Join(scopes, ","), "--clipboard", "--remove-scopes", strings.Join(removeList, ",")}
-	return [][]string{web, refresh}, extra, nil
+	if reconcile {
+		for _, sc := range observedRemove {
+			removeSet[sc] = struct{}{}
+		}
+	}
+	removeList := slices.Sorted(maps.Keys(removeSet))
+	headless := s != nil && IsHeadlessSSH(s.Getenv)
+	web := []string{"gh", "auth", "login", "--hostname", GitHubHost, "--scopes", strings.Join(scopes, ","), "--web"}
+	refresh := []string{"gh", "auth", "refresh", "--hostname", GitHubHost, "--scopes", strings.Join(scopes, ",")}
+	if !headless {
+		web = append(web, "--clipboard")
+		refresh = append(refresh, "--clipboard")
+	}
+	if len(removeList) > 0 {
+		refresh = append(refresh, "--remove-scopes", strings.Join(removeList, ","))
+	}
+	return authPlan{cmds: [][]string{web, refresh}, extra: extra, scopes: scopes, removeScopes: removeList}, nil
 }
 
-func planGCP() [][]string {
+func planGCP(s *app.State) [][]string {
 	var browserFlag []string
-	if IsHeadlessSSH() {
+	if IsHeadlessSSH(s.Getenv) {
 		browserFlag = []string{"--no-launch-browser"}
 	}
 	cliCmd := append([]string{"gcloud", "auth", "login"}, browserFlag...)
@@ -107,11 +128,12 @@ func planGCP() [][]string {
 }
 
 func loginWorkspace(ctx context.Context, s *app.State, force bool, grants []string) error {
-	cmds, extra, err := planWorkspace(s, grants)
+	plan, err := planWorkspace(s, grants)
 	if err != nil {
 		return err
 	}
-	if err := rejectEnv([]string{"GOOGLE_WORKSPACE_CLI_TOKEN", "GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE"}, "external Workspace credentials override stored OAuth; unset GOOGLE_WORKSPACE_CLI_TOKEN or GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE before using dot login workspace"); err != nil {
+	cmds, extra := plan.cmds, plan.extra
+	if err := rejectEnv(s, []string{"GOOGLE_WORKSPACE_CLI_TOKEN", "GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE"}, "external Workspace credentials override stored OAuth; unset GOOGLE_WORKSPACE_CLI_TOKEN or GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE before using dot login workspace"); err != nil {
 		return err
 	}
 	if !force {
@@ -130,18 +152,18 @@ func loginWorkspace(ctx context.Context, s *app.State, force bool, grants []stri
 	if err := requireTTY(s, "gws"); err != nil {
 		return err
 	}
-	if IsHeadlessSSH() {
+	if IsHeadlessSSH(s.Getenv) {
 		notice(s, "Headless SSH detected: if OAuth redirects to localhost:<PORT>, run `curl -fsS '<URL>'` on this host.", "warn")
 	}
 	home, err := s.ResolveHome()
 	if err != nil {
 		return err
 	}
-	fallback := ""
-	if os.Getenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR") == "" {
-		fallback = filepath.Join(home, ".config", "gws")
+	defaultGWS := filepath.Join(home, ".config", "gws")
+	if xdg := strings.TrimSpace(s.Getenv("XDG_CONFIG_HOME")); xdg != "" && filepath.IsAbs(xdg) && fsx.IsRealHomeWith(home, s.Getenv) {
+		defaultGWS = filepath.Join(xdg, "gws")
 	}
-	configDir := fsx.EnvPath("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", fallback, home)
+	configDir := fsx.EnvPathWith("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", defaultGWS, home, s.Getenv)
 	if err := fsx.RejectSymlinkPath(configDir, home, "Workspace config directory"); err != nil {
 		return err
 	}
@@ -152,7 +174,7 @@ func loginWorkspace(ctx context.Context, s *app.State, force bool, grants []stri
 	if err != nil {
 		return fmt.Errorf("workspace config directory must be owner-only (chmod 700): %w", err)
 	}
-	if uint64(dirSt.Mode&0o7777)&^0o700 != 0 {
+	if dirSt.Mode&0o7777 != 0o700 {
 		if cerr := unix.Fchmod(dirFD, 0o700); cerr != nil {
 			_ = unix.Close(dirFD)
 			return fmt.Errorf("could not secure Workspace config directory (chmod 700): %w", cerr)
@@ -166,8 +188,6 @@ func loginWorkspace(ctx context.Context, s *app.State, force bool, grants []stri
 	}
 	tightenWorkspaceDir(s, configDir, []string{"token_cache.json", "sa_token_cache.json"})
 	ready, err := WorkspaceReady(ctx, s, extra)
-	// `gws auth status` can recreate token_cache.json under default umask.
-	tightenWorkspaceDir(s, configDir, nil)
 	if err != nil {
 		return err
 	}
@@ -181,11 +201,12 @@ func loginWorkspace(ctx context.Context, s *app.State, force bool, grants []stri
 }
 
 func loginGitHub(ctx context.Context, s *app.State, force bool, grants []string, reconcile bool) error {
-	cmds, extra, err := planGitHub(grants, reconcile)
+	plan, err := planGitHub(s, grants, reconcile, nil)
 	if err != nil {
 		return err
 	}
-	if err := rejectEnv([]string{"GH_TOKEN", "GITHUB_TOKEN"}, "an environment token controls GitHub authentication; update or unset it first"); err != nil {
+	cmds, extra := plan.cmds, plan.extra
+	if err := rejectEnv(s, []string{"GH_TOKEN", "GITHUB_TOKEN"}, "an environment token controls GitHub authentication; update or unset it first"); err != nil {
 		return err
 	}
 	var entry *GitHubEntry
@@ -213,12 +234,18 @@ func loginGitHub(ctx context.Context, s *app.State, force bool, grants []string,
 			return err
 		}
 	}
-	ready, err := GitHubReady(entry, reconcile, extra)
+	diff, err := GitHubScopeDiff(entry, reconcile, extra)
 	if err != nil {
 		return err
 	}
+	ready := entry != nil && !diff.HasGap()
 	if !ready {
-		if err := executeInteractive(ctx, s, cmds[1]); err != nil {
+		observedRemove := append(slices.Clone(diff.Excess), diff.Forbidden...)
+		refreshPlan, perr := planGitHub(s, grants, reconcile, observedRemove)
+		if perr != nil {
+			return perr
+		}
+		if err := executeInteractive(ctx, s, refreshPlan.cmds[1]); err != nil {
 			return err
 		}
 		entry, _, err = GitHubStatus(ctx, s)
@@ -241,8 +268,8 @@ func loginGitHub(ctx context.Context, s *app.State, force bool, grants []string,
 }
 
 func loginGCP(ctx context.Context, s *app.State, force bool) error {
-	cmds := planGCP()
-	if err := rejectEnv([]string{"GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", "CLOUDSDK_AUTH_ACCESS_TOKEN"}, "external credentials override Google Cloud or ADC; repair or unset the override before OAuth login"); err != nil {
+	cmds := planGCP(s)
+	if err := rejectEnv(s, []string{"GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", "CLOUDSDK_AUTH_ACCESS_TOKEN"}, "external credentials override Google Cloud or ADC; repair or unset the override before OAuth login"); err != nil {
 		return err
 	}
 	cliOK, adcOK := false, false

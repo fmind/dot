@@ -1,46 +1,29 @@
 ---
 name: cloud-run
-description: "Deploy private Go and Python services to Cloud Run via Artifact Registry and OIDC."
+description: "Deploy private Go and Python services, jobs, and workers to Cloud Run via Artifact Registry and WIF."
 ---
 
 # Cloud Run Deployment
 
-Deploy Go and Python services via one `@sha256:` digest, private IAM, keyless OIDC CD, and dedicated runtime SAs.
+Deploy Go and Python services via one `@sha256:` digest, private IAM, keyless WIF CD, and dedicated runtime SAs.
 
-[containerize](../../../infra/references/containerize/GUIDE.md) owns images, [bootstrap](bootstrap.md) owns APIs/AR/SAs/WIF, and [gcloud](../../SKILL.md) owns identity.
+[containerize](../../../infra/references/containerize.md) owns images, [bootstrap](bootstrap.md) owns APIs/AR/SAs/WIF, and [gcloud](../../SKILL.md) owns identity.
 
 ## Workflow
 
 ### 1. Bootstrap, pin tools, and validate locally
 
-- Run [bootstrap.md](bootstrap.md) once, using [service.yaml](templates/service.yaml) (`GOMEMLIMIT` ~80% for Go) or [opentofu](../../../infra/references/opentofu/GUIDE.md).
-- Pin `cosign` and `trivy` (`mise use --pin cosign trivy && mise lock`), pass `mise run all`, and build/scan locally per [containerize](../../../infra/references/containerize/GUIDE.md).
+- Run [bootstrap](bootstrap.md) once, using [service.yaml](../../templates/cloud-run/service.yaml) (`GOMEMLIMIT` ~80% for Go) or [opentofu](../../../infra/references/opentofu.md).
+- Pin `trivy` in `mise.toml`, pass `mise run all`, and build/scan locally per [containerize](../../../infra/references/containerize.md).
 
-### 2. Push, scan, sign, and deploy privately
+### 2. Push, scan, and deploy privately
 
-- Auth Docker (`gcloud auth configure-docker "<region>-docker.pkg.dev" --quiet`) and push one `@sha256:` digest (or `ko build --bare --platform=linux/amd64` for Go).
-- Run Trivy vuln+secret, CycloneDX SBOM, and [cosign](../../../infra/references/cosign.md#release-sequence) on that digest.
-- Pin numeric secret versions (never `latest`). Cloud Run injects `PORT`.
-- Verify IAM with [verify-private.jq](templates/verify-private.jq), then probe with [probe-candidate.sh](templates/probe-candidate.sh).
-- LB-only services (`internal-and-cloud-load-balancing`) return `404` on direct `*.run.app` URLs, so probe via the LB or internal runner instead.
-
-```bash
-PROJECT="<project>" REGION="<region>" SERVICE="<slug>"
-DEPLOY_SA="${SERVICE}-deployer@${PROJECT}.iam.gserviceaccount.com"
-gcloud run deploy "$SERVICE" --project="$PROJECT" --image="$IMAGE" --region="$REGION" \
-  --service-account="${SERVICE}-runtime@${PROJECT}.iam.gserviceaccount.com" \
-  --set-env-vars=HOST=0.0.0.0,ENVIRONMENT=production \
-  --no-traffic --tag=candidate --invoker-iam-check --no-allow-unauthenticated
-gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format=json > tmp/service.json
-gcloud run services get-iam-policy "$SERVICE" --project "$PROJECT" --region "$REGION" --format=json > tmp/service-iam.json
-gcloud projects get-iam-policy "$PROJECT" --format=json > tmp/project-iam.json
-jq -ern -f .github/scripts/verify-private.jq \
-  --arg mode verify --arg service "$SERVICE" \
-  --slurpfile svc tmp/service.json --slurpfile svc_iam tmp/service-iam.json --slurpfile proj_iam tmp/project-iam.json
-jq -ern -f .github/scripts/verify-private.jq \
-  --arg mode resolve --arg tag candidate --slurpfile svc tmp/service.json > tmp/candidate.env
-bash .github/scripts/probe-candidate.sh --check-unauth --audience "$SERVICE_URL" --impersonate-service-account "$DEPLOY_SA" "$CANDIDATE_URL"
-```
+- Auth Docker (`gcloud auth configure-docker "<region>-docker.pkg.dev" --quiet`), push one `@sha256:` digest, and scan with Trivy.
+- Deploy privately with `--no-traffic --tag=candidate --invoker-iam-check --no-allow-unauthenticated`.
+- Pin numeric secret versions (never `latest`), noting Cloud Run injects `PORT`.
+- Verify service IAM rejects `allUsers`/`allAuthenticatedUsers`.
+- Probe `/health` unauthenticated (`401`/`403`), then authenticated (`200`) with an identity token passed on stdin (`curl -K -`).
+- Note that LB-only services (`internal-and-cloud-load-balancing`) return `404` on direct `*.run.app` URLs.
 
 ### 3. Seed a runtime secret when authorized
 
@@ -56,10 +39,8 @@ bash .github/scripts/probe-candidate.sh --check-unauth --audience "$SERVICE_URL"
 
 ### 4. Wire CD, promote, and roll back
 
-- Validate `IMAGE_REF` matches `@sha256:[0-9a-f]{64}$` and keep `deploy` out of hooks.
-- Copy [deploy.yml](templates/deploy.yml) into `.github/workflows/cd.yml` plus [verify-private.jq](templates/verify-private.jq) and [probe-candidate.sh](templates/probe-candidate.sh) into `.github/scripts/`.
-- Create the service once manually (`--no-traffic` fails on new services).
-- Set `GCP_*`, `CLOUDRUN_SERVICE`, and `ENABLE_DEPLOY_CLOUDRUN=true`, align `gcloud_version`, and keep `ci` on `permissions: contents: read` ([ci-cd](../../../github/references/ci-cd/GUIDE.md)).
+- Copy [deploy.yml](../../templates/cloud-run/deploy.yml) into `.github/workflows/cd.yml` and run `arbitre update --apply`.
+- Create the service once manually (`--no-traffic` fails on brand-new services) and configure the repository `vars.*` declared in `deploy.yml`.
 - Report ready revision, `@sha256:` digest, pinned secret versions, runtime SA, traffic split, and rollback revision.
 
 ```bash
@@ -71,12 +52,15 @@ gcloud run services update-traffic "$SERVICE" --project "$PROJECT" --region "$RE
 
 ## Batch Jobs and Worker Pools
 
-Run jobs or background AI agents on the same `@sha256:` digest, runtime SA, and pinned secrets. Schedule jobs via Cloud Scheduler OIDC with `roles/run.invoker`.
+Run Go or Python migration jobs, batch jobs, or workers on the same `@sha256:` digest, runtime SA, and pinned secrets.
+
+Schedule jobs via Cloud Scheduler OIDC with `roles/run.invoker`.
 
 ```bash
+# Go migration or one-shot worker job (use --command=alembic --args=upgrade,head on Python):
 gcloud run jobs deploy <job> --project=<project> --region=<region> \
   --image=<registry>/<slug>@sha256:<digest> --service-account=<runtime-sa> \
-  --max-retries=1 --task-timeout=15m --command=alembic --args=upgrade,head
+  --max-retries=1 --task-timeout=15m --args=migrate
 gcloud run jobs execute <job> --project=<project> --region=<region> --wait
 gcloud run worker-pools deploy <worker> --project=<project> --region=<region> \
   --image=<registry>/<slug>@sha256:<digest> --service-account=<runtime-sa>
@@ -84,8 +68,8 @@ gcloud run worker-pools deploy <worker> --project=<project> --region=<region> \
 
 ## Gotchas
 
-- **Zero-Trust controls**: Scope `roles/run.invoker` narrowly, use `--iap` for browsers, Direct VPC Egress, `--binary-authorization=default`, and VPC Service Controls.
-- Front public load balancers with Cloud Armor per [networking-edge](../networking-edge/GUIDE.md).
-- **Co-location and pools**: Keep Cloud Run and Artifact Registry in the same project and region (WIF stays `global`).
-- Keep `max_instances * (pool_size + max_overflow)` under `max_connections` minus admin headroom.
-- **Scaling and spend caps**: Keep `minScale: 0` unless cold starts justify spend, and propose a Cloud Billing [spend cap](https://docs.cloud.google.com/billing/docs/how-to/budgets-spend-caps) (lags slightly, halts Cloud Run).
+- **Zero-Trust controls**: Scope `roles/run.invoker` narrowly and use native `--iap` for internal browser apps (zero LB spend).
+- **Public edge**: Front public domains with Cloud Armor per [production-hardening](../production-hardening.md).
+- **Co-location**: Keep Cloud Run and Artifact Registry in the same project and region (WIF stays `global`).
+- **Connection pools**: Keep `max_instances * (pool_size + max_overflow)` under DB `max_connections`.
+- **Scaling and spend caps**: Keep `minScale: 0` unless cold starts justify spend, and pair Cloud Billing budgets with spend caps ([docs](https://docs.cloud.google.com/billing/docs/how-to/budgets-spend-caps)).

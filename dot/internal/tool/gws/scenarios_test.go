@@ -10,9 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 
-	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/runctx"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
 	"github.com/fmind/dot/dot/internal/tool/gws"
@@ -33,7 +34,7 @@ func TestDriveUploadDryRunAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, errBuf bytes.Buffer
-	st := app.New(tmp, true, strings.NewReader(""), &out, &errBuf)
+	st := runctx.New(true, strings.NewReader(""), &out, &errBuf)
 	st.Runner = &testkit.FakeRunner{
 		WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "gws" },
 		RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
@@ -102,7 +103,7 @@ func TestDriveUploadCreateUpdateAndVerify(t *testing.T) {
 
 	var out bytes.Buffer
 	calls := 0
-	st := app.New(tmp, true, strings.NewReader(""), &out, &bytes.Buffer{})
+	st := runctx.New(true, strings.NewReader(""), &out, &bytes.Buffer{})
 	st.Runner = &testkit.FakeRunner{
 		WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "gws" },
 		RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
@@ -510,7 +511,7 @@ func TestDriveUploadSafetyRejectionsAndErrors(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			st := app.New(tmp, true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+			st := runctx.New(true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
 			st.Runner = &testkit.FakeRunner{
 				WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "gws" },
 				RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
@@ -545,116 +546,49 @@ func TestDriveUploadRetriesTransientStdoutErrorWithStderrWarning(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := md5Hex(pdfBytes)
-	calls := 0
-	st := app.New(tmp, true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
-	st.Runner = &testkit.FakeRunner{
-		WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "gws" },
-		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
-			calls++
-			switch args[3] {
-			case "list":
-				if calls == 1 {
-					return runner.CommandResult{
-						ReturnCode: 1,
-						Stdout:     `{"error":{"message":"HTTP request failed"}}`,
-						Stderr:     "warning: retrying connection\n",
-					}, nil
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		st := runctx.New(true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+		st.Runner = &testkit.FakeRunner{
+			WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "gws" },
+			RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+				calls++
+				switch args[3] {
+				case "list":
+					if calls == 1 {
+						return runner.CommandResult{
+							ReturnCode: 1,
+							Stdout:     `{"error":{"message":"HTTP request failed"}}`,
+							Stderr:     "warning: retrying connection\n",
+						}, nil
+					}
+					return runner.CommandResult{Stdout: `{"files":[]}`}, nil
+				case "create":
+					return runner.CommandResult{Stdout: `{"id":"file_12345678"}`}, nil
+				default:
+					b, err := json.Marshal(map[string]any{
+						"id": "file_12345678", "name": "retry.pdf", "mimeType": "application/pdf",
+						"trashed": false, "md5Checksum": digest, "size": len(pdfBytes),
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					return runner.CommandResult{Stdout: string(b)}, nil
 				}
-				return runner.CommandResult{Stdout: `{"files":[]}`}, nil
-			case "create":
-				return runner.CommandResult{Stdout: `{"id":"file_12345678"}`}, nil
-			default:
-				b, err := json.Marshal(map[string]any{
-					"id": "file_12345678", "name": "retry.pdf", "mimeType": "application/pdf",
-					"trashed": false, "md5Checksum": digest, "size": len(pdfBytes),
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				return runner.CommandResult{Stdout: string(b)}, nil
-			}
-		},
-	}
-	if err := gws.RunDriveUpload(t.Context(), st, gws.DriveUploadOptions{
-		Source:         pdf,
-		DriveFolder:    "folder_12345678",
-		HasDriveFolder: true,
-		AsJSON:         true,
-	}); err != nil {
-		t.Fatalf("expected transient retry to succeed: %v", err)
-	}
-	if calls != 4 {
-		t.Fatalf("expected 4 calls, got %d", calls)
-	}
-}
-
-func TestChatPreservesUnicodeMarkdownAndRejectsBroken(t *testing.T) {
-	t.Parallel()
-	text := "*Update*\n- Médéric 😀\n`$(touch SHOULD_NOT_EXIST)` and `**kwargs`\n```\n# literal **code**\n```\n"
-	var out bytes.Buffer
-	st := app.New("", true, strings.NewReader(text), &out, &bytes.Buffer{})
-	if err := gws.RunChatBody(st, gws.ChatOptions{Input: "-", Syntax: "chat", Thread: "spaces/example/threads/topic", HasThread: true}); err != nil {
-		t.Fatal(err)
-	}
-	var got struct {
-		Text         string `json:"text"`
-		MarkupSyntax string `json:"markupSyntax"`
-		Thread       struct {
-			Name string `json:"name"`
-		} `json:"thread"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Text != text || got.MarkupSyntax != "MARKUP_SYNTAX_CHAT" || got.Thread.Name != "spaces/example/threads/topic" {
-		t.Fatalf("unexpected chat body: %+v", got)
-	}
-
-	mdText := "# Title\n\n## Section\n\n### Details\n\n**Ready** [Read](https://example.com)\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n"
-	out.Reset()
-	st = app.New("", true, strings.NewReader(mdText), &out, &bytes.Buffer{})
-	if err := gws.RunChatBody(st, gws.ChatOptions{Input: "-", Syntax: "markdown"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Text != mdText || got.MarkupSyntax != "MARKUP_SYNTAX_MARKDOWN" {
-		t.Fatalf("unexpected markdown chat body: %+v (err=%v)", got, err)
-	}
-
-	cases := []struct {
-		name, text, syntax, thread, diag string
-		hasThread, wantUsage             bool
-	}{
-		{"empty", " \n", "chat", "", "empty", false, false},
-		{"heading", "# Heading\n", "chat", "", "bold label", false, false},
-		{"deep-heading", "#### Deep heading\n", "markdown", "", "3 heading levels", false, false},
-		{"table", "| A | B |\n| --- | --- |\n", "chat", "", "table", false, false},
-		{"bold", "**bold**", "chat", "", "--syntax markdown", false, false},
-		{"link", "[link](https://example.com)", "chat", "", "--syntax markdown", false, false},
-		{"lang-fence", "```python\npass\n```", "chat", "", "language label", false, false},
-		{"trailing-fence", "```\npass\n```extra", "chat", "", "fence", false, false},
-		{"tilde-fence", "~~~python\npass\n~~~", "chat", "", "fence", false, false},
-		{"unclosed-fence", "```\nmissing end", "chat", "", "close", false, false},
-		{"oversized", strings.Repeat("😀", 7501), "chat", "", "30000-byte", false, false},
-		{"empty-thread", "Ready", "chat", "", "thread", true, true},
-		{"wrong-thread", "Ready", "chat", "spaces/example/messages/wrong", "thread", true, true},
-		{"query-thread", "Ready", "chat", "spaces/a/threads/b?x=1", "thread", true, true},
-		{"dot-thread", "Hello", "chat", "spaces/a/threads/.", "thread", true, true},
-		{"dotdot-thread", "Hello", "chat", "spaces/a/threads/..", "thread", true, true},
-		{"oversized-bytes", strings.Repeat("x", 35000), "chat", "", "30000-byte", false, false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			st := app.New("", true, strings.NewReader(tc.text), &bytes.Buffer{}, &bytes.Buffer{})
-			err := gws.RunChatBody(st, gws.ChatOptions{Input: "-", Syntax: tc.syntax, Thread: tc.thread, HasThread: tc.hasThread})
-			if err == nil || !strings.Contains(err.Error(), tc.diag) {
-				t.Fatalf("expected error containing %q, got %v", tc.diag, err)
-			}
-			if _, isUsage := errors.AsType[*errs.UsageError](err); isUsage != tc.wantUsage {
-				t.Fatalf("isUsage=%v want %v (err=%v)", isUsage, tc.wantUsage, err)
-			}
-		})
-	}
+			},
+		}
+		if err := gws.RunDriveUpload(t.Context(), st, gws.DriveUploadOptions{
+			Source:         pdf,
+			DriveFolder:    "folder_12345678",
+			HasDriveFolder: true,
+			AsJSON:         true,
+		}); err != nil {
+			t.Fatalf("expected transient retry to succeed: %v", err)
+		}
+		if calls != 4 {
+			t.Fatalf("expected 4 calls, got %d", calls)
+		}
+	})
 }
 
 func docsPara(text string) map[string]any {
@@ -672,7 +606,7 @@ func TestDocsTextExtractionChipsDropdownsSuggestionsAndErrors(t *testing.T) {
 	}
 	runDocs := func(input string) (string, error) {
 		var out bytes.Buffer
-		st := app.New("", true, strings.NewReader(input), &out, &bytes.Buffer{})
+		st := runctx.New(true, strings.NewReader(input), &out, &bytes.Buffer{})
 		err := gws.RunDocsText(st, "-")
 		return out.String(), err
 	}
@@ -804,7 +738,7 @@ func TestDocsTextExtractionChipsDropdownsSuggestionsAndErrors(t *testing.T) {
 	if err := os.WriteFile(badPath, []byte("{\"title\":\"PRIVATE \xe9\"}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st := app.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+	st := runctx.New(true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
 	if err := gws.RunDocsText(st, badPath); err == nil || err.Error() != "invalid UTF-8 in Docs input; fetch full tab content" {
 		t.Fatalf("bad UTF-8 docs error = %v", err)
 	}

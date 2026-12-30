@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/contextbudget"
 	"github.com/fmind/dot/dot/internal/errs"
@@ -25,8 +27,8 @@ func writeFile(t *testing.T, p, content string) {
 }
 
 func TestBuildReportUnicodeAndDuplicateDetection(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 
 	src := filepath.Join(home, "src")
 	proj := filepath.Join(home, "proj")
@@ -39,7 +41,7 @@ func TestBuildReportUnicodeAndDuplicateDetection(t *testing.T) {
 	writeFile(t, filepath.Join(proj, ".agents/skills/alpha/SKILL.md"), "---\nname: alpha\ndescription: Duplicate.\n---\n")
 	writeFile(t, filepath.Join(proj, ".github/agents/fmind-review-code.agent.md"), "---\nname: fmind-review-code\ndescription: Shadow.\n---\n")
 
-	rep, err := contextbudget.BuildReport(proj, "", src, home)
+	rep, err := contextbudget.BuildReport(t.Context(), proj, "", src, home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,61 +55,65 @@ func TestBuildReportUnicodeAndDuplicateDetection(t *testing.T) {
 	var out, errBuf bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &errBuf)
 	s.Home = home
-	err = contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src, Check: true, AsJSON: true, Quiet: true})
+	err = contextbudget.Run(t.Context(), s, contextbudget.Options{Project: proj, Source: src, Check: true, AsJSON: true, Quiet: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected SilentExitError(1), got %v", err)
 	}
 	if errBuf.Len() != 0 {
 		t.Fatalf("expected empty stderr on failing --check --json, got %q", errBuf.String())
 	}
-	var doc map[string]any
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+	var quietDoc contextbudget.Report
+	if err := json.Unmarshal(out.Bytes(), &quietDoc); err != nil {
 		t.Fatal(err)
 	}
-	if passed, _ := doc["passed"].(bool); passed {
+	if quietDoc.Passed {
 		t.Fatal("expected passed=false in JSON report")
 	}
-	if _, hasEntries := doc["entries"]; hasEntries {
-		t.Fatalf("expected quiet JSON report to omit entries, got %#v", doc["entries"])
+	if len(quietDoc.Entries) != 0 {
+		t.Fatalf("expected quiet JSON report to omit entries, got %+v", quietDoc.Entries)
 	}
 
 	out.Reset()
 	errBuf.Reset()
-	err = contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src, Check: true, AsJSON: true})
+	err = contextbudget.Run(t.Context(), s, contextbudget.Options{Project: proj, Source: src, Check: true, AsJSON: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 || errBuf.Len() != 0 {
 		t.Fatalf("non-quiet check --json = (err=%v, stderr=%q)", err, errBuf.String())
 	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+	var defaultDoc contextbudget.Report
+	if err := json.Unmarshal(out.Bytes(), &defaultDoc); err != nil {
 		t.Fatal(err)
 	}
-	if _, hasEntries := doc["entries"]; hasEntries {
-		t.Fatalf("expected default --json report without --details to omit entries, got %#v", doc["entries"])
+	if len(defaultDoc.Entries) != 0 {
+		t.Fatalf("expected default --json report without --details to omit entries, got %+v", defaultDoc.Entries)
 	}
 
 	out.Reset()
 	errBuf.Reset()
-	err = contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src, Check: true, AsJSON: true, Details: true})
+	err = contextbudget.Run(t.Context(), s, contextbudget.Options{Project: proj, Source: src, Check: true, AsJSON: true, Details: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 || errBuf.Len() != 0 {
 		t.Fatalf("check --json --details = (err=%v, stderr=%q)", err, errBuf.String())
 	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+	var detailsDoc contextbudget.Report
+	if err := json.Unmarshal(out.Bytes(), &detailsDoc); err != nil {
 		t.Fatal(err)
 	}
-	if entries, ok := doc["entries"].([]any); !ok || len(entries) == 0 {
-		t.Fatalf("expected --json --details report to include entries, got %#v", doc["entries"])
+	if len(detailsDoc.Entries) == 0 {
+		t.Fatalf("expected --json --details report to include entries, got %+v", detailsDoc.Entries)
+	}
+	if diff := cmp.Diff(rep.Entries, detailsDoc.Entries); diff != "" {
+		t.Fatalf("entries mismatch (-want +got):\n%s", diff)
 	}
 
-	if _, ok := errors.AsType[*errs.UsageError](contextbudget.Run(s, contextbudget.Options{Project: proj, Quiet: true, Details: true})); !ok {
+	if _, ok := errors.AsType[*errs.UsageError](contextbudget.Run(t.Context(), s, contextbudget.Options{Project: proj, Quiet: true, Details: true})); !ok {
 		t.Fatalf("expected usage error for --quiet --details")
 	}
 }
 
 func TestBuildGlobalReportIgnoresProjectAndHandlesAbsentRoots(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 
 	// Missing global roots produce zeroed passing report.
-	emptyRep, err := contextbudget.BuildGlobalReport(home)
+	emptyRep, err := contextbudget.BuildGlobalReport(t.Context(), home)
 	if err != nil {
 		t.Fatalf("BuildGlobalReport empty: %v", err)
 	}
@@ -122,7 +128,7 @@ func TestBuildGlobalReportIgnoresProjectAndHandlesAbsentRoots(t *testing.T) {
 
 	writeFile(t, filepath.Join(home, ".agents/AGENTS.md"), "# Global\n")
 	writeFile(t, filepath.Join(home, ".agents/skills/demo/SKILL.md"), "---\nname: demo\ndescription: Demo skill.\n---\n# Demo\n")
-	rep, err := contextbudget.BuildGlobalReport(home)
+	rep, err := contextbudget.BuildGlobalReport(t.Context(), home)
 	if err != nil {
 		t.Fatalf("BuildGlobalReport populated: %v", err)
 	}
@@ -169,8 +175,8 @@ func TestParseFrontmatterRejectsDuplicatesAndNesting(t *testing.T) {
 }
 
 func TestSubagentExtendsExpansionAndGlobalDedupe(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 	writeFile(t, filepath.Join(home, ".agents/skills/demo/SKILL.md"), "---\nname: demo\ndescription: Demo.\n---\n# Demo\n")
 	if err := os.MkdirAll(filepath.Join(home, ".agents/skills/nested"), 0o700); err != nil {
 		t.Fatal(err)
@@ -180,21 +186,21 @@ func TestSubagentExtendsExpansionAndGlobalDedupe(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(home, ".agents/supagents/_base.md"), "---\nname: _base\n---\nHEADER "+strings.Repeat("b", 400)+"\n{{BODY}}\nFOOTER\n")
 	writeFile(t, filepath.Join(home, ".agents/supagents/rev.md"), "---\nextends: _base\nname: rev\ndescription: Reviewer.\n---\nCHILD\n")
-	rep, err := contextbudget.BuildGlobalReport(home)
+	rep, err := contextbudget.BuildGlobalReport(t.Context(), home)
 	if err != nil {
 		t.Fatalf("BuildGlobalReport: %v", err)
 	}
 	if !rep.Passed || len(rep.Duplicates) != 0 {
 		t.Fatalf("expected symlinked skill deduped in BuildGlobalReport, got passed=%v dups=%+v", rep.Passed, rep.Duplicates)
 	}
-	if rep.Totals["global"].OnDemandSubagentFileEstimatedTokens < 100 {
-		t.Fatalf("expected expanded subagent body tokens >= 100, got %+v", rep.Totals["global"])
+	if len(rep.Entries) != 2 {
+		t.Fatalf("expected deduped Entries (1 skill + 1 subagent), got %d: %+v", len(rep.Entries), rep.Entries)
 	}
 }
 
 func TestRunTextOutputDetailsAndPassLine(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 
 	src := filepath.Join(home, "src")
 	proj := filepath.Join(home, "proj")
@@ -207,7 +213,7 @@ func TestRunTextOutputDetailsAndPassLine(t *testing.T) {
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
-	if err := contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src}); err != nil {
+	if err := contextbudget.Run(t.Context(), s, contextbudget.Options{Project: proj, Source: src}); err != nil {
 		t.Fatalf("text summary run failed: %v", err)
 	}
 	if !strings.Contains(out.String(), "SCOPE") || !strings.Contains(out.String(), "PASS") {
@@ -215,7 +221,7 @@ func TestRunTextOutputDetailsAndPassLine(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src, Details: true}); err != nil {
+	if err := contextbudget.Run(t.Context(), s, contextbudget.Options{Project: proj, Source: src, Details: true}); err != nil {
 		t.Fatalf("details run failed: %v", err)
 	}
 	if !strings.Contains(out.String(), "DISC_TOK") || !strings.Contains(out.String(), "alpha") || !strings.Contains(out.String(), "AGENTS.md") {
@@ -223,11 +229,11 @@ func TestRunTextOutputDetailsAndPassLine(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := contextbudget.Run(s, contextbudget.Options{Project: proj, Source: src, Check: true, Quiet: true}); err != nil {
+	if err := contextbudget.Run(t.Context(), s, contextbudget.Options{Project: proj, Source: src, Check: true, Quiet: true}); err != nil {
 		t.Fatalf("quiet check pass failed: %v", err)
 	}
-	if !strings.Contains(out.String(), "PASS") {
-		t.Fatalf("expected PASS line, got %q", out.String())
+	if out.Len() != 0 {
+		t.Fatalf("expected silent stdout on quiet check pass, got %q", out.String())
 	}
 
 	// Duplicate skill triggers failing text errors under --check --quiet.
@@ -235,7 +241,7 @@ func TestRunTextOutputDetailsAndPassLine(t *testing.T) {
 	var failOut bytes.Buffer
 	sErr := app.New("", true, strings.NewReader(""), &failOut, &bytes.Buffer{})
 	sErr.Home = home
-	err := contextbudget.Run(sErr, contextbudget.Options{Project: proj, Source: src, Check: true, Quiet: true})
+	err := contextbudget.Run(t.Context(), sErr, contextbudget.Options{Project: proj, Source: src, Check: true, Quiet: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected SilentExitError(1), got %v", err)
 	}
@@ -263,7 +269,7 @@ func TestWalkCatalogRejectsSymlinkDAGBomb(t *testing.T) {
 			}
 		}
 	}
-	if _, err := contextbudget.WalkCatalog(filepath.Join(root, "la"), "skill", nil, false, false); err == nil || !strings.Contains(err.Error(), "traversal limit") {
+	if _, err := contextbudget.WalkCatalog(t.Context(), filepath.Join(root, "la"), "skill", nil, false, false); err == nil || !strings.Contains(err.Error(), "traversal limit") {
 		t.Fatalf("expected traversal limit error for symlink DAG bomb, got %v", err)
 	}
 }
@@ -278,7 +284,7 @@ func TestBuildReportInvalidSourceHintForDotSubdir(t *testing.T) {
 		}
 	}
 	writeFile(t, filepath.Join(root, "dot_agents/AGENTS.md"), "# Global\n")
-	_, err := contextbudget.BuildReport(root, "", sub, root)
+	_, err := contextbudget.BuildReport(t.Context(), root, "", sub, root)
 	coded, ok := errors.AsType[*errs.CodedError](err)
 	if !ok || coded.Code != "not_found" || coded.Hint != "Pass --source .. when running with go -C dot." {
 		t.Fatalf("got err=%v, want CodedError(not_found) with go -C dot hint", err)
@@ -286,8 +292,8 @@ func TestBuildReportInvalidSourceHintForDotSubdir(t *testing.T) {
 }
 
 func TestCompiledProjectSupagentsNotFlaggedAsDuplicate(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 
 	src := filepath.Join(home, "src")
 	proj := filepath.Join(home, "proj")
@@ -299,11 +305,191 @@ func TestCompiledProjectSupagentsNotFlaggedAsDuplicate(t *testing.T) {
 	writeFile(t, filepath.Join(proj, ".agents/agents/pub-review-content.md"), "---\nname: pub-review-content\ndescription: Compiled AGY output.\n---\n")
 	writeFile(t, filepath.Join(proj, ".github/agents/pub-review-content.agent.md"), "---\nname: pub-review-content\ndescription: Compiled Copilot output.\n---\n")
 
-	rep, err := contextbudget.BuildReport(proj, "", src, home)
+	rep, err := contextbudget.BuildReport(t.Context(), proj, "", src, home)
 	if err != nil {
 		t.Fatalf("BuildReport: %v", err)
 	}
 	if !rep.Passed || len(rep.DuplicateSubagents) != 0 {
 		t.Fatalf("compiled project supagents must not trigger duplicate subagents: passed=%v dups=%+v", rep.Passed, rep.DuplicateSubagents)
+	}
+}
+
+func TestReportFailureReasons(t *testing.T) {
+	t.Parallel()
+	rep := contextbudget.Report{
+		Budgets: map[string]contextbudget.BudgetStatus{
+			"global": {LimitExclusive: 5000, EstimatedTokens: 5000, Passed: false},
+			"local":  {LimitExclusive: 5000, EstimatedTokens: 5000, Passed: false},
+		},
+		SubagentBudgets: map[string]contextbudget.BudgetStatus{
+			"global": {LimitExclusive: 2000, EstimatedTokens: 2000, Passed: false},
+			"local":  {LimitExclusive: 2000, EstimatedTokens: 2000, Passed: false},
+		},
+		Duplicates:         []contextbudget.DuplicateItem{{Name: "dup-skill"}},
+		DuplicateSubagents: []contextbudget.DuplicateItem{{Name: "dup-sub"}},
+	}
+	all := rep.FailureReasons()
+	wantAll := []string{
+		"global context 5000 >= 5000",
+		"global subagents 2000 >= 2000",
+		"local context 5000 >= 5000",
+		"local subagents 2000 >= 2000",
+		"1 duplicate skill(s)",
+		"1 duplicate subagent(s)",
+	}
+	if diff := cmp.Diff(wantAll, all); diff != "" {
+		t.Fatalf("FailureReasons() mismatch (-want +got):\n%s", diff)
+	}
+	local := rep.FailureReasons("local")
+	wantLocal := []string{
+		"context 5000 >= 5000",
+		"subagents 2000 >= 2000",
+		"1 duplicate skill(s)",
+		"1 duplicate subagent(s)",
+	}
+	if diff := cmp.Diff(wantLocal, local); diff != "" {
+		t.Fatalf("FailureReasons(local) mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestRunTextPassLineWarningsDuplicatesAndOverBudget(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	src := filepath.Join(home, "src")
+	proj := filepath.Join(home, "proj")
+	writeFile(t, filepath.Join(src, "dot_agents/AGENTS.md"), "# Global\n")
+	writeFile(t, filepath.Join(src, "skills/alpha/SKILL.md"), "---\nname: alpha\ndescription: Alpha skill.\n---\n")
+	writeFile(t, filepath.Join(src, "dot_agents/supagents/fmind-review-code.md"), "---\nname: fmind-review-code\ndescription: Review code.\n---\n")
+	writeFile(t, filepath.Join(proj, "AGENTS.md"), "# Local\n")
+
+	var out bytes.Buffer
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+
+	// Clean pass with --check (non-quiet) and -q (non-check) both render the PASS summary line.
+	for _, opts := range []contextbudget.Options{
+		{Project: proj, Source: src, Check: true},
+		{Project: proj, Source: src, Quiet: true},
+	} {
+		out.Reset()
+		if err := contextbudget.Run(t.Context(), s, opts); err != nil {
+			t.Fatalf("clean run (%+v) failed: %v", opts, err)
+		}
+		if !strings.Contains(out.String(), "PASS context <") || !strings.Contains(out.String(), "subagents <") {
+			t.Fatalf("expected PASS summary line for %+v, got %q", opts, out.String())
+		}
+	}
+
+	// Non-blocking AGENTS.md warnings appear on --check PASS line and in non-check text report.
+	writeFile(t, filepath.Join(src, "dot_agents/AGENTS.md"), strings.Repeat("g", 9000))
+	writeFile(t, filepath.Join(proj, "AGENTS.md"), strings.Repeat("l", 5000))
+	out.Reset()
+	if err := contextbudget.Run(t.Context(), s, contextbudget.Options{Project: proj, Source: src, Check: true}); err != nil {
+		t.Fatalf("warn pass --check failed: %v", err)
+	}
+	for _, want := range []string{"PASS context <", "WARN", "global AGENTS.md", "local AGENTS.md"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("warn pass --check missing %q in %q", want, out.String())
+		}
+	}
+
+	// Duplicate skill + duplicate subagent + warnings without --check/--quiet render full sections and top offenders.
+	writeFile(t, filepath.Join(proj, ".agents/skills/alpha/SKILL.md"), "---\nname: alpha\ndescription: Dup skill.\n---\n")
+	writeFile(t, filepath.Join(proj, ".agents/supagents/fmind-review-code.md"), "---\nname: fmind-review-code\ndescription: Dup subagent.\n---\n")
+	out.Reset()
+	if err := contextbudget.Run(t.Context(), s, contextbudget.Options{Project: proj, Source: src}); err != nil {
+		t.Fatalf("full duplicate/warning report failed: %v", err)
+	}
+	for _, want := range []string{"Duplicate skill names (FAIL)", "Duplicate subagent names (FAIL)", "Warnings (non-blocking)", "DISC_TOK"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("full text report missing %q in:\n%s", want, out.String())
+		}
+	}
+
+	// Over-budget context and subagent ceilings fail under --check --quiet with top offender details.
+	writeFile(t, filepath.Join(proj, "AGENTS.md"), strings.Repeat("x", 21000))
+	writeFile(t, filepath.Join(proj, ".agents/supagents/heavy.md"), "---\nname: heavy\ndescription: "+strings.Repeat("d", 8500)+"\n---\n")
+	out.Reset()
+	err := contextbudget.Run(t.Context(), s, contextbudget.Options{Project: proj, Source: src, Check: true, Quiet: true})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("over-budget --check --quiet = %v, want SilentExitError(1)", err)
+	}
+	for _, want := range []string{"Local context budget exceeded", "top agents", "Local subagent budget exceeded", "top subagent"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("over-budget output missing %q in:\n%s", want, out.String())
+		}
+	}
+}
+
+func TestReadContextInputErrors(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	invalidUTF8 := filepath.Join(dir, "invalid.md")
+	if err := os.WriteFile(invalidUTF8, []byte{0xff, 0xfe}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := contextbudget.ReadContextInput(invalidUTF8); err == nil || !strings.Contains(err.Error(), "cannot read context input") {
+		t.Fatalf("invalid UTF-8 err = %v, want cannot read context input", err)
+	}
+
+	oversized := filepath.Join(dir, "huge.md")
+	if err := os.WriteFile(oversized, make([]byte, contextbudget.MaxInputBytes+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := contextbudget.ReadContextInput(oversized); err == nil || !strings.Contains(err.Error(), "exceeds 1 MiB") {
+		t.Fatalf("oversized err = %v, want exceeds 1 MiB", err)
+	}
+
+	if _, err := contextbudget.ReadContextInput(dir); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("directory err = %v, want not a regular file", err)
+	}
+}
+
+func TestLocalAgentsLineWarning(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	src := filepath.Join(home, "src")
+	proj := filepath.Join(home, "proj")
+	// Global AGENTS.md at 90 lines stays clean (line limit applies only to local AGENTS.md).
+	writeFile(t, filepath.Join(src, "dot_agents/AGENTS.md"), strings.Repeat("g\n", 90))
+	writeFile(t, filepath.Join(src, "skills/alpha/SKILL.md"), "---\nname: alpha\ndescription: Alpha skill.\n---\n")
+
+	// Local AGENTS.md at exactly 50 lines stays warning-free.
+	writeFile(t, filepath.Join(proj, "AGENTS.md"), strings.Repeat("a\n", 50))
+	rep, err := contextbudget.BuildReport(t.Context(), proj, "", src, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Passed || rep.Totals["local"].AgentsLines != 50 || rep.Totals["global"].AgentsLines != 90 {
+		t.Fatalf("50-line local report mismatch: passed=%v localLines=%d globalLines=%d", rep.Passed, rep.Totals["local"].AgentsLines, rep.Totals["global"].AgentsLines)
+	}
+	if len(rep.Warnings) != 0 {
+		t.Fatalf("50-line local AGENTS.md should not warn, got: %v", rep.Warnings)
+	}
+
+	// Local AGENTS.md at 51 lines warns without failing --check, even when well below 1,200 tokens.
+	writeFile(t, filepath.Join(proj, "AGENTS.md"), strings.Repeat("a\n", 51))
+	rep, err = contextbudget.BuildReport(t.Context(), proj, "", src, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Passed || rep.Totals["local"].AgentsLines != 51 {
+		t.Fatalf("51-line local report should pass with 51 lines: passed=%v lines=%d", rep.Passed, rep.Totals["local"].AgentsLines)
+	}
+	if joined := strings.Join(rep.Warnings, "\n"); !strings.Contains(joined, "Local AGENTS.md is 51 lines (> 50 target)") {
+		t.Fatalf("expected 51-line warning, got: %v", rep.Warnings)
+	}
+
+	var out bytes.Buffer
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	if err := contextbudget.Run(t.Context(), s, contextbudget.Options{Project: proj, Source: src, Check: true}); err != nil {
+		t.Fatalf("51-line --check should pass with warning, got: %v", err)
+	}
+	for _, want := range []string{"PASS context <", "WARN", "local AGENTS.md 51 > 50 lines"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("--check PASS line missing %q in %q", want, out.String())
+		}
 	}
 }

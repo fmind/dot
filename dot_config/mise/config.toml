@@ -88,12 +88,12 @@ duckdb = "latest"
 eza = { version = "latest", os = ["linux"] }
 fd = "latest"
 fish = "latest"
+fnox = "latest" # Scoped secret manager across projects and workstation (replacing dot secret)
 fzf = "latest"
 gcloud = "latest"
 gh = "latest"
 go = "1.27" # Scratch Go prototyping and project toolchains
 golangci-lint = "latest" # Scratch Go linting and formatting
-gotestsum = "latest" # Formatted Go test runner across projects
 jq = "latest"
 lazygit = "latest"
 lima = { version = "latest", os = ["macos"] }

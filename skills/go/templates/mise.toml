@@ -1,0 +1,115 @@
+# :schema https://mise.jdx.dev/schema/mise.json
+# Docs: https://mise.jdx.dev/configuration.html
+# Self-contained Standard Go repository starter.
+# Add `"windows-x64"` to lockfile_platforms (and `os = ["linux", "macos"]` on Unix-only linters) for cross-OS CLI CI.
+
+[settings]
+disable_backends = ["asdf"]
+lockfile = true
+lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
+locked_require_checksum = true
+# 48h supply-chain cooldown. Temporarily set "0d" only when patching a fresh CVE.
+minimum_release_age = "2d"
+task.quiet = true
+task.run_auto_install = false
+
+# Uncomment after running `mise lock` to enforce locked installs locally and in CI.
+# [tool_config]
+# locked = true
+
+[task_config]
+dir = "{{config_root}}"
+
+[env]
+GOTOOLCHAIN = "local"
+
+[tools]
+# Scaffold selectors: resolves to latest stable versions on `mise lock` (or pin with `mise use --pin`).
+arbitre = "latest"
+betterleaks = "latest"
+dprint = "latest"
+go = "latest"
+golangci-lint = "latest"
+lefthook = "latest"
+lychee = "latest"
+# Used implicitly by arbitre (check) to lint workflow run: scripts.
+shellcheck = "latest"
+
+[tasks.all]
+description = "Run check and test in parallel, then build"
+depends = ["check", "test"]
+run = [{ task = "build" }]
+
+[tasks.build]
+description = "Compile all Go packages"
+env = { CGO_ENABLED = "0" }
+run = "go build -trimpath ./..."
+
+[tasks.check]
+description = "Run all offline static checks"
+output = "summary"
+env.BETTERLEAKS_CONFIG = ".betterleaks.toml"
+run = [
+  "golangci-lint config verify",
+  "golangci-lint fmt --diff",
+  "golangci-lint run ./...",
+  "go mod tidy -diff",
+  "go mod verify",
+  "mise lock --check",
+  "mise tasks validate",
+  "lefthook validate",
+  "dprint check",
+  "lychee --offline .",
+  "arbitre",
+  "betterleaks config check",
+  "betterleaks fs . --redact=100 --no-banner",
+]
+
+[tasks.clean]
+description = "Remove build artifacts and temporary coverage files"
+run = "rm -rf bin dist tmp coverage.out"
+
+[tasks.format]
+description = "Format Go sources, docs, and configuration files"
+run = [
+  "golangci-lint fmt",
+  "dprint fmt --allow-no-files",
+]
+
+[tasks.install]
+description = "Download Go modules and install Git hooks"
+run = [
+  "go mod download",
+  "lefthook install",
+]
+
+[tasks.secure]
+description = "Run online security, dependency, workflow, and link audits (weekly CI)"
+output = "summary"
+run = [
+  { parallel = [
+    "go tool -modfile=tools/govulncheck.mod govulncheck ./...",
+    "mise audit --no-global",
+    "arbitre --online=strict --strict-exit",
+    "lychee .",
+  ] },
+]
+
+[tasks.test]
+description = "Run the offline test suite with the race detector and coverage"
+env.TZ = "UTC"
+run = "go test -race -count=1 -shuffle=on -cover ./..."
+
+[tasks.upgrade]
+description = "Upgrade Go deps, GitHub Actions SHAs, and dprint plugins (network)"
+run = [
+  "go get -u ./...",
+  "go get -modfile=tools/govulncheck.mod -u tool",
+  "go mod tidy",
+  "arbitre update --apply",
+  "dprint config update --minimum-dependency-age P2D --yes",
+]
+
+[tasks.vuln]
+description = "Scan Go dependencies and stdlib for known vulnerabilities (network)"
+run = "go tool -modfile=tools/govulncheck.mod govulncheck ./..."

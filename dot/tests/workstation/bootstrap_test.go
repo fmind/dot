@@ -27,34 +27,87 @@ type bootstrapCall struct {
 	IgnoredMise *string  `json:"ignored_mise"`
 }
 
-func fakeBootstrapToolScript(py string) string {
-	return fmt.Sprintf(`#!%s
-import json
-import os
-from pathlib import Path
-import sys
+func appendBootstrapLog(tool string, args []string, ignoredMise *string) error {
+	logPath := os.Getenv("BOOTSTRAP_LOG")
+	data, err := json.Marshal(bootstrapCall{Tool: tool, Args: args, IgnoredMise: ignoredMise})
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	_, err = f.Write(append(data, '\n'))
+	return err
+}
 
-tool = Path(sys.argv[0]).name
-args = sys.argv[1:]
-with Path(os.environ["BOOTSTRAP_LOG"]).open("a", encoding="utf-8") as stream:
-    stream.write(json.dumps({"tool": tool, "args": args, "ignored_mise": os.environ.get("MISE_IGNORED_CONFIG_PATHS")}) + "\n")
+func stubBootstrapTool(invokedPath string, args []string) int {
+	tool := filepath.Base(invokedPath)
+	var ignored *string
+	if v, ok := os.LookupEnv("MISE_IGNORED_CONFIG_PATHS"); ok {
+		ignored = &v
+	}
+	if err := appendBootstrapLog(tool, args, ignored); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	switch {
+	case tool == "git" && len(args) >= 3 && args[0] == "clone":
+		if err := os.MkdirAll(args[len(args)-1], 0o755); err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	case tool == "mise" && slices.Contains(args, "which") && len(args) > 0 && args[len(args)-1] == "chezmoi":
+		fmt.Println(os.Getenv("FAKE_CHEZMOI_BIN"))
+	case tool == "curl":
+		if _, hasStock := os.LookupEnv("FAKE_MISE_STOCK"); !hasStock {
+			return 99
+		}
+		idx := slices.Index(args, "-o")
+		if idx < 0 || idx+1 >= len(args) || len(args) == 0 {
+			return 2
+		}
+		dest, url := args[idx+1], args[len(args)-1]
+		if err := os.WriteFile(os.Getenv("BOOTSTRAP_LOG")+".requested", []byte(url), 0o600); err != nil {
+			return 1
+		}
+		if os.Getenv("FAKE_MISE_TRUNCATED") != "" {
+			_ = os.WriteFile(dest, []byte("#!/bin/sh\n# partial"), 0o600)
+			return 18
+		}
+		payload := "#!/bin/sh\nexit 0\n"
+		if os.Getenv("FAKE_MISE_TAMPERED") != "" {
+			payload = "echo tampered\n"
+		}
+		if err := os.WriteFile(dest, []byte(payload), 0o600); err != nil {
+			return 1
+		}
+	}
+	return 0
+}
 
-if tool == "git" and len(args) >= 3 and args[0] == "clone":
-    Path(args[-1]).mkdir(parents=True)
-elif tool == "mise" and "which" in args and args[-1] == "chezmoi":
-    print(os.environ["FAKE_CHEZMOI_BIN"])
-elif tool == "curl" and "FAKE_MISE_STOCK" in os.environ:
-    dest = args[args.index("-o") + 1]
-    url = args[-1]
-    Path(f"{os.environ['BOOTSTRAP_LOG']}.requested").write_text(url, encoding="utf-8")
-    if os.environ.get("FAKE_MISE_TRUNCATED"):
-        Path(dest).write_bytes(b"#!/bin/sh\n# partial")
-        raise SystemExit(18)
-    payload = b"echo tampered\n" if os.environ.get("FAKE_MISE_TAMPERED") else b"#!/bin/sh\nexit 0\n"
-    Path(dest).write_bytes(payload)
-elif tool == "curl":
-    raise SystemExit(99)
-`, py)
+func stubBootstrapCurlFile(_ string, args []string) int {
+	if err := appendBootstrapLog("curl", args, nil); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	idx := slices.Index(args, "-o")
+	if idx < 0 || idx+1 >= len(args) || len(args) == 0 {
+		return 2
+	}
+	if err := os.WriteFile(os.Getenv("BOOTSTRAP_LOG")+".requested", []byte(args[len(args)-1]), 0o600); err != nil {
+		return 1
+	}
+	payload, err := os.ReadFile(os.Getenv("FAKE_INSTALLER_FILE"))
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := os.WriteFile(args[idx+1], payload, 0o600); err != nil {
+		return 1
+	}
+	return 0
 }
 
 type bootstrapFixture struct {
@@ -74,15 +127,13 @@ func newBootstrapFixture(tb testing.TB, miseInstalled, chezmoiInstalled bool) *b
 	stock := filepath.Join(tmp, "stock")
 	log := filepath.Join(tmp, "calls.jsonl")
 	source := filepath.Join(home, ".local", "share", "chezmoi")
-	py := testkit.RequireNativeBinary(tb, "python3")
-	script := fakeBootstrapToolScript(py)
 	for _, name := range []string{"chezmoi", "curl", "git", "mise"} {
 		inBin := (miseInstalled || name != "mise") && (chezmoiInstalled || name != "chezmoi")
 		dir := stock
 		if inBin {
 			dir = binDir
 		}
-		testkit.WriteExecutable(tb, filepath.Join(dir, name), script, 0o755)
+		testkit.WriteStub(tb, filepath.Join(dir, name), "bootstrap-tool")
 	}
 	env := []string{
 		"BOOTSTRAP_LOG=" + log,
@@ -167,10 +218,10 @@ func TestFirstInstallAndRerunUseBoundedTaskSequence(t *testing.T) {
 	ignored := filepath.Join(f.home, ".config", "mise")
 	want := []bootstrapCall{
 		{Tool: "git", Args: []string{"clone", "--", "https://github.com/fmind/dot.git", f.source}},
-		{Tool: "mise", Args: []string{"trust", "-y", f.source + "/mise.toml"}},
+		{Tool: "mise", Args: []string{"-C", f.source, "trust", "-y", f.source + "/mise.toml"}, IgnoredMise: &ignored},
 		{Tool: "chezmoi", Args: []string{"init", "--force", "--source", f.source}},
 		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}, IgnoredMise: &ignored},
-		{Tool: "mise", Args: []string{"trust", "-y", f.source + "/mise.toml"}},
+		{Tool: "mise", Args: []string{"-C", f.source, "trust", "-y", f.source + "/mise.toml"}, IgnoredMise: &ignored},
 		{Tool: "chezmoi", Args: []string{"init", "--force", "--source", f.source}},
 		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}, IgnoredMise: &ignored},
 	}
@@ -192,7 +243,7 @@ func TestFirstInstallAndRerunUseBoundedTaskSequence(t *testing.T) {
 	}
 	wantRerun := []bootstrapCall{
 		{Tool: "git", Args: []string{"-C", f.source, "pull", "--ff-only"}},
-		{Tool: "mise", Args: []string{"trust", "-y", f.source + "/mise.toml"}},
+		{Tool: "mise", Args: []string{"-C", f.source, "trust", "-y", f.source + "/mise.toml"}, IgnoredMise: &ignored},
 		{Tool: "chezmoi", Args: []string{"init", "--force", "--source", f.source}},
 		{Tool: "mise", Args: []string{"-C", f.source, "run", "install"}, IgnoredMise: &ignored},
 	}
@@ -212,7 +263,7 @@ func TestMissingChezmoiUsesLockedRepositoryInstall(t *testing.T) {
 	ignored := filepath.Join(f.home, ".config", "mise")
 	want := []bootstrapCall{
 		{Tool: "git", Args: []string{"clone", "--", "https://github.com/fmind/dot.git", f.source}},
-		{Tool: "mise", Args: []string{"trust", "-y", f.source + "/mise.toml"}},
+		{Tool: "mise", Args: []string{"-C", f.source, "trust", "-y", f.source + "/mise.toml"}, IgnoredMise: &ignored},
 		{Tool: "mise", Args: []string{"-C", f.source, "--locked", "install", "-y", "chezmoi"}, IgnoredMise: &ignored},
 		{Tool: "mise", Args: []string{"-C", f.source, "which", "chezmoi"}, IgnoredMise: &ignored},
 		{Tool: "chezmoi", Args: []string{"init", "--force", "--source", f.source}},
@@ -267,9 +318,8 @@ func TestMissingMiseIsInstalledAtTestedVersion(t *testing.T) {
 	if err := os.WriteFile(installerFile, installerPayload, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	py := testkit.RequireNativeBinary(t, "python3")
-	curlScript := fmt.Sprintf("#!%s\nimport json, os, sys\nfrom pathlib import Path\nargs = sys.argv[1:]\nwith Path(os.environ['BOOTSTRAP_LOG']).open('a', encoding='utf-8') as stream:\n    stream.write(json.dumps({'tool': 'curl', 'args': args, 'ignored_mise': None}) + '\\n')\nPath(os.environ['BOOTSTRAP_LOG'] + '.requested').write_text(args[-1])\nPath(args[args.index('-o') + 1]).write_bytes(Path(%q).read_bytes())\n", py, installerFile)
-	testkit.WriteExecutable(t, filepath.Join(f.binDir, "curl"), curlScript, 0o755)
+	testkit.WriteStub(t, filepath.Join(f.binDir, "curl"), "bootstrap-curl-file")
+	f.env = testkit.EnvWith(f.env, "FAKE_INSTALLER_FILE="+installerFile)
 
 	res := f.run(t, patched)
 	if res.ExitCode != 0 {

@@ -15,8 +15,8 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/runctx"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
 	"github.com/fmind/dot/dot/internal/tool/gws"
@@ -49,7 +49,7 @@ func TestSessionParseAndRedact(t *testing.T) {
 		{raw: `{"refresh_token":"1\/\/0gSlashSecret","ok":true}`, leaks: []string{"0gSlashSecret"}, preserve: `"ok":true`},
 		{raw: `{\"refresh_token\":\"1\\/\\/0gEscSlash\",\"ok\":true}`, leaks: []string{"0gEscSlash"}, preserve: `\"ok\":true`},
 	} {
-		got := gws.RedactText(tc.raw)
+		got := runner.RedactText(tc.raw)
 		for _, leak := range tc.leaks {
 			if strings.Contains(got, leak) {
 				t.Fatalf("secret %q leaked in %q", leak, got)
@@ -77,24 +77,45 @@ func TestSessionParseAndRedact(t *testing.T) {
 	if _, err := gws.ParseJSONRaw("{\"error\":{\"message\":\"Bearer ya29.leak\"}}", "test"); err == nil || strings.Contains(err.Error(), "ya29.leak") {
 		t.Fatalf("API error failed wrong: %v", err)
 	}
-	if _, err := gws.ParseJSONRaw(`{"error":{"message":"{\"access_token\":\"ya29.nested_secret\",\"refresh_token\":\"1\\/\\/0gNested\"}"}}`, "test"); err == nil || strings.Contains(err.Error(), "ya29.nested_secret") || strings.Contains(err.Error(), "0gNested") {
+	if _, err := gws.ParseJSONRaw(`{"error":{"message":"{\"access_token\":\"ya29.nested_secret\",\"refresh_token\":\"1\\/\\/0gNested\"}"}}`, "test"); err == nil || strings.Contains(err.Error(), "ya29.leak") || strings.Contains(err.Error(), "ya29.nested_secret") || strings.Contains(err.Error(), "0gNested") {
 		t.Fatalf("nested API error leaked secret: %v", err)
+	}
+	if obj, err := gws.ParseJSONRaw(`{"ok":true,"error":null}`, "test"); err != nil || string(obj) != `{"ok":true,"error":null}` {
+		t.Fatalf("ParseJSONRaw rejected null error: obj=%q err=%v", string(obj), err)
+	}
+	if _, err := gws.ExtractDocsTextRaw([]byte(`{"documentId":"d1","error":null,"body":{"content":[{"paragraph":{"elements":[{"textRun":{"content":"ok"}}]}}]}}`)); err != nil {
+		t.Fatalf("ExtractDocsTextRaw rejected null error: %v", err)
+	}
+	pdfBytes := []byte("twelve bytes")
+	pdf := filepath.Join(t.TempDir(), "frac.bin")
+	if err := os.WriteFile(pdf, pdfBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := md5.Sum(pdfBytes)
+	digest := hex.EncodeToString(sum[:])
+	stFrac := runctx.New(true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+	stFrac.Runner = &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "gws" },
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			switch args[3] {
+			case "list":
+				return runner.CommandResult{Stdout: `{"files":[]}`}, nil
+			case "create":
+				return runner.CommandResult{Stdout: `{"id":"file_12345678"}`}, nil
+			default:
+				return runner.CommandResult{Stdout: `{"id":"file_12345678","name":"frac.bin","mimeType":"application/octet-stream","trashed":false,"md5Checksum":"` + digest + `","size":12.5}`}, nil
+			}
+		},
+	}
+	if err := gws.RunDriveUpload(t.Context(), stFrac, gws.DriveUploadOptions{Source: pdf, DriveFolder: "folder_12345678", HasDriveFolder: true}); err == nil || !strings.Contains(err.Error(), "size") {
+		t.Fatalf("expected fractional Drive size rejected, got %v", err)
 	}
 }
 
-func TestChatDocsAndDriveUpload(t *testing.T) {
+func TestDocsAndDriveUpload(t *testing.T) {
 	t.Parallel()
 	var out, errBuf bytes.Buffer
-	st := app.New("", true, strings.NewReader("*Hi* `**ok**`\n"), &out, &errBuf)
-	if err := gws.RunChatBody(st, gws.ChatOptions{Input: "-", Syntax: "chat", Thread: "spaces/a/threads/b", HasThread: true}); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "MARKUP_SYNTAX_CHAT") {
-		t.Fatalf("unexpected chat output: %s", out.String())
-	}
-
-	out.Reset()
-	st = app.New("", true, strings.NewReader(`{"body":{"content":[{"paragraph":{"elements":[{"textRun":{"content":"hello"}}]}}]},"documentId":"d1"}`), &out, &errBuf)
+	st := runctx.New(true, strings.NewReader(`{"body":{"content":[{"paragraph":{"elements":[{"textRun":{"content":"hello"}}]}}]},"documentId":"d1"}`), &out, &errBuf)
 	if err := gws.RunDocsText(st, "-"); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +133,7 @@ func TestChatDocsAndDriveUpload(t *testing.T) {
 	sum := md5.Sum(data)
 	sumHex := hex.EncodeToString(sum[:])
 	out.Reset()
-	st = app.New("", true, strings.NewReader(""), &out, &errBuf)
+	st = runctx.New(true, strings.NewReader(""), &out, &errBuf)
 	st.Runner = &testkit.FakeRunner{
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			switch args[3] {
@@ -176,7 +197,7 @@ func TestRunRetryTransientAndPermanent(t *testing.T) {
 		}
 	})
 
-	t.Run("redact_extended_and_chat_symlink_ancestor", func(t *testing.T) {
+	t.Run("redact_extended_and_docs_symlink_ancestor", func(t *testing.T) {
 		t.Parallel()
 		for _, sample := range []string{
 			"api_key=secret123",
@@ -197,7 +218,7 @@ func TestRunRetryTransientAndPermanent(t *testing.T) {
 			"cookie=secret123",
 			"https://example.com/a?key=secret123",
 		} {
-			got := gws.RedactText(sample)
+			got := runner.RedactText(sample)
 			if strings.Contains(got, "secret123") {
 				t.Fatalf("RedactText(%q) leaked value: %q", sample, got)
 			}
@@ -210,16 +231,16 @@ func TestRunRetryTransientAndPermanent(t *testing.T) {
 		if err := os.MkdirAll(realDir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(realDir, "msg.txt"), []byte("hello"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(realDir, "doc.json"), []byte(`{"body":{"content":[]}}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		linkDir := filepath.Join(tmp, "linkdir")
 		if err := os.Symlink(realDir, linkDir); err != nil {
 			t.Fatal(err)
 		}
-		st := app.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
-		if err := gws.RunChatBody(st, gws.ChatOptions{Input: filepath.Join(linkDir, "msg.txt"), Syntax: "chat"}); err == nil {
-			t.Fatal("expected symlink ancestor rejected by RunChatBody")
+		st := runctx.New(true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+		if err := gws.RunDocsText(st, filepath.Join(linkDir, "doc.json")); err == nil {
+			t.Fatal("expected symlink ancestor rejected by RunDocsText")
 		}
 	})
 }
@@ -506,7 +527,7 @@ func TestRunDriveUploadForwardsWorkspaceEnv(t *testing.T) {
 	t.Chdir(proj)
 
 	var out, errBuf bytes.Buffer
-	st := app.New("", true, strings.NewReader(""), &out, &errBuf)
+	st := runctx.New(true, strings.NewReader(""), &out, &errBuf)
 	var gwsEnvs []map[string]string
 	st.Runner = &testkit.FakeRunner{
 		WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "mise" || name == "gws" },

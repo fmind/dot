@@ -1,0 +1,8 @@
+# Docs: https://lychee.cli.rs/usage/config/
+extensions = ["md"]
+include_fragments = "full"
+no_progress = true
+max_concurrency = 4
+retry_wait_time = 5
+timeout = 20
+max_retries = 5

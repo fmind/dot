@@ -26,7 +26,7 @@ const (
 )
 
 func probeConcurrency() int {
-	return min(max(runtime.NumCPU()*2, 8), 16)
+	return min(max(runtime.GOMAXPROCS(0)*2, 8), 16)
 }
 
 // Options configures `dot doctor`.
@@ -34,7 +34,6 @@ type Options struct {
 	Fix      bool
 	Deep     bool
 	Headroom bool
-	Details  bool
 	Only     []string
 	AsJSON   bool
 	Quiet    bool
@@ -70,35 +69,35 @@ func buildDoctorTasks(s *app.State, cfg config.Config, home, src string, hasChez
 		add("auth", func(c context.Context) ([]CheckResult, error) { return authResults(c, s, cfg) })
 	}
 	add("secrets", func(c context.Context) ([]CheckResult, error) {
-		out := secretResults(home, fix)
+		out := secretResults(home, fix, s.Getenv)
 		gs, err := gitSigningResult(c, s, home)
 		if err != nil {
 			return nil, err
 		}
 		return append(out, gs), nil
 	})
-	add("sync", func(c context.Context) ([]CheckResult, error) { return syncResults(c, home, src) })
+	add("sync", func(c context.Context) ([]CheckResult, error) { return syncResults(c, home, src, s.Getenv) })
 	add("systemd", func(c context.Context) ([]CheckResult, error) { return systemdResults(c, s) })
 	add("docker", func(c context.Context) ([]CheckResult, error) { return dockerResults(c, s) })
-	if wantGroup(only, "resources") {
+	add("resources", func(_ context.Context) ([]CheckResult, error) {
 		remedy := "free disk space or verify with `dot doctor --headroom`"
-		disk := diskResults(home)
+		disk := diskResults(home, s.Getenv)
 		for i := range disk {
 			if disk[i].Status != "pass" {
 				disk[i].Details += "; " + remedy
 			}
 		}
-		tasks = append(tasks, doctorTask{group: "resources", fn: func(_ context.Context) ([]CheckResult, error) { return disk, nil }})
-	}
-	add("tools", func(c context.Context) ([]CheckResult, error) { return toolResults(c, s, deep) })
+		return disk, nil
+	})
+	add("tools", func(c context.Context) ([]CheckResult, error) { return toolResults(c, s, src, deep) })
 	add("install", func(c context.Context) ([]CheckResult, error) { return installResults(c, s, home, src, hasChezmoi) })
-	add("agents", func(_ context.Context) ([]CheckResult, error) {
+	add("agents", func(c context.Context) ([]CheckResult, error) {
 		names := []string{"agy", "copilot", "pi"}
 		out := make([]CheckResult, 0, len(names)+2)
 		for _, n := range names {
 			out = append(out, inspectAgent(home, n))
 		}
-		return append(out, contextBudgetResult(home), trustHygieneResult(home)), nil
+		return append(out, contextBudgetResult(c, home), trustHygieneResult(home)), nil
 	})
 	return tasks
 }
@@ -106,9 +105,9 @@ func buildDoctorTasks(s *app.State, cfg config.Config, home, src string, hasChez
 func runDoctor(ctx context.Context, s *app.State, cfg config.Config, home string, fix, deep bool, only map[string]bool) ([]CheckResult, error) {
 	var src string
 	var hasChezmoi bool
-	if wantGroup(only, "sync") || wantGroup(only, "install") {
+	if wantGroup(only, "sync") || wantGroup(only, "install") || wantGroup(only, "tools") {
 		var err error
-		src, hasChezmoi, err = resolveDoctorChezmoiSource(ctx, s, home)
+		src, hasChezmoi, err = s.ProbeChezmoiSource(ctx, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -155,7 +154,7 @@ func filterAttention(results []CheckResult, quiet bool) []CheckResult {
 	return out
 }
 
-func writeDiagnosticJSON(w io.Writer, scope string, checks []CheckResult, caches []CacheUsage) error {
+func writeDiagnosticJSON(w io.Writer, scope string, checks []CheckResult) error {
 	passed := true
 	for _, c := range checks {
 		if c.Status == "fail" {
@@ -163,29 +162,28 @@ func writeDiagnosticJSON(w io.Writer, scope string, checks []CheckResult, caches
 			break
 		}
 	}
-	if checks == nil {
-		checks = []CheckResult{}
-	}
 	return report.WriteJSON(w, struct {
 		Scope  string        `json:"scope"`
 		Passed bool          `json:"passed"`
 		Checks []CheckResult `json:"checks"`
-		Caches []CacheUsage  `json:"caches,omitempty"`
 	}{
 		Scope:  scope,
 		Passed: passed,
 		Checks: checks,
-		Caches: caches,
 	})
 }
 
-func writeHeadroom(s *app.State, results []CheckResult, caches []CacheUsage, asJSON, quiet bool) error {
+func writeHeadroom(s *app.State, results []CheckResult, asJSON, quiet bool) error {
 	shown := filterAttention(results, quiet)
 	if asJSON {
-		for i := range shown {
-			shown[i].Group = "resources"
+		cloned := slices.Clone(shown)
+		for i := range cloned {
+			cloned[i].Group = "resources"
 		}
-		return writeDiagnosticJSON(s.Stdout, "headroom", shown, caches)
+		return writeDiagnosticJSON(s.Stdout, "headroom", cloned)
+	}
+	if quiet && len(shown) == 0 {
+		return nil
 	}
 	verdict := "PASS"
 	for _, st := range []string{"fail", "warn"} {
@@ -214,41 +212,8 @@ func writeHeadroom(s *app.State, results []CheckResult, caches []CacheUsage, asJ
 		lim = fmt.Sprintf(" (limits: disk %d GiB, warn %d GiB; memory %d GiB)", diskFailGiB, diskWarnGiB, memoryFailGiB)
 	}
 	badge := report.Style(verdict, strings.ToLower(verdict), s.UseColor(s.Stdout))
-	if _, err := fmt.Fprintf(s.Stdout, "%s headroom: %s%s\n", badge, summary, lim); err != nil {
-		return err
-	}
-	if len(caches) == 0 {
-		return nil
-	}
-	rows := make([][]string, len(caches))
-	for i, c := range caches {
-		loc := c.Path
-		if c.Details != "" {
-			if loc != "" {
-				loc += " (" + c.Details + ")"
-			} else {
-				loc = c.Details
-			}
-		}
-		rows[i] = []string{c.Name, c.Human, loc}
-	}
-	if _, err := io.WriteString(s.Stdout, "\n"); err != nil {
-		return err
-	}
-	return report.WriteTable(s.Stdout, []string{"CACHE", "SIZE", "PATH"}, rows, report.TableOptions{
-		RightCols: []int{1},
-		ColorMode: s.EffectiveColorMode(),
-		CellStyle: func(_, c int, _ string) string {
-			switch c {
-			case 0:
-				return "bold"
-			case 2:
-				return "dim"
-			default:
-				return ""
-			}
-		},
-	})
+	_, err := fmt.Fprintf(s.Stdout, "%s headroom: %s%s\n", badge, summary, lim)
+	return err
 }
 
 func buildDoctorRows(shown []CheckResult, quiet bool) [][]string {
@@ -313,7 +278,11 @@ func writeDoctorSummary(s *app.State, results []CheckResult) error {
 }
 
 func writeWorkstationText(s *app.State, results []CheckResult, quiet bool) error {
-	if shown := filterAttention(results, quiet); len(shown) > 0 {
+	shown := filterAttention(results, quiet)
+	if quiet && len(shown) == 0 {
+		return nil
+	}
+	if len(shown) > 0 {
 		rows := buildDoctorRows(shown, quiet)
 		if err := report.WriteTable(s.Stdout, []string{"GROUP", "CHECK", "STATUS", "DETAILS"}, rows, report.TableOptions{
 			ColorMode: s.EffectiveColorMode(),
@@ -357,34 +326,21 @@ func runWorkstationDoctor(ctx context.Context, s *app.State, home string, opts O
 		return nil, err
 	}
 	if opts.AsJSON {
-		return results, writeDiagnosticJSON(s.Stdout, "workstation", filterAttention(results, opts.Quiet), nil)
+		return results, writeDiagnosticJSON(s.Stdout, "workstation", filterAttention(results, opts.Quiet))
 	}
 	return results, writeWorkstationText(s, results, opts.Quiet)
 }
 
 func runHeadroomDoctor(ctx context.Context, s *app.State, home string, opts Options) ([]CheckResult, error) {
-	results, err := headroomResults(ctx, home, s.Runner, s.Timeout)
+	results, err := headroomResults(ctx, home, s.Runner, s.Timeout, s.Getenv)
 	if err != nil {
 		return nil, err
 	}
-	var caches []CacheUsage
-	if opts.Details {
-		caches, err = cacheDetails(ctx, home, s.Runner, s.Timeout)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return results, writeHeadroom(s, results, caches, opts.AsJSON, opts.Quiet)
+	return results, writeHeadroom(s, results, opts.AsJSON, opts.Quiet)
 }
 
 // Run executes `dot doctor` and writes text or JSON output.
 func Run(ctx context.Context, s *app.State, opts Options) error {
-	if opts.Details && !opts.Headroom {
-		return errs.NewUsage("--details requires --headroom")
-	}
-	if opts.Details && opts.Quiet {
-		return errs.NewUsage("--details cannot be combined with --quiet")
-	}
 	if opts.Headroom && (opts.Fix || opts.Deep) {
 		return errs.NewUsage("--headroom cannot be combined with --fix or --deep")
 	}

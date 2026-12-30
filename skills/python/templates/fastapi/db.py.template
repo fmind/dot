@@ -1,0 +1,71 @@
+"""Opt-in async PostgreSQL engine, lifespan, and bounded /ready probe."""
+
+import asyncio
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import asynccontextmanager
+from typing import Any
+
+import structlog
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from pydantic import SecretStr
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+
+__all__ = ["build_engine", "check_readiness", "mount_database"]
+
+logger = structlog.get_logger()
+
+
+def build_engine(database_url: SecretStr) -> AsyncEngine:
+    """Create a bounded async PostgreSQL engine with explicit connect and statement timeouts."""
+    return create_async_engine(
+        database_url.get_secret_value(),
+        pool_pre_ping=True,
+        pool_size=5,
+        max_overflow=10,
+        pool_recycle=1800,
+        pool_timeout=5,
+        # asyncpg syntax. psycopg uses {"options": "-c statement_timeout=10000"}.
+        connect_args={"timeout": 5, "server_settings": {"statement_timeout": "10000"}},
+    )
+
+
+async def check_readiness(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    timeout_seconds: float = 5.0,
+) -> JSONResponse:
+    """Acquire a session, run SELECT 1, and close cleanly inside one timeout."""
+    try:
+        async with asyncio.timeout(timeout_seconds), session_factory() as session:
+            await session.execute(text("SELECT 1"))
+        return JSONResponse({"status": "ready", "database": "connected"}, status_code=200)
+    except (SQLAlchemyError, TimeoutError, OSError) as error:
+        logger.warning("Readiness check database error", error_type=type(error).__name__)
+        return JSONResponse({"status": "not_ready", "database": "disconnected"}, status_code=503)
+
+
+def mount_database(app: FastAPI, database_url: SecretStr) -> async_sessionmaker[AsyncSession]:
+    """Attach engine disposal lifespan and GET /ready to an existing FastAPI app."""
+    engine = build_engine(database_url)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    prior_lifespan = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def db_lifespan(target: FastAPI) -> AsyncGenerator[Mapping[str, Any]]:
+        try:
+            async with prior_lifespan(target) as state:
+                yield state or {}
+        finally:
+            await engine.dispose()
+
+    app.router.lifespan_context = db_lifespan
+
+    @app.get("/ready")
+    async def readiness_check() -> JSONResponse:
+        """Expose the dependency readiness check through HTTP."""
+        return await check_readiness(session_factory)
+
+    return session_factory

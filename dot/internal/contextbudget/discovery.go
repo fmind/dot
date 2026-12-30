@@ -1,6 +1,7 @@
 package contextbudget
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"maps"
@@ -32,6 +33,7 @@ type Entry struct {
 	Kind                     string `json:"kind"`
 	Name                     string `json:"name"`
 	Path                     string `json:"path"`
+	Lines                    int    `json:"lines,omitempty"`
 	Characters               int    `json:"characters"`
 	DiscoveryCharacters      int    `json:"discovery_characters"`
 	EstimatedTokens          int    `json:"estimated_tokens"`
@@ -49,12 +51,22 @@ func EstimatedTokens(characters int) int {
 	return (characters + 3) / 4
 }
 
-func makeEntry(scope, kind, name, p string, chars, discoveryChars int) Entry {
+func countLines(text string) int {
+	if text == "" {
+		return 0
+	}
+	clean := strings.ReplaceAll(text, "\r\n", "\n")
+	clean = strings.TrimSuffix(clean, "\n")
+	return strings.Count(clean, "\n") + 1
+}
+
+func makeEntry(scope, kind, name, p string, lines, chars, discoveryChars int) Entry {
 	return Entry{
 		Scope:                    scope,
 		Kind:                     kind,
 		Name:                     name,
 		Path:                     p,
+		Lines:                    lines,
 		Characters:               chars,
 		DiscoveryCharacters:      discoveryChars,
 		EstimatedTokens:          EstimatedTokens(chars),
@@ -66,13 +78,13 @@ func makeEntry(scope, kind, name, p string, chars, discoveryChars int) Entry {
 func ReadContextInput(p string) (string, error) {
 	data, err := fsx.ReadRegularFollowingSafe(p, "context input", MaxInputBytes)
 	if err != nil {
+		if errors.Is(err, fsx.ErrTooLarge) {
+			return "", errors.New("context input exceeds 1 MiB: " + p + "; split it before measuring")
+		}
 		if errors.Is(err, fsx.ErrNotRegular) {
 			return "", errors.New("context input is not a regular file: " + p + "; repair the file or link")
 		}
 		return "", errors.New("cannot read context input: " + p + "; check its link, permissions, and UTF-8 encoding")
-	}
-	if len(data) > MaxInputBytes {
-		return "", errors.New("context input exceeds 1 MiB: " + p + "; split it before measuring")
 	}
 	if !utf8.Valid(data) {
 		return "", errors.New("cannot read context input: " + p + "; check its link, permissions, and UTF-8 encoding")
@@ -156,48 +168,7 @@ func skillEntry(p, scope, catalog string) (Entry, error) {
 		rel = filepath.Base(p)
 	}
 	indexLine := "- " + meta.Name + ": " + strings.Join(strings.Fields(meta.Description), " ") + " (file: " + prefix + "/" + filepath.ToSlash(rel) + ")\n"
-	return makeEntry(scope, "skill", meta.Name, p, utf8.RuneCountInString(text), utf8.RuneCountInString(indexLine)), nil
-}
-
-const maxSubagentExtendsDepth = 5
-
-func expandSubagentBody(p, ext, body string, depth int, seen map[string]struct{}) (string, error) {
-	ext = strings.TrimSpace(ext)
-	if ext == "" {
-		return body, nil
-	}
-	if depth >= maxSubagentExtendsDepth {
-		return "", errors.New("subagent extends depth exceeded: " + p)
-	}
-	if strings.ContainsAny(ext, `/\`) || ext == "." || ext == ".." {
-		return "", errors.New("invalid subagent extends reference in " + p + ": " + ext)
-	}
-	parentPath := filepath.Join(filepath.Dir(p), ext+".md")
-	resolved, err := filepath.EvalSymlinks(parentPath)
-	if err != nil {
-		return "", errors.New("cannot resolve subagent parent " + ext + " for " + p)
-	}
-	if _, cycle := seen[resolved]; cycle {
-		return "", errors.New("cyclic subagent extends reference: " + p)
-	}
-	parentText, err := ReadContextInput(parentPath)
-	if err != nil {
-		return "", err
-	}
-	parentMeta, parentBody, err := ParseFrontmatterMeta(parentText, parentPath)
-	if err != nil {
-		return "", err
-	}
-	nextSeen := maps.Clone(seen)
-	nextSeen[resolved] = struct{}{}
-	expandedParent, err := expandSubagentBody(parentPath, parentMeta.Extends, parentBody, depth+1, nextSeen)
-	if err != nil {
-		return "", err
-	}
-	if strings.Contains(expandedParent, "{{BODY}}") {
-		return strings.ReplaceAll(expandedParent, "{{BODY}}", strings.TrimSpace(body)), nil
-	}
-	return expandedParent + "\n" + body, nil
+	return makeEntry(scope, "skill", meta.Name, p, countLines(text), utf8.RuneCountInString(text), utf8.RuneCountInString(indexLine)), nil
 }
 
 func subagentEntry(p, scope string) (Entry, error) {
@@ -205,7 +176,7 @@ func subagentEntry(p, scope string) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	meta, body, err := ParseFrontmatterMeta(text, p)
+	meta, _, err := ParseFrontmatterMeta(text, p)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -216,20 +187,8 @@ func subagentEntry(p, scope string) (Entry, error) {
 	if strings.TrimSpace(meta.Description) == "" {
 		return Entry{}, errors.New("missing subagent description: " + p + "; describe its role and scope")
 	}
-	resolved, err := filepath.EvalSymlinks(p)
-	if err != nil {
-		resolved = p
-	}
-	bodyChars := utf8.RuneCountInString(text)
-	if strings.TrimSpace(meta.Extends) != "" {
-		compiled, err := expandSubagentBody(p, meta.Extends, body, 0, map[string]struct{}{resolved: {}})
-		if err != nil {
-			return Entry{}, err
-		}
-		bodyChars = utf8.RuneCountInString(compiled)
-	}
 	indexLine := "- " + meta.Name + ": " + strings.Join(strings.Fields(meta.Description), " ") + "\n"
-	return makeEntry(scope, "subagent", meta.Name, p, bodyChars, utf8.RuneCountInString(indexLine)), nil
+	return makeEntry(scope, "subagent", meta.Name, p, countLines(text), utf8.RuneCountInString(text), utf8.RuneCountInString(indexLine)), nil
 }
 
 func pathExistsOrSymlink(p string) bool {
@@ -248,7 +207,7 @@ type walkTask struct {
 }
 
 // WalkCatalog lists regular files under root while detecting cycles and broken links.
-func WalkCatalog(root, label string, skipDirs map[string]struct{}, skipUnderscore, includeHidden bool) ([]string, error) {
+func WalkCatalog(ctx context.Context, root, label string, skipDirs map[string]struct{}, skipUnderscore, includeHidden bool) ([]string, error) {
 	if !pathExistsOrSymlink(root) {
 		return nil, nil
 	}
@@ -259,6 +218,9 @@ func WalkCatalog(root, label string, skipDirs map[string]struct{}, skipUnderscor
 	pending := []walkTask{{dir: root, ancestors: map[string]struct{}{}}}
 	dirsVisited := 0
 	for len(pending) > 0 {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		task := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
 		dirsVisited++
@@ -298,7 +260,7 @@ func scanCatalogDir(task walkTask, label string, skipDirs map[string]struct{}, s
 	var files []string
 	for _, child := range children {
 		name := child.Name()
-		if (!includeHidden && strings.HasPrefix(name, ".")) || containsKey(skipDirs, name) {
+		if _, skip := skipDirs[name]; (!includeHidden && strings.HasPrefix(name, ".")) || skip {
 			continue
 		}
 		full := filepath.Join(task.dir, name)
@@ -323,28 +285,30 @@ func scanCatalogDir(task walkTask, label string, skipDirs map[string]struct{}, s
 	return dirs, files, nil
 }
 
-func containsKey(m map[string]struct{}, k string) bool {
-	if len(m) == 0 {
-		return false
-	}
-	_, ok := m[k]
-	return ok
-}
-
-func scopeEntries(agents, skills, subagents, scope string) ([]Entry, error) {
+func scopeEntries(ctx context.Context, agents, skills, subagents, scope string) ([]Entry, error) {
 	entries := []Entry{}
 	if agents != "" && pathExistsOrSymlink(agents) {
 		text, err := ReadContextInput(agents)
 		if err != nil {
 			return nil, err
 		}
-		entries = append(entries, makeEntry(scope, "agents", "AGENTS.md", agents, utf8.RuneCountInString(text), 0))
+		entries = append(entries, makeEntry(scope, "agents", "AGENTS.md", agents, countLines(text), utf8.RuneCountInString(text), 0))
 	}
-	skillFiles, err := WalkCatalog(skills, "skill", map[string]struct{}{"synced": {}}, false, false)
+	skillSkipDirs := map[string]struct{}{
+		"synced":     {},
+		"assets":     {},
+		"references": {},
+		"scripts":    {},
+		"templates":  {},
+	}
+	skillFiles, err := WalkCatalog(ctx, skills, "skill", skillSkipDirs, false, false)
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range skillFiles {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if filepath.Base(p) != "SKILL.md" {
 			continue
 		}
@@ -354,11 +318,14 @@ func scopeEntries(agents, skills, subagents, scope string) ([]Entry, error) {
 		}
 		entries = append(entries, e)
 	}
-	subFiles, err := WalkCatalog(subagents, "subagent", nil, true, false)
+	subFiles, err := WalkCatalog(ctx, subagents, "subagent", nil, true, false)
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range subFiles {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if filepath.Ext(p) != ".md" {
 			continue
 		}
@@ -450,7 +417,7 @@ func hostAgentNames(p, root string) ([]string, error) {
 	return slices.Collect(maps.Keys(seen)), nil
 }
 
-func duplicateSubagents(project string, entries []Entry) ([]DuplicateItem, error) {
+func duplicateSubagents(ctx context.Context, project string, entries []Entry) ([]DuplicateItem, error) {
 	manifest := filepath.Join(project, ".agents", "agents.json")
 	if pathExistsOrSymlink(manifest) {
 		return nil, errors.New(manifest + ": unsupported project agents.json manifest; inspect or remove it")
@@ -481,21 +448,21 @@ func duplicateSubagents(project string, entries []Entry) ([]DuplicateItem, error
 		}
 	}
 	if len(globalLowers) > 0 {
-		if err := collectHostAgentDuplicates(project, globalLowers, resolvedByLower, byLower); err != nil {
+		if err := collectHostAgentDuplicates(ctx, project, globalLowers, resolvedByLower, byLower); err != nil {
 			return nil, err
 		}
 	}
 	return sortedDuplicates(displayByLower, byLower), nil
 }
 
-func collectHostAgentDuplicates(project string, globalLowers map[string]struct{}, resolvedByLower map[string]map[string]struct{}, byLower map[string][]string) error {
+func collectHostAgentDuplicates(ctx context.Context, project string, globalLowers map[string]struct{}, resolvedByLower map[string]map[string]struct{}, byLower map[string][]string) error {
 	hostDirs := []string{
 		filepath.Join(project, ".agents", "agents"),
 		filepath.Join(project, ".github", "agents"),
 		filepath.Join(project, ".pi", "agents"),
 	}
 	for _, hostDir := range hostDirs {
-		files, err := WalkCatalog(hostDir, "host agent", nil, false, true)
+		files, err := WalkCatalog(ctx, hostDir, "host agent", nil, false, true)
 		if err != nil {
 			return err
 		}

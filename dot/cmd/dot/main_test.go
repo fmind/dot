@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/v2"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,30 +32,12 @@ func TestDotBinaryContracts(t *testing.T) {
 
 	bin := buildDot(t)
 	home := t.TempDir()
-	env := make([]string, 0, 6)
-	env = append(env, "HOME="+home, "PATH="+os.Getenv("PATH"), "NO_COLOR=1", "COLUMNS=80")
-	if coverDir, flushCover := testkit.PrepareCoverDir(); coverDir != "" {
-		t.Cleanup(flushCover)
-		env = append(env, "GOCOVERDIR="+coverDir)
-	}
+	env := []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1", "COLUMNS=80"}
 
 	run := func(args ...string) (string, string, int) {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), bin, args...)
-		cmd.Env = env
-		var out, errBuf bytes.Buffer
-		cmd.Stdout = &out
-		cmd.Stderr = &errBuf
-		err := cmd.Run()
-		code := 0
-		if err != nil {
-			if ee, ok := errors.AsType[*exec.ExitError](err); ok {
-				code = ee.ExitCode()
-			} else {
-				t.Fatalf("exec %v: %v", args, err)
-			}
-		}
-		return out.String(), errBuf.String(), code
+		res := testkit.Run(t, testkit.RunOpts{Env: env}, bin, args...)
+		return res.Stdout, res.Stderr, res.ExitCode
 	}
 
 	out, errOut, code := run("--version")
@@ -66,7 +49,7 @@ func TestDotBinaryContracts(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("--help exit %d", code)
 	}
-	for _, sub := range []string{"check", "config", "context", "doctor", "login", "privacy", "pull", "review", "secret", "status", "sync", "tool", "trust"} {
+	for _, sub := range []string{"check", "config", "context", "doctor", "harness", "login", "privacy", "pull", "review", "secret", "status", "sync", "tool", "trust"} {
 		if !strings.Contains(help, sub) {
 			t.Fatalf("--help missing command %q:\n%s", sub, help)
 		}
@@ -85,15 +68,15 @@ func TestDotBinaryContracts(t *testing.T) {
 	if err := os.WriteFile(overrideCfg, []byte("privacy:\n  allowed_tokens: []\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	overrideCmd := exec.CommandContext(t.Context(), bin, "--config", overrideCfg, "config", "--no-color", "--json")
-	overrideCmd.Env = slices.Concat(env, []string{"DOT_CONFIG_PATH=" + filepath.Join(t.TempDir(), "missing.yaml")})
-	overrideOut, err := overrideCmd.Output()
-	if err != nil {
-		t.Fatalf("root --config override failed: %v", err)
+	overrideRes := testkit.Run(t, testkit.RunOpts{
+		Env: slices.Concat(env, []string{"DOT_CONFIG_PATH=" + filepath.Join(t.TempDir(), "missing.yaml")}),
+	}, bin, "--config", overrideCfg, "config", "--no-color", "--json")
+	if overrideRes.ExitCode != 0 {
+		t.Fatalf("root --config override failed (%d): %s", overrideRes.ExitCode, overrideRes.Stderr)
 	}
 	var overrideDoc map[string]any
-	if err := json.Unmarshal(overrideOut, &overrideDoc); err != nil || overrideDoc["path"] != overrideCfg {
-		t.Fatalf("root --config did not beat DOT_CONFIG_PATH: %v %s", err, overrideOut)
+	if err := json.Unmarshal([]byte(overrideRes.Stdout), &overrideDoc); err != nil || overrideDoc["path"] != overrideCfg {
+		t.Fatalf("root --config did not beat DOT_CONFIG_PATH: %v %s", err, overrideRes.Stdout)
 	}
 
 	// Fish completion generation works natively via urfave/cli/v3.
@@ -119,6 +102,10 @@ func TestDotBinaryContracts(t *testing.T) {
 	if code != 2 || out != "" {
 		t.Fatalf("nonexistent = (%q, %d), want empty/2", out, code)
 	}
+	out, errOut, code = run("-c", "/nonexistent/dot.yaml", "harness", "nonexistent")
+	if code != 2 || out != "" || !strings.Contains(errOut, "--config is not supported") {
+		t.Fatalf("-c harness nonexistent = (%q, %q, %d), want --config usage error/2", out, errOut, code)
+	}
 
 	// Broken stdout pipe (EPIPE) exits 0 without stderr noise.
 	cmd := exec.CommandContext(t.Context(), bin, "--help")
@@ -139,9 +126,17 @@ func TestDotBinaryContracts(t *testing.T) {
 
 	// Deterministic SIGTERM exits 143 using a blocking PATH stub.
 	stubDir := t.TempDir()
-	marker := filepath.Join(stubDir, "started")
+	readyFIFO := filepath.Join(stubDir, "started.fifo")
+	if err := syscall.Mkfifo(readyFIFO, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fifo, err := os.OpenFile(readyFIFO, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = fifo.Close() }()
 	stub := filepath.Join(stubDir, "mise")
-	if err := os.WriteFile(stub, []byte("#!/bin/sh\necho ok > "+marker+"\nexec sleep 10\n"), 0o755); err != nil {
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf ok > "+readyFIFO+"\nexec sleep 10\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	sigCmd := exec.CommandContext(t.Context(), bin, "doctor", "--deep")
@@ -149,15 +144,13 @@ func TestDotBinaryContracts(t *testing.T) {
 	if err := sigCmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(marker); err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	if err := fifo.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(marker); err != nil {
+	var ready [2]byte
+	if _, err := io.ReadFull(fifo, ready[:]); err != nil {
 		_ = sigCmd.Process.Kill()
+		_ = sigCmd.Wait()
 		t.Fatalf("blocking stub never started: %v", err)
 	}
 	if err := sigCmd.Process.Signal(syscall.SIGTERM); err != nil {
@@ -189,19 +182,15 @@ func TestDotDoesNotLeakSIGPIPEIgnoreToSubprocesses(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(stubDir, "git"), []byte(gitStub), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), bin, "status", repoDir)
-	cmd.Env = []string{
-		"HOME=" + tmp,
-		"PATH=" + stubDir + ":/usr/bin:/bin",
-		"NO_COLOR=1",
-		"RAN_MARKER=" + ran,
-		"SIG_MARKER=" + marker,
-	}
-	if coverDir, flushCover := testkit.PrepareCoverDir(); coverDir != "" {
-		t.Cleanup(flushCover)
-		cmd.Env = append(cmd.Env, "GOCOVERDIR="+coverDir)
-	}
-	_ = cmd.Run()
+	_ = testkit.Run(t, testkit.RunOpts{
+		Env: []string{
+			"HOME=" + tmp,
+			"PATH=" + stubDir + ":/usr/bin:/bin",
+			"NO_COLOR=1",
+			"RAN_MARKER=" + ran,
+			"SIG_MARKER=" + marker,
+		},
+	}, bin, "status", repoDir)
 	if _, err := os.Stat(ran); err != nil {
 		t.Fatalf("git stub never ran: %v", err)
 	}
@@ -223,28 +212,11 @@ func TestDotSecretBinaryContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1"}
-	if coverDir, flushCover := testkit.PrepareCoverDir(); coverDir != "" {
-		t.Cleanup(flushCover)
-		env = append(env, "GOCOVERDIR="+coverDir)
-	}
 
 	run := func(args ...string) (string, string, int) {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), bin, append([]string{"secret"}, args...)...)
-		cmd.Env = env
-		var out, errBuf bytes.Buffer
-		cmd.Stdout = &out
-		cmd.Stderr = &errBuf
-		err := cmd.Run()
-		code := 0
-		if err != nil {
-			if ee, ok := errors.AsType[*exec.ExitError](err); ok {
-				code = ee.ExitCode()
-			} else {
-				t.Fatal(err)
-			}
-		}
-		return out.String(), errBuf.String(), code
+		res := testkit.Run(t, testkit.RunOpts{Env: env}, bin, append([]string{"secret"}, args...)...)
+		return res.Stdout, res.Stderr, res.ExitCode
 	}
 
 	out, _, code := run("list", "--json")
@@ -268,9 +240,9 @@ func TestDotSecretBinaryContracts(t *testing.T) {
 		t.Fatalf("check -- DEMO_SECRET = (%q, %d)", out, code)
 	}
 
-	_, errOut, code := run("check", "UV_PUBLISH_TOKEN")
-	if code != 2 || !strings.Contains(errOut, "Trusted Publishing") {
-		t.Fatalf("UV_PUBLISH_TOKEN = (%q, %d)", errOut, code)
+	_, errOut, code := run("exec", "DEMO_SECRET", "sh", "-c", "true")
+	if code != 2 || !strings.Contains(errOut, "--") {
+		t.Fatalf("exec without -- = (%q, %d), want exit 2", errOut, code)
 	}
 
 	out, _, code = run("exec", "DEMO_SECRET", "--", "sh", "-c", `printf '%s' "$DEMO_SECRET"`)
@@ -278,8 +250,8 @@ func TestDotSecretBinaryContracts(t *testing.T) {
 		t.Fatalf("exec = (%q, %d)", out, code)
 	}
 
-	// Child flags (including -c) pass through cleanly without triggering dot flag parsing.
-	out, _, code = run("exec", "DEMO_SECRET", "sh", "-c", `printf '%s' "$1"`, "--", "-n")
+	// Child flags (including -c and --) pass through cleanly after the separator.
+	out, _, code = run("exec", "DEMO_SECRET", "--", "sh", "-c", `printf '%s' "$1"`, "--", "-n")
 	if code != 0 || out != "-n" {
 		t.Fatalf("exec child flags = (%q, %d)", out, code)
 	}
@@ -302,23 +274,32 @@ func TestDotSecretBinaryContracts(t *testing.T) {
 
 	// SIGTERM and SIGINT terminate exec'd child cleanly with matching signal.
 	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
-		marker := filepath.Join(t.TempDir(), "ready")
-		sigCmd := exec.CommandContext(t.Context(), bin, "secret", "exec", "DEMO_SECRET", "--", "sh", "-c", "echo ok > "+marker+"; exec sleep 10")
-		sigCmd.Env = env
-		if err := sigCmd.Start(); err != nil {
+		readyFIFO := filepath.Join(t.TempDir(), "ready.fifo")
+		if err := syscall.Mkfifo(readyFIFO, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		deadline := time.Now().Add(15 * time.Second)
-		for time.Now().Before(deadline) {
-			if _, err := os.Stat(marker); err == nil {
-				break
-			}
-			time.Sleep(10 * time.Millisecond)
+		fifo, err := os.OpenFile(readyFIFO, os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if _, err := os.Stat(marker); err != nil {
+		sigCmd := exec.CommandContext(t.Context(), bin, "secret", "exec", "DEMO_SECRET", "--", "sh", "-c", "printf ok > "+readyFIFO+"; exec sleep 10")
+		sigCmd.Env = env
+		if err := sigCmd.Start(); err != nil {
+			_ = fifo.Close()
+			t.Fatal(err)
+		}
+		if err := fifo.SetReadDeadline(time.Now().Add(15 * time.Second)); err != nil {
+			_ = fifo.Close()
+			t.Fatal(err)
+		}
+		var ready [2]byte
+		if _, err := io.ReadFull(fifo, ready[:]); err != nil {
+			_ = fifo.Close()
 			_ = sigCmd.Process.Kill()
-			t.Fatalf("exec child never started for %v", sig)
+			_ = sigCmd.Wait()
+			t.Fatalf("exec child never started for %v: %v", sig, err)
 		}
+		_ = fifo.Close()
 		if err := sigCmd.Process.Signal(sig); err != nil {
 			t.Fatal(err)
 		}

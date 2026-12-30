@@ -23,12 +23,12 @@ Baseline rules and the canonical Vale command live in [humanize](../SKILL.md#ali
 ### 1. Scope and record
 
 - Resolve Step 0 and save `PROMPT.md` in `.agents/calibrations/YYYY-MM-DD_<slug>/` (append `-2` or `-HHMM` on collision).
-- Scan recent `FEEDBACK.md` and `LOG.md` first, and validate [write/draft](../../write/references/draft.md) (`DRAFT`-stamped) before [write](../../write/SKILL.md) on big deliverables.
+- Scan recent `FEEDBACK.md` and `LOG.md` first, and validate a `DRAFT`-stamped version per [write](../../write/SKILL.md#drafting--finalizing) before finalizing big deliverables.
 
 ### 2. Generate 3+ distinct variants
 
 - Create `1A`, `1B`, `1C` (or more) varying framing, warmth, density, and layout.
-- Tag Gmail drafts `[cal:<slug> 1A]` and keep Drive sheets private as `DRAFT`.
+- Tag Gmail drafts `[cal:<slug> 1A]` and keep Drive files private as `DRAFT`.
 
 ### 3. Verify and serve previews
 
@@ -47,17 +47,9 @@ python3 -I -m http.server 0 --bind 127.0.0.1 --directory .agents/calibrations/YY
 
 ### 5. Promote, smoke-test, and commit
 
-- Re-read target files and promote lessons to one canonical owner via [lesson-learned](../../skillify/references/lesson-learned.md) within context budgets.
+- Re-read target files and promote lessons to one canonical owner via [lesson-learned](../../skillify/references/lesson-learned.md).
 - Run a fresh blind subagent on a _different_ synthetic topic, verify renders and Vale, and run `fmind-review-human` (`fmind-review-visuals` on renders).
-- Apply dotfiles when relevant, create one scoped Conventional Commit per [git-delivery](../../git-delivery/SKILL.md), and never push without approval.
-
-```bash
-dot context --project .
-# when editing fmind/dot:
-dot context --source . --project .
-mise run check:agents
-mise run apply
-```
+- Create one scoped Conventional Commit per [git-delivery](../../git-delivery/SKILL.md), and never push without approval.
 
 ## Round Layout & Mode B Diffs
 
@@ -68,7 +60,7 @@ mise run apply
 ## Gotchas
 
 - **Git ignore vs dprint**: `.agents/calibrations/` is in `~/.config/git/ignore`, and `DPRINT_GLOBAL_GITIGNORE=1` skips local rounds without per-repo excludes.
-- **Vale skips calibrations**: Repo scans skip `**/.agents/{calibrations,prompts,tmp}/**`, so run Vale from inside the round folder or via `--ext=.<ext> < <file>`.
+- **Vale skips calibrations**: `~/.config/vale/.vale.ini` skips local `.agents/` scratch folders, so run Vale from inside the round folder or via `--ext=.<ext> < <file>`.
 - **UTF-8 HTML previews**: `http.server` omits `charset=utf-8` and mangles accents.
 - Wrap preview `.html` in `<!doctype html><meta charset="utf-8">` and keep bare Gmail fragments in `sources/`.
 - **Parallel isolation (`//`)**: Touch only your dated folder, delete only your tagged drafts, never send mail or post to Chat, and keep client data out of public repos.

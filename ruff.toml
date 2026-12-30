@@ -41,5 +41,13 @@ extend-ignore = [
   "ANN401", # allow explicit Any at dynamic and wire boundaries
 ]
 
+[lint.flake8-tidy-imports.banned-api]
+"__future__.annotations".msg = "Omit from __future__ import annotations on modern Python (PEP 649)."
+"loguru".msg = "Use stdlib logging or structlog instead of loguru."
+"passlib".msg = "Use argon2-cffi instead of unmaintained passlib."
+
+[lint.mccabe]
+max-complexity = 10
+
 [lint.pydocstyle]
 convention = "google"

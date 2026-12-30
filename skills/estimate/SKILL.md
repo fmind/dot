@@ -7,7 +7,9 @@ description: "Draft proposals, ROI memos, SOWs, RFP pricing, roadmaps, WBS/P10-P
 
 Deliver proposals, SOWs, RFP pricing, roadmaps, and effort estimates without optimism bias, missing overhead, or arithmetic drift.
 
-Delegate wireframes to [write/draft](../write/references/draft.md), prose to [humanize](../humanize/SKILL.md), architecture to [adr-rfc](../docs/references/adr-rfc.md), and channel plumbing to [write](../write/SKILL.md).
+Use [finops](references/finops.md) for cloud and AI TCO, token unit economics, billing budgets, quotas, and spend audits.
+
+Delegate prose to [humanize](../humanize/SKILL.md), architecture to [adr-rfc](../docs/references/adr-rfc.md), and Workspace deliverables to [write](../write/SKILL.md).
 
 ## Workflow
 
@@ -61,14 +63,6 @@ q = lambda x: x.quantize(D("0.01"), ROUND_HALF_UP)
 - **Customer isolation**: Keep client names, rates, and figures in the customer workspace, using synthetic fixtures in templates.
 - **Fixed-price R&D trap**: Gate unverified data or uncurated AI evals with a time-boxed discovery or pilot phase.
 - **Headcount division fallacy**: Derive calendar weeks from the critical path, not person-days divided by headcount.
-
-## Task guides
-
-<!-- guides:start -->
-
-- [finops](references/finops.md): Model cloud/AI TCO and token unit economics, set billing budgets/quotas, and audit non-human spend.
-
-<!-- guides:end -->
 
 ## Documentation
 

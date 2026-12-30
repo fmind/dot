@@ -27,8 +27,7 @@ Apply fail-closed security contracts across HTTP APIs, browser apps, webhooks, a
 - **Baseline response headers**: Set `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `X-Frame-Options: DENY`.
 - **Cross-origin headers**: Set `Cross-Origin-Opener-Policy: same-origin` (or `same-origin-allow-popups` for OAuth) and `Cross-Origin-Resource-Policy: same-origin`.
 - **Permissions header**: Set `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
-- **Strict CSP**: Prefer per-request `'nonce-<rand>' 'strict-dynamic'` on HTML per [Strict CSP](https://csp.withgoogle.com/).
-- **Trusted Types**: Add `require-trusted-types-for 'script'` when custom JS writes DOM sinks.
+- **Strict CSP**: Prefer per-request `'nonce-<rand>' 'strict-dynamic'` on HTML per [Strict CSP](https://csp.withgoogle.com/), adding `require-trusted-types-for 'script'` for custom DOM sinks.
 - **HSTS**: Send `Strict-Transport-Security: max-age=31536000; includeSubDomains` over production HTTPS.
 
 | Surface   | Header value                                                                                                                                                         |
@@ -40,19 +39,15 @@ Static hosts without per-request headers fall back to `script-src 'self'` with S
 
 ## SSRF Egress
 
-URL parsing with `urllib.parse.urlsplit` never stops SSRF.
-
-DNS rebinding, redirects, mapped or translated IPv6, `%zone` literals, octal or decimal IPs, and ambient `HTTP_PROXY` bypass it.
+URL parsing alone never stops SSRF because DNS rebinding, redirects, IPv4-mapped IPv6, `%zone` literals, octal IPs, and ambient proxies bypass it.
 
 - **Scheme, port, and host**: Allow only `https` on port `443` unless contracted otherwise, reject userinfo (`user:pass@host`), and prefer an exact hostname allowlist.
-- **No proxies or auto-redirects**: Set `trust_env=False` and `follow_redirects=False` on `httpx2` and `httpx` per [api-client](../../python/references/api-client.md).
-- **Manual redirects**: If required, validate every `Location` hop (`<= 3`), strip cross-origin credentials, and bound timeouts plus streamed bytes.
-- **Do not trust Python `ip.is_global`**: It marks `::/96`, `::ffff:0:0:0/96`, `fec0::/10`, and global-prefix `%zone` addresses as `is_global=True`.
-- **Blocked IP ranges**: Reject non-empty `scope_id`, unwrap `ip.ipv4_mapped`, and block `%zone`, [RFC 6890](https://www.rfc-editor.org/info/rfc6890/) special ranges, RFC 1918, loopback, and link-local.
+- **No ambient proxies or auto-redirects**: Disable env proxies and auto-redirects on untrusted HTTP clients.
+- **Manual redirects**: Validate every `Location` hop (`<= 3`) and strip cross-origin credentials.
+- **Blocked IP ranges**: Unwrap IPv4-mapped IPv6, reject non-empty zone IDs, and block [RFC 6890](https://www.rfc-editor.org/info/rfc6890/) special ranges, RFC 1918, loopback, and link-local.
 - **Translation and metadata**: Block CGNAT `100.64.0.0/10`, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4, Teredo, `169.254.169.254`, and `fd00:ec2::254`.
-- **Pin DNS in the dialer**: Validate IPs in a custom `httpcore2` `connect_tcp` dialer on `transport._pool._network_backend` (`TLSv1_2` min) to keep SNI and cert checks.
-- **Go dialer**: Enforce `net/netip` checks (`Unmap()`, zone, RFC 6890, metadata) in a custom `http.Transport.DialContext` returning the pinned IP connection.
-- **Verify or isolate**: Test private, loopback, and IPv6-mapped rejection, or route untrusted fetches through an L3/L4 egress proxy enforcing the same blocklist.
+- **Pin DNS in the dialer**: Validate resolved IPs inside a custom connect/dial hook before connecting so TLS SNI and certificate checks stay intact.
+- **Egress proxy alternative**: Route untrusted egress through a dedicated egress proxy instead.
 
 ## Limits and Uploads
 

@@ -1,16 +1,16 @@
 ---
 name: docker
-description: "Run Docker, Compose, and Colima runtimes, and clean up container artifacts."
+description: "Run local Docker, Compose, and macOS Colima runtimes and clean up container artifacts."
 ---
 
 # Docker and Container Runtime Management
 
-Manage local containers and Compose stacks with `docker` and `docker compose`. Owners: [containerize](containerize/GUIDE.md), [cosign](cosign.md), [trivy](../../code-security/references/trivy/GUIDE.md).
+Manage local containers and Compose stacks with `docker` and `docker compose`. Owners: [containerize](containerize.md), [trivy](../../code-security/references/trivy.md).
 
 ## Runtimes & Guardrails
 
 - **Scope explicitly**: Never auto-start a daemon, mutate the default context, or touch unrelated containers or volumes (pass `--context <context>` explicitly).
-- **Linux vs macOS**: Use host Docker Engine on Linux and [Colima](https://github.com/abiosoft/colima) via mise on macOS (or opt-in `apple/container` micro-VMs for untrusted OCI images).
+- **Linux vs macOS**: Use host Docker Engine on Linux and [Colima](https://github.com/abiosoft/colima) via `mise` on macOS.
 
 ## Workflow
 
@@ -28,9 +28,8 @@ docker --context <context> compose -p <project> -f <compose-file> logs --since 1
 
 ### 2. Run Colima on macOS
 
-- `fmind/dot` installs `colima`, `lima`, `docker-cli`, `docker-compose`, and `docker-buildx` via macOS `mise` and wires `cliPluginsExtraDirs`.
 - Pass `--activate=false` so the default Docker context stays untouched, and export `DOCKER_HOST` if a tool misses `~/.colima/default/docker.sock`.
-- Containers share the VM RAM cap, so confirm OOM before resizing, and keep build caches inside the VM under QEMU `sshfs` or `9p` ([Colima defaults](https://github.com/abiosoft/colima/blob/main/embedded/defaults/colima.yaml)).
+- Containers share the VM RAM cap, so inspect `.State.OOMKilled` before resizing on exit `137`.
 
 ```bash
 colima start --cpus 4 --memory 8 --activate=false
@@ -41,7 +40,7 @@ export DOCKER_HOST="unix://${HOME}/.colima/default/docker.sock"
 
 ### 3. Clean up task artifacts
 
-- Keep >=20 GiB free during builds and remove only task-created resources by exact name or ID (no `-f`, no `--remove-orphans`, no global prune).
+- Keep `>= 20 GiB` free during builds and remove only task-created resources by exact name or ID (no `-f`, no `--remove-orphans`, no global prune).
 - Add `--volumes` only for disposable test volumes and recheck `docker system df`.
 
 ```bash
@@ -49,8 +48,3 @@ docker compose -p <task-project> -f <file> down
 docker image rm <task-tag>
 docker buildx rm <task-builder>
 ```
-
-## Gotchas
-
-- **Distro Buildx lags upstream**: Check `docker buildx version` before passing `--check` (Debian ships 0.13).
-- **Exit 137 is not always OOM**: Inspect `.State.OOMKilled` and VM memory limits first.

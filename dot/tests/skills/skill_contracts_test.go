@@ -15,6 +15,7 @@ import (
 
 	"github.com/fmind/dot/dot/internal/contextbudget"
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/repocheck"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -24,8 +25,6 @@ const (
 	skillMaxName        = 64
 	skillTokenLimit     = 1200
 	routerTokenLimit    = 1000
-	markdownTokenLimit  = 1500
-	maxProseLineChars   = 170
 	skillGuideStart     = "<!-- guides:start -->"
 	skillGuideEnd       = "<!-- guides:end -->"
 	skillBudgetHint     = "reduce instructions or discovery without losing task triggers"
@@ -40,15 +39,7 @@ var (
 	skillFenceRe            = regexp.MustCompile(`^\s*(` + "`{3,}" + `|~{3,})`)
 	skillMDLinkRe           = regexp.MustCompile(`!?\[(?:[^\[\]]|\[[^\]]*\])*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))`)
 	skillMDRefDefRe         = regexp.MustCompile(`^\s{0,3}\[([^\]\n]+)\]:\s*(?:<([^>\n]+)>|([^\s]+))`)
-	skillMDLinkStripRe      = regexp.MustCompile(`\]\((?:<[^>\n]+>|[^)\n]*)\)`)
-	skillBareURLRe          = regexp.MustCompile(`https?://\S+`)
-	skillIPv4Re             = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}\b`)
-	skillVolatileVerRe      = regexp.MustCompile(`(?i)(?:==\s*\d+\.\d+(?:\.\d+)?|@\d+\.\d+(?:\.\d+)?|\b(?:gemini|claude|gpt)-\d[\w.-]*|\$\d+(?:\.\d+)?\s*/\s*(?:1?[km]|gb|mo|hr|month|hour|token)\b|\bv?\d+\.\d+\.\d+\b)`)
-	skillVolatileRuntimeRe  = regexp.MustCompile(`(?i)\b(?:python|go|node)\s+\d+\.\d+\b`)
-	skillAllowedSemverRe    = regexp.MustCompile(`^v(?:0\.1\.0|[1-9]\d*\.0\.0)$`)
-	skillDotCLICmdRe        = regexp.MustCompile(`\bdot\s+(?:--?[a-zA-Z0-9-]+\s+)*(?:check|completion|config|context|doctor|login|privacy|pull|review|secret|status|sync|tool|trust)\b`)
-	skillDotCLIArgvRe       = regexp.MustCompile(`["']dot["']\s*,\s*(?:["']--?[a-zA-Z0-9-]+["']\s*,\s*)?["'](?:check|completion|config|context|doctor|login|privacy|pull|review|secret|status|sync|tool|trust)["']`)
-	skillDotCLIPathRe       = regexp.MustCompile(`(?:\.local/bin/|cmd/)dot\b|\bfmind/dot\b`)
+	skillFmindDotRepoRe     = regexp.MustCompile(`\bfmind/dot\b`)
 )
 
 type mdFenceTracker struct {
@@ -169,18 +160,6 @@ func parseStrictFrontmatter(text, label string) (strictFrontmatter, string, erro
 		}
 	}
 	return pm, body, nil
-}
-
-func hasSkillVolatileVersion(text string) bool {
-	if skillVolatileRuntimeRe.MatchString(text) {
-		return true
-	}
-	for _, match := range skillVolatileVerRe.FindAllString(text, -1) {
-		if !skillAllowedSemverRe.MatchString(match) {
-			return true
-		}
-	}
-	return false
 }
 
 func stripMarkdownInlineCode(line string) string {
@@ -388,72 +367,15 @@ func checkSkillTokens(rel, text string, limit int, label string) []string {
 	return nil
 }
 
-func checkSkillLineDensity(rel, rawText string) []string {
-	var findings []string
-	var fences mdFenceTracker
-	inFrontmatter := false
-	for idx, line := range strings.Split(strings.ReplaceAll(rawText, "\r\n", "\n"), "\n") {
-		if idx == 0 && strings.TrimRight(line, " \t") == "---" {
-			inFrontmatter = true
-			continue
-		}
-		if inFrontmatter {
-			if strings.TrimRight(line, " \t") == "---" {
-				inFrontmatter = false
-			}
-			continue
-		}
-		trimmed := strings.TrimSpace(line)
-		if fences.consume(line) || strings.HasPrefix(trimmed, "|") || strings.HasPrefix(trimmed, "<!--") {
-			continue
-		}
-		visible := skillMDLinkStripRe.ReplaceAllString(line, "]")
-		if n := utf8.RuneCountInString(visible); n > maxProseLineChars {
-			findings = append(findings, fmt.Sprintf("%s: line %d: prose line exceeds %d characters (%d visible)", rel, idx+1, maxProseLineChars, n))
-		}
-	}
-	return findings
-}
-
-func checkSkillVolatileBody(rel, content string) []string {
-	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
-	start := 0
-	if len(lines) > 0 && strings.TrimRight(lines[0], " \t") == "---" {
-		for i := 1; i < len(lines); i++ {
-			if strings.TrimRight(lines[i], " \t") == "---" {
-				start = i + 1
-				break
-			}
-		}
-	}
-	var findings []string
-	var fences mdFenceTracker
-	for idx := start; idx < len(lines); idx++ {
-		line := lines[idx]
-		if fences.consume(line) {
-			continue
-		}
-		cleaned := skillMDLinkStripRe.ReplaceAllString(line, "]()")
-		cleaned = skillBareURLRe.ReplaceAllString(cleaned, "")
-		cleaned = skillIPv4Re.ReplaceAllString(cleaned, "")
-		for _, match := range skillVolatileVerRe.FindAllString(cleaned, -1) {
-			if skillAllowedSemverRe.MatchString(match) {
-				continue
-			}
-			findings = append(findings, fmt.Sprintf("%s: line %d: avoid volatile version, model ID, or price pin %q in skill prose", rel, idx+1, match))
-		}
-	}
-	return findings
-}
-
 func checkSkillPortableNoDotDep(rel, content string) []string {
 	var findings []string
 	for idx, line := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
-		for _, re := range []*regexp.Regexp{skillDotCLICmdRe, skillDotCLIArgvRe, skillDotCLIPathRe} {
-			if match := re.FindString(line); match != "" {
-				findings = append(findings, fmt.Sprintf("%s: line %d: portable template or script must not depend on workstation-only dot CLI (%q)", rel, idx+1, match))
-				break
-			}
+		match := repocheck.FindDotCLIDependency(line, true)
+		if match == "" {
+			match = skillFmindDotRepoRe.FindString(line)
+		}
+		if match != "" {
+			findings = append(findings, fmt.Sprintf("%s: line %d: portable template or script must not depend on workstation-only dot CLI (%q)", rel, idx+1, match))
 		}
 	}
 	return findings
@@ -528,12 +450,11 @@ func isSingleFileSkillGuideDir(dir string) bool {
 	return true
 }
 
-func checkSkillGuides(root, skill, body string, targets []string) ([]string, map[string]struct{}) {
+func checkSkillGuides(root, skill, body string, targets []string) (findings []string, guidePaths map[string]struct{}) {
 	dir := filepath.Dir(skill)
 	paths := listSkillGuides(dir)
 	entries := make([]discoveredGuide, 0, len(paths))
-	guidePaths := make(map[string]struct{}, len(paths))
-	var findings []string
+	guidePaths = make(map[string]struct{}, len(paths))
 	for _, p := range paths {
 		guidePaths[p] = struct{}{}
 		rel := skillRelPOSIX(root, p)
@@ -592,8 +513,6 @@ func checkSkillGuides(root, skill, body string, targets []string) ([]string, map
 		desc := e.meta.description
 		if !e.meta.descOK || utf8.RuneCountInString(strings.TrimSpace(desc)) < 1 || utf8.RuneCountInString(strings.TrimSpace(desc)) > skillMaxDescription {
 			findings = append(findings, fmt.Sprintf("%s: guide description must contain 1-%d characters", rel, skillMaxDescription))
-		} else if hasSkillVolatileVersion(desc) {
-			findings = append(findings, rel+": avoid volatile version pins in frontmatter description")
 		}
 		if !slices.Contains(targets, relToSkill) {
 			findings = append(findings, rel+": guide needs a direct link from SKILL.md")
@@ -616,13 +535,13 @@ func checkSkillGuides(root, skill, body string, targets []string) ([]string, map
 }
 
 func checkSkillResources(root, skill, skillBody string, skillTargets []string, guidePaths, validSupagents map[string]struct{}) []string {
+	var findings []string
 	dir := filepath.Dir(skill)
 	relSkill := skillRelPOSIX(root, skill)
 	texts := map[string]string{skill: skillBody}
 	resources := make(map[string]struct{})
 	allDirs := make(map[string]struct{})
 	nonEmptyDirs := make(map[string]struct{})
-	var findings []string
 
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -699,9 +618,6 @@ func checkSkillResources(root, skill, skillBody string, skillTargets []string, g
 		}
 		if first == "references" && filepath.Ext(p) == ".md" && !slices.Contains(parentParts, "templates") {
 			findings = append(findings, checkSkillSupagentRefs(rel, text, validSupagents)...)
-			findings = append(findings, checkSkillLineDensity(rel, text)...)
-			findings = append(findings, checkSkillVolatileBody(rel, text)...)
-			findings = append(findings, checkSkillTokens(rel, text, markdownTokenLimit, "file")...)
 			if skillTaskGuidesHeading.MatchString(text) {
 				findings = append(findings, rel+": reserve '## Task guides' for synced SKILL.md indexes; use '## References'")
 			}
@@ -737,6 +653,9 @@ func discoverRepoSkills(root string) ([]discoveredSkill, []string) {
 			continue
 		}
 		for _, e := range entries {
+			if rel == ".agents/skills" && strings.HasPrefix(e.Name(), "local-") {
+				continue
+			}
 			dir := filepath.Join(catalog, e.Name())
 			info, lerr := os.Lstat(dir)
 			if lerr != nil {
@@ -796,8 +715,8 @@ func discoverRepoSkills(root string) ([]discoveredSkill, []string) {
 }
 
 func validateOneSkill(root string, sk discoveredSkill, validSupagents map[string]struct{}) []string {
-	rel := skillRelPOSIX(root, sk.path)
 	var findings []string
+	rel := skillRelPOSIX(root, sk.path)
 	findings = append(findings, skillCheckUnsafeUnicode(sk.rawText, rel)...)
 	var unknown []string
 	for _, k := range sk.meta.keys {
@@ -818,12 +737,8 @@ func validateOneSkill(root string, sk discoveredSkill, validSupagents map[string
 	desc := sk.meta.description
 	if !sk.meta.descOK || utf8.RuneCountInString(strings.TrimSpace(desc)) < 1 || utf8.RuneCountInString(strings.TrimSpace(desc)) > skillMaxDescription {
 		findings = append(findings, fmt.Sprintf("%s: description must contain 1-%d characters", rel, skillMaxDescription))
-	} else if hasSkillVolatileVersion(desc) {
-		findings = append(findings, rel+": avoid volatile version pins in frontmatter description")
 	}
 	findings = append(findings, checkSkillTokens(rel, sk.rawText, skillTokenLimit, "SKILL.md")...)
-	findings = append(findings, checkSkillLineDensity(rel, sk.rawText)...)
-	findings = append(findings, checkSkillVolatileBody(rel, sk.rawText)...)
 	if strings.Contains(sk.body, skillGuideStart) && strings.Contains(sk.body, skillGuideEnd) && !hasBadGuideMarkers(sk.body) {
 		before, _, _ := strings.Cut(sk.rawText, skillGuideStart)
 		_, after, _ := strings.Cut(sk.rawText, skillGuideEnd)
@@ -859,7 +774,7 @@ func TestSkillContracts(t *testing.T) {
 			findings = append(findings, errsOut...)
 		}
 	}
-	rep, rerr := contextbudget.BuildReport(absRoot, "", absRoot, "")
+	rep, rerr := contextbudget.BuildReport(t.Context(), absRoot, "", absRoot, "")
 	if rerr != nil {
 		findings = append(findings, "agent context: "+rerr.Error())
 	} else {
@@ -897,7 +812,7 @@ func TestCheckSkillPortableNoDotDep(t *testing.T) {
 		content string
 		wantHit bool
 	}{
-		{name: "mise_task_dot_tool", content: `run = ["dot tool mise upgrade"]`, wantHit: true},
+		{name: "mise_task_dot_tool", content: `run = ["dot tool gws drive-upload"]`, wantHit: true},
 		{name: "dot_flag_subcommand", content: "dot -q context --check\n", wantHit: true},
 		{name: "python_subprocess_argv", content: `subprocess.run(["dot", "privacy", "--staged"])`, wantHit: true},
 		{name: "dot_binary_path", content: `"$HOME/.local/bin/dot" doctor`, wantHit: true},

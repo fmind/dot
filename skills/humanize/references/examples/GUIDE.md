@@ -3,19 +3,11 @@ name: examples
 description: "Prompt-leak replacements and channel example packs (chat, email, PRs, docs)."
 ---
 
-# Golden Examples (Progressive Disclosure)
+# Golden Examples
 
-Load only the active channel pack below for [write/draft](../../../write/references/draft.md), [write](../../../write/SKILL.md), and `fmind-review-human`.
+Load [channels.md](channels.md) alongside [write](../../../write/SKILL.md) and `fmind-review-human`.
 
-Imitate principles and rhythm rather than rigid templates.
-
-## Channel packs
-
-- [collaboration](collaboration.md): Teammate updates, humble pushback, and GitHub PR prose examples.
-- [docs](docs.md): Document, executive brief, ADR, and README layout and voice examples.
-- [messages](messages.md): Chat message, email, and status update prose examples.
-
-Presentation grammar for Sheets and Slides lives in [write/sheets](../../../write/references/sheets/GUIDE.md) and [write/slides](../../../write/references/slides/GUIDE.md).
+Imitate principles and rhythm rather than rigid templates. Presentation grammar for Sheets and Slides lives in [write/sheets](../../../write/references/sheets.md) and [write/slides](../../../write/references/slides.md).
 
 ## Out-of-Place and Prompt-Leak Examples (All Surfaces)
 

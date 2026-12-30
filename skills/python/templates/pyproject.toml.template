@@ -1,0 +1,129 @@
+# :schema https://www.schemastore.org/pyproject.json
+# Docs: https://packaging.python.org/en/latest/specifications/pyproject-toml/
+
+[project]
+name = "<slug>"
+version = "0.1.0"
+description = "<description>"
+readme = "README.md"
+requires-python = ">=<python_major_minor>"
+license = "LicenseRef-Proprietary"
+license-files = ["LICENSE"]
+authors = [{ name = "<holder>" }] # omit email unless verified and public on PyPI
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/<owner>/<slug>"
+Issues = "https://github.com/<owner>/<slug>/issues"
+
+[dependency-groups]
+dev = [
+  "pytest",
+  "pytest-randomly",
+  "pytest-socket",
+  "pytest-timeout",
+  "ruff",
+  "ty",
+]
+
+[build-system]
+requires = ["uv_build"]
+build-backend = "uv_build"
+
+[tool.uv]
+# 48h supply-chain cooldown matching mise.toml. Override per package only for urgent CVE fixes.
+exclude-newer = "2d"
+no-build = true
+preview-features = ["audit-command", "malware-check"]
+
+[tool.ruff]
+line-length = 120
+output-format = "concise"
+extend-exclude = ["*.md"] # dprint owns Markdown, including its Python blocks
+force-exclude = true
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.ruff.lint]
+# Inherit Ruff curated defaults and layer durable typing, safety, and maintainability rules.
+extend-select = [
+  "A",
+  "ANN",
+  "ARG",
+  "B904",
+  "B905",
+  "C90",
+  "D100",
+  "D101",
+  "D102",
+  "D103",
+  "DTZ",
+  "E",
+  "G",
+  "LOG",
+  "N",
+  "PERF",
+  "PGH",
+  "PLC0415",
+  "PLW0603",
+  "PT",
+  "PTH",
+  "RET",
+  "RSE",
+  "RUF",
+  "S",
+  "SIM",
+  "SLOT",
+  "TID",
+  "TRY400",
+  "UP042",
+  "W",
+]
+ignore = [
+  "ANN401", # allow explicit Any at dynamic and wire boundaries
+  "E501", # line length allowed for HTML tags, URLs, and inline templates
+  "S603", # rely on S602/S604-S607/PLW1510 rather than flagging every variable argv
+]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"__future__.annotations".msg = "Omit from __future__ import annotations on modern Python (PEP 649)."
+"loguru".msg = "Use stdlib logging or structlog instead of loguru."
+"passlib".msg = "Use argon2-cffi instead of unmaintained passlib."
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = [
+  "C901", # allow larger test matrices and scenario helpers
+  "D100", # test module docstrings are optional
+  "D101", # test class docstrings are optional
+  "D102", # test method docstrings are optional
+  "D103", # test function docstrings are optional
+  "S101", # assert statements in test assertions
+  "S607", # executable names without absolute paths in test subprocess calls
+]
+"**/tests/**/test_*.py" = [
+  "ANN", # keep shared helper modules typed while relaxing annotations in test functions
+]
+
+[tool.ty.terminal]
+output-format = "concise"
+
+[tool.ty.analysis]
+respect-type-ignore-comments = false # require explicit `ty: ignore[<rule>]` and reject `# type: ignore`
+return-type-inference = "always"
+
+[tool.pytest]
+testpaths = ["tests"]
+# Offline by default, short tracebacks, and -ra to expose hidden skips.
+addopts = ["-ra", "--tb=short", "--allow-hosts=127.0.0.1,::1", "--allow-unix-socket"]
+empty_parameter_set_mark = "fail_at_collect"
+filterwarnings = ["error"]
+strict = true
+# Fail a hung test instead of stalling. Plugin string options reject bare TOML integers.
+timeout = "60"

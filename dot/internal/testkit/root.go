@@ -89,7 +89,7 @@ func isWorkflowYAMLFile(root, rel string) bool {
 	if err != nil {
 		return false
 	}
-	var doc map[string]any //allow:dynamic-map generic GitHub Actions workflow probe
+	var doc map[string]any
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return false
 	}

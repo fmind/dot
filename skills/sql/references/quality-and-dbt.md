@@ -1,13 +1,13 @@
 ---
 name: quality-and-dbt
-description: "Lint and format SQL with sqruff or sqlfluff and enforce dbt v2/Core contracts and slim CI tests."
+description: "Lint and format SQL with sqruff or sqlfluff and enforce dbt contracts and slim CI tests."
 ---
 
 # SQL Quality (`sqruff` / `sqlfluff`) & `dbt`
 
 Pin `sqruff` per project for raw ANSI, PostgreSQL, BigQuery, and DuckDB `.sql` files.
 
-Use project-pinned `sqlfluff` for mature dbt and Jinja repos or when multi-maintainer governance matters (`sqruff` is single-maintainer heavy).
+Use project-pinned `sqlfluff` for mature dbt and Jinja repos or stricter governance needs.
 
 ```bash
 mise use --pin aqua:quarylabs/sqruff
@@ -15,9 +15,9 @@ mise use --pin aqua:quarylabs/sqruff
 
 ## `sqruff` (Default for Raw `.sql`)
 
-- Configure `.sqruff` at repo root and wire `check:sql` and `format:sql` into `mise.toml`.
+- Configure `.sqruff` at repo root and wire `sqruff lint` / `sqruff fix` into `mise.toml` `tasks.check` and `tasks.format`.
 - Use `FROM read_parquet('path.parquet')` in linted DuckDB `.sql` files because `FROM 'path.parquet'` trips `RF05`.
-- Prefer `sqlfluff` for production dbt templating even though `sqruff` ships built-in `templater = jinja` and experimental `sqruff[dbt]`.
+- Prefer `sqlfluff` for production dbt and Jinja templating.
 
 ```bash
 sqruff lint --format json <paths>

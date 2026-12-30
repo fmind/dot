@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/urfave/cli/v3"
@@ -14,6 +16,36 @@ import (
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
 )
+
+func noArgs(c *cli.Command, hint string) error {
+	if c.Args().Len() == 0 {
+		return nil
+	}
+	if hint != "" {
+		return errs.NewUsage(hint)
+	}
+	return errs.NewUsage("unexpected argument: " + c.Args().First())
+}
+
+func captureCommandNotFound(dst *string) func(context.Context, *cli.Command, string) {
+	return func(_ context.Context, _ *cli.Command, name string) {
+		*dst = name
+	}
+}
+
+func onUsageError(_ context.Context, _ *cli.Command, err error, _ bool) error {
+	return errs.NewUsage(err.Error())
+}
+
+func missingSubcommandAction(group string, valid []string) cli.ActionFunc {
+	expected := strings.Join(valid, ", ")
+	return func(_ context.Context, c *cli.Command) error {
+		if c.Args().Len() > 0 {
+			return errs.NewUsage("unknown " + group + " command: " + c.Args().First() + " (expected " + expected + ")")
+		}
+		return errs.NewUsage("missing " + group + " command (expected " + expected + ")")
+	}
+}
 
 type runFlags struct {
 	asJSON         bool
@@ -25,11 +57,12 @@ type runFlags struct {
 func rootFlags() []cli.Flag {
 	return []cli.Flag{
 		&cli.StringFlag{
-			Name:    "config",
-			Aliases: []string{"c"},
-			Sources: cli.EnvVars("DOT_CONFIG_PATH"),
-			Local:   true,
-			Usage:   "Path to the configuration file",
+			Name:      "config",
+			Aliases:   []string{"c"},
+			Sources:   cli.EnvVars("DOT_CONFIG_PATH"),
+			Local:     true,
+			TakesFile: true,
+			Usage:     "Path to the configuration file",
 		},
 		&cli.StringFlag{
 			Name:  "color",
@@ -59,9 +92,20 @@ func rootFlags() []cli.Flag {
 // Subcommand copies omit Sources so an explicit root --config always beats DOT_CONFIG_PATH.
 func configFlag() cli.Flag {
 	return &cli.StringFlag{
-		Name:    "config",
-		Aliases: []string{"c"},
-		Usage:   "Path to the configuration file",
+		Name:      "config",
+		Aliases:   []string{"c"},
+		TakesFile: true,
+		Usage:     "Path to the configuration file",
+	}
+}
+
+func localConfigFlag() cli.Flag {
+	return &cli.StringFlag{
+		Name:      "config",
+		Aliases:   []string{"c"},
+		Local:     true,
+		TakesFile: true,
+		Usage:     "Path to the configuration file",
 	}
 }
 
@@ -85,7 +129,7 @@ func quietFlag() cli.Flag {
 	return &cli.BoolFlag{
 		Name:    "quiet",
 		Aliases: []string{"q"},
-		Usage:   "Emit concise output (also filters or trims --json payloads)",
+		Usage:   "Emit only actionable findings (silent on clean text pass; filters --json payloads)",
 	}
 }
 
@@ -113,6 +157,15 @@ func effectiveString(c *cli.Command, name string) string {
 		}
 	}
 	return c.Root().String(name)
+}
+
+func effectiveBool(c *cli.Command, name string) bool {
+	for _, cmd := range c.Lineage() {
+		if cmd.IsSet(name) {
+			return cmd.Bool(name)
+		}
+	}
+	return c.Bool(name)
 }
 
 func resolveColorMode(c *cli.Command) (report.ColorMode, error) {
@@ -159,28 +212,38 @@ func attachFlagCapture(cmd *cli.Command, capture func(*cli.Command) error) {
 	}
 }
 
-func commandFlagSpecs(cmd *cli.Command) (valueFlags map[string]bool, hasJSON bool) {
-	valueFlags = make(map[string]bool)
+func commandFlagSpecs(cmd *cli.Command) (localVal, inheritedVal map[string]bool, localJSON, inheritedJSON bool) {
+	localVal = make(map[string]bool)
+	inheritedVal = make(map[string]bool)
 	for _, f := range cmd.Flags {
+		local := isLocalFlag(f)
 		takesVal := false
 		if doc, ok := f.(cli.DocGenerationFlag); ok {
 			takesVal = doc.TakesValue()
 		}
 		for _, n := range f.Names() {
 			if n == "json" {
-				hasJSON = true
+				if local {
+					localJSON = true
+				} else {
+					inheritedJSON = true
+				}
 			}
 			if !takesVal {
 				continue
 			}
+			flagTok := "--" + n
 			if len(n) == 1 {
-				valueFlags["-"+n] = true
+				flagTok = "-" + n
+			}
+			if local {
+				localVal[flagTok] = true
 			} else {
-				valueFlags["--"+n] = true
+				inheritedVal[flagTok] = true
 			}
 		}
 	}
-	return valueFlags, hasJSON
+	return localVal, inheritedVal, localJSON, inheritedJSON
 }
 
 func findSubcommand(cmd *cli.Command, name string) *cli.Command {
@@ -192,29 +255,18 @@ func findSubcommand(cmd *cli.Command, name string) *cli.Command {
 	return nil
 }
 
-func parseBoolToken(v string) (val, ok bool) {
-	switch strings.ToLower(v) {
-	case "1", "true", "t":
-		return true, true
-	case "0", "false", "f":
-		return false, true
-	default:
-		return false, false
-	}
-}
-
 func applyPrescanFlag(a string, seenJSON, noColor *bool, colorMode *report.ColorMode) {
 	switch {
 	case a == "--json" || a == "-j":
 		*seenJSON = true
 	case strings.HasPrefix(a, "--json="):
-		if b, ok := parseBoolToken(strings.TrimPrefix(a, "--json=")); ok {
+		if b, err := strconv.ParseBool(strings.TrimPrefix(a, "--json=")); err == nil {
 			*seenJSON = b
 		}
 	case a == "--no-color":
 		*noColor = true
 	case strings.HasPrefix(a, "--no-color="):
-		if b, ok := parseBoolToken(strings.TrimPrefix(a, "--no-color=")); ok {
+		if b, err := strconv.ParseBool(strings.TrimPrefix(a, "--no-color=")); err == nil {
 			*noColor = b
 		}
 	case strings.HasPrefix(a, "--color="):
@@ -244,7 +296,25 @@ func isExplicitConfigFlag(a string) bool {
 	return a == "-c" || a == "--config" || strings.HasPrefix(a, "-c=") || strings.HasPrefix(a, "--config=")
 }
 
-func commandAcceptsConfig(c *cli.Command) bool {
+func hasConfigFlag(cmd *cli.Command) bool {
+	for _, f := range cmd.Flags {
+		if slices.Contains(f.Names(), "config") {
+			return true
+		}
+	}
+	return false
+}
+
+func descendantsAcceptConfig(cmd *cli.Command) bool {
+	for _, sub := range visibleSubcommands(cmd.Commands) {
+		if hasConfigFlag(sub) || descendantsAcceptConfig(sub) {
+			return true
+		}
+	}
+	return false
+}
+
+func subtreeAcceptsConfig(c *cli.Command) bool {
 	if c == nil {
 		return false
 	}
@@ -253,13 +323,11 @@ func commandAcceptsConfig(c *cli.Command) bool {
 		if cmd == root {
 			continue
 		}
-		for _, f := range cmd.Flags {
-			if slices.Contains(f.Names(), "config") {
-				return true
-			}
+		if hasConfigFlag(cmd) {
+			return true
 		}
 	}
-	return false
+	return descendantsAcceptConfig(c)
 }
 
 func consumePrescanColor(args []string, i *int, colorMode *report.ColorMode) bool {
@@ -280,20 +348,45 @@ func finalizePrescanColor(noColor bool, colorMode report.ColorMode) report.Color
 	return colorMode
 }
 
-func descendPrescanSubcommand(cur *cli.Command, a string, valueFlags map[string]bool, hasJSON *bool) *cli.Command {
-	sub := findSubcommand(cur, a)
-	if sub == nil {
-		return cur
+type prescanState struct {
+	cur          *cli.Command
+	inheritedVal map[string]bool
+	activeVal    map[string]bool
+	inheritedJS  bool
+	hasJSON      bool
+}
+
+func newPrescanState(root *cli.Command) prescanState {
+	localVal, sharedVal, localJS, sharedJS := commandFlagSpecs(root)
+	active := make(map[string]bool, len(localVal)+len(sharedVal))
+	maps.Copy(active, sharedVal)
+	maps.Copy(active, localVal)
+	return prescanState{
+		cur:          root,
+		inheritedVal: sharedVal,
+		activeVal:    active,
+		inheritedJS:  sharedJS,
+		hasJSON:      localJS || sharedJS,
 	}
-	subVal, subJSON := commandFlagSpecs(sub)
-	maps.Copy(valueFlags, subVal)
-	*hasJSON = *hasJSON || subJSON
-	return sub
+}
+
+func (p *prescanState) descend(name string) {
+	sub := findSubcommand(p.cur, name)
+	if sub == nil {
+		return
+	}
+	localVal, sharedVal, localJS, sharedJS := commandFlagSpecs(sub)
+	maps.Copy(p.inheritedVal, sharedVal)
+	p.activeVal = make(map[string]bool, len(p.inheritedVal)+len(localVal))
+	maps.Copy(p.activeVal, p.inheritedVal)
+	maps.Copy(p.activeVal, localVal)
+	p.inheritedJS = p.inheritedJS || sharedJS
+	p.hasJSON = p.inheritedJS || localJS
+	p.cur = sub
 }
 
 func prescanRunFlags(root *cli.Command, args []string) runFlags {
-	cur := root
-	valueFlags, hasJSON := commandFlagSpecs(cur)
+	st := newPrescanState(root)
 	seenJSON := false
 	noColor := false
 	colorMode := report.ColorAuto
@@ -309,27 +402,24 @@ func prescanRunFlags(root *cli.Command, args []string) runFlags {
 		if consumePrescanColor(args, &i, &colorMode) {
 			continue
 		}
-		if valueFlags[a] {
+		if st.activeVal[a] {
 			i++
 			continue
 		}
 		if strings.HasPrefix(a, "-") && len(a) > 1 {
-			if cur == root && (a == "--version" || a == "-V") {
+			if st.cur == root && (a == "--version" || a == "-V") {
 				return runFlags{asJSON: false, noColor: noColor, colorMode: finalizePrescanColor(noColor, colorMode), explicitConfig: explicitConfig}
 			}
 			applyPrescanFlag(a, &seenJSON, &noColor, &colorMode)
 			continue
 		}
-		if stopsPrescanAtPositional(cur) {
-			break
-		}
-		cur = descendPrescanSubcommand(cur, a, valueFlags, &hasJSON)
-		if stopsPrescanAtPositional(cur) {
+		st.descend(a)
+		if stopsPrescanAtPositional(st.cur) {
 			break
 		}
 	}
 	return runFlags{
-		asJSON:         isAlwaysJSONCommand(cur) || (hasJSON && seenJSON),
+		asJSON:         isAlwaysJSONCommand(st.cur) || (st.hasJSON && seenJSON),
 		noColor:        noColor,
 		colorMode:      finalizePrescanColor(noColor, colorMode),
 		explicitConfig: explicitConfig,
@@ -364,6 +454,15 @@ func errorEnvelopeFor(err error, exitCode int) (code, hint string) {
 	}
 	if errors.Is(err, os.ErrNotExist) {
 		return "not_found", ""
+	}
+	if errors.Is(err, os.ErrPermission) {
+		return "io_error", ""
+	}
+	if _, ok := errors.AsType[*fs.PathError](err); ok {
+		return "io_error", ""
+	}
+	if _, ok := errors.AsType[*os.LinkError](err); ok {
+		return "io_error", ""
 	}
 	if exitCode == 2 {
 		return "usage_error", "Run with --help for usage."

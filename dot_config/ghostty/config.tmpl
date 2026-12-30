@@ -33,5 +33,5 @@ gtk-single-instance = true
 linux-cgroup = never
 {{- end }}
 
-# Launch Fish directly from mise installs (falling back to shims) to skip shim overhead.
-command = {{ joinPath .chezmoi.homeDir ".local/bin/dot-fish" | quote }}
+# Launch Fish via mise shims without changing the login shell.
+command = {{ joinPath .chezmoi.homeDir ".local/share/mise/shims/fish" | quote }}

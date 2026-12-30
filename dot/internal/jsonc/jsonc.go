@@ -7,121 +7,25 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
+	"slices"
 	"strings"
 
 	"github.com/tailscale/hujson"
 )
 
-// Number stores a raw JSON numeric token so 64-bit integers never lose float64 precision.
-type Number string
+// Format identifies the accepted input syntax for ParseObject.
+type Format string
 
-// MarshalJSONTo emits the raw JSON numeric token verbatim.
-func (n Number) MarshalJSONTo(enc *jsontext.Encoder) error {
-	return enc.WriteValue(jsontext.Value(n))
-}
+// Supported JSON input formats.
+const (
+	FormatJSON  Format = "json"
+	FormatJSONC Format = "jsonc"
+)
 
-func decodeAny(dec *jsontext.Decoder) (any, error) {
-	tok, err := dec.ReadToken()
-	if err != nil {
-		return nil, err
-	}
-	switch tok.Kind() {
-	case '{':
-		obj := make(map[string]any) //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
-		for dec.PeekKind() != '}' {
-			ktok, err := dec.ReadToken()
-			if err != nil {
-				return nil, err
-			}
-			key := ktok.String()
-			if _, dup := obj[key]; dup {
-				return nil, fmt.Errorf("duplicate JSON key %q", key)
-			}
-			v, err := decodeAny(dec)
-			if err != nil {
-				return nil, err
-			}
-			obj[key] = v
-		}
-		if _, err := dec.ReadToken(); err != nil {
-			return nil, err
-		}
-		return obj, nil
-	case '[':
-		items := make([]any, 0)
-		for dec.PeekKind() != ']' {
-			v, err := decodeAny(dec)
-			if err != nil {
-				return nil, err
-			}
-			items = append(items, v)
-		}
-		if _, err := dec.ReadToken(); err != nil {
-			return nil, err
-		}
-		return items, nil
-	case '"':
-		return tok.String(), nil
-	case 't':
-		return true, nil
-	case 'f':
-		return false, nil
-	case 'n':
-		return nil, nil //nolint:nilnil // JSON null decodes to nil value.
-	case '0':
-		return Number(tok.Clone().String()), nil
-	default:
-		return nil, fmt.Errorf("unexpected JSON token %q", tok.Kind())
-	}
-}
+// Object maps top-level JSON object keys to raw, cloned JSON value bytes.
+type Object map[string]jsontext.Value
 
-// CloneValue deep-copies a JSON value.
-func CloneValue(v any) any {
-	switch x := v.(type) {
-	case map[string]any: //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
-		if x == nil {
-			return nil
-		}
-		out := make(map[string]any, len(x)) //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
-		for k, val := range x {
-			out[k] = CloneValue(val)
-		}
-		return out
-	case []any:
-		if x == nil {
-			return nil
-		}
-		out := make([]any, len(x))
-		for i, item := range x {
-			out[i] = CloneValue(item)
-		}
-		return out
-	default:
-		return v
-	}
-}
-
-// DeepMerge recursively merges override over base without mutating either.
-func DeepMerge(base, override map[string]any) map[string]any { //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
-	merged := make(map[string]any, len(base)+len(override)) //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
-	for k, v := range base {
-		merged[k] = CloneValue(v)
-	}
-	for k, ov := range override {
-		if ovObj, ok := ov.(map[string]any); ok { //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
-			if baseObj, ok := merged[k].(map[string]any); ok { //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
-				merged[k] = DeepMerge(baseObj, ovObj)
-				continue
-			}
-		}
-		merged[k] = CloneValue(ov)
-	}
-	return merged
-}
-
-// Strip removes // and /* */ comments and trailing commas while failing closed on malformed JSONC.
-func Strip(text, label string) (string, error) {
+func strip(text, label string) (string, error) {
 	if strings.TrimSpace(text) == "" {
 		return "", nil
 	}
@@ -137,43 +41,112 @@ func Strip(text, label string) (string, error) {
 	return string(out), nil
 }
 
-// ParseObject parses a JSON or JSONC document and requires a top-level object.
-func ParseObject(text, label, format string) (map[string]any, error) { //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
-	payload := text
-	if format == "jsonc" {
+func canonicalizeValue(raw jsontext.Value) (jsontext.Value, error) {
+	v := slices.Clone(raw)
+	if err := v.Compact(jsontext.ReorderRawObjects(true)); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// ParseObject parses a JSON or JSONC document into an Object, rejecting duplicate keys at any depth.
+func ParseObject(text, label string, format Format) (Object, error) {
+	var payload string
+	switch format {
+	case FormatJSON:
+		payload = text
+	case FormatJSONC:
 		var err error
-		payload, err = Strip(text, label)
+		payload, err = strip(text, label)
 		if err != nil {
 			return nil, err
 		}
+	default:
+		return nil, fmt.Errorf("%s: unsupported JSON format %q", label, format)
 	}
 	if strings.TrimSpace(payload) == "" {
-		return map[string]any{}, nil //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
+		return Object{}, nil
 	}
-	dec := jsontext.NewDecoder(strings.NewReader(payload))
-	val, err := decodeAny(dec)
-	if err != nil {
-		return nil, fmt.Errorf("%s: invalid %s: %w", label, strings.ToUpper(format), err)
+	val := jsontext.Value(payload)
+	if err := val.Compact(jsontext.ReorderRawObjects(true)); err != nil {
+		return nil, fmt.Errorf("%s: invalid %s: %w", label, strings.ToUpper(string(format)), err)
 	}
-	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("%s: invalid %s: unexpected trailing content", label, strings.ToUpper(format))
-	}
-	obj, ok := val.(map[string]any) //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
-	if !ok {
+	if val.Kind() != '{' {
 		return nil, errors.New(label + ": existing configuration must be an object")
+	}
+	var obj Object
+	if err := json.Unmarshal(val, &obj); err != nil {
+		return nil, fmt.Errorf("%s: invalid %s: %w", label, strings.ToUpper(string(format)), err)
+	}
+	for k, v := range obj {
+		obj[k] = slices.Clone(v)
 	}
 	return obj, nil
 }
 
-// FormatObject renders obj deterministically with sorted keys and 2-space indentation, ending in newline.
-func FormatObject(obj map[string]any) (string, error) { //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
-	if obj == nil {
-		obj = map[string]any{} //allow:dynamic-map generic JSONC/JSON deep-merge and format utility
+func cloneObject(src Object) Object {
+	out := make(Object, len(src))
+	for k, v := range src {
+		out[k] = slices.Clone(v)
 	}
-	var buf bytes.Buffer
-	if err := json.MarshalWrite(&buf, obj, jsontext.WithIndent("  "), jsontext.EscapeForHTML(false), json.Deterministic(true)); err != nil {
+	return out
+}
+
+func encodeObjectCompact(obj Object) (jsontext.Value, error) {
+	raw, err := json.Marshal(obj, json.Deterministic(true), jsontext.ReorderRawObjects(true))
+	if err != nil {
+		return nil, err
+	}
+	return jsontext.Value(raw), nil
+}
+
+func mergeObjectField(baseVal, ov jsontext.Value, key string) (jsontext.Value, error) {
+	if ov.Kind() != '{' || baseVal.Kind() != '{' {
+		return canonicalizeValue(ov)
+	}
+	baseObj, err := ParseObject(string(baseVal), key, FormatJSON)
+	if err != nil {
+		return nil, err
+	}
+	ovObj, err := ParseObject(string(ov), key, FormatJSON)
+	if err != nil {
+		return nil, err
+	}
+	sub, err := DeepMerge(baseObj, ovObj)
+	if err != nil {
+		return nil, err
+	}
+	return encodeObjectCompact(sub)
+}
+
+// DeepMerge recursively merges override over base without mutating either.
+func DeepMerge(base, override Object) (Object, error) {
+	merged := cloneObject(base)
+	for k, ov := range override {
+		val, err := mergeObjectField(merged[k], ov, k)
+		if err != nil {
+			return nil, err
+		}
+		merged[k] = val
+	}
+	return merged, nil
+}
+
+// FormatObject renders obj deterministically with sorted keys at every depth and 2-space indentation, ending in newline.
+func FormatObject(obj Object) (string, error) {
+	raw, err := json.Marshal(obj, json.Deterministic(true), jsontext.ReorderRawObjects(true), jsontext.WithIndent("  "))
+	if err != nil {
 		return "", fmt.Errorf("format json object: %w", err)
 	}
-	buf.WriteByte('\n')
-	return buf.String(), nil
+	return string(raw) + "\n", nil
+}
+
+// Equal reports whether a and b represent the same JSON object after canonicalization.
+func Equal(a, b Object) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	encA, errA := encodeObjectCompact(a)
+	encB, errB := encodeObjectCompact(b)
+	return errA == nil && errB == nil && bytes.Equal(encA, encB)
 }

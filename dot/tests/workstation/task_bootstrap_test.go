@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -18,117 +20,192 @@ import (
 
 const taskBootstrapTimeout = 60 * time.Second
 
-func taskToolScript(py string) string {
-	return fmt.Sprintf(`#!%s
-import os
-from pathlib import Path
-import sys
+func recordTaskEvent(event string) {
+	f, err := os.OpenFile(os.Getenv("TASK_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer func() { _ = f.Close() }()
+	_, _ = f.WriteString(event + "\n")
+}
 
-home = Path.home()
-tool = Path(sys.argv[0]).name
-args = sys.argv[1:]
-def record(event):
-    with Path(os.environ["TASK_LOG"]).open("a") as stream:
-        stream.write(event + "\n")
+func execStub(bin string, args []string) int {
+	if err := syscall.Exec(bin, args, os.Environ()); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		return 127
+	}
+	return 0
+}
 
-if tool == "mise":
-    if args[:1] == ["prune"]:
-        record("prune")
-        raise SystemExit(0)
-    if args[:1] == ["reshim"]:
-        if os.environ.get("MISE_IGNORED_CONFIG_PATHS"):
-            sys.stderr.write("reshim inherited MISE_IGNORED_CONFIG_PATHS\n")
-            raise SystemExit(45)
-        record("reshim")
-        raise SystemExit(0)
-    if "install" in args and "--locked" in args:
-        if "-C" in args:
-            if os.environ.get("MISE_IGNORED_CONFIG_PATHS"):
-                sys.stderr.write("global-install inherited MISE_IGNORED_CONFIG_PATHS\n")
-                raise SystemExit(46)
-            record("global-install")
-            if os.environ.get("FAIL_STEP") == "global-install":
-                raise SystemExit(42)
-            mise_data = Path(os.environ.get("MISE_DATA_DIR") or (home / ".local/share/mise"))
-            for shim in ("bat", "supagents"):
-                target = mise_data / "shims" / shim
-                target.parent.mkdir(parents=True, exist_ok=True)
-                if not target.exists():
-                    target.symlink_to(__file__)
-        else:
-            if not os.environ.get("MISE_IGNORED_CONFIG_PATHS"):
-                sys.stderr.write("repository-install missing MISE_IGNORED_CONFIG_PATHS\n")
-                raise SystemExit(47)
-            record("repository-install")
-        raise SystemExit(0)
-    os.execv(os.environ["REAL_MISE"], [os.environ["REAL_MISE"], *args])
-elif tool == "chezmoi":
-    if "scripts" not in args and os.environ.get("MISE_IGNORED_CONFIG_PATHS"):
-        sys.stderr.write("chezmoi apply inherited MISE_IGNORED_CONFIG_PATHS\n")
-        raise SystemExit(48)
-    record("seed" if "scripts" in args else "apply")
-    os.execv(os.environ["REAL_CHEZMOI"], [os.environ["REAL_CHEZMOI"],
-        "--source", os.environ["TASK_SOURCE"], "--destination", str(home),
-        "--config", os.environ["TASK_CONFIG"],
-        "--persistent-state", str(home / "chezmoi-state.boltdb"), *args])
-elif tool == "bat":
-    cache = home / ".cache/bat"
-    if args == ["--cache-dir"]:
-        print(cache)
-    elif args == ["--version"]:
-        print("bat fixture")
-    elif args == ["cache", "--build"]:
-        cache.mkdir(parents=True, exist_ok=True)
-        record("theme-cache")
-    else:
-        raise SystemExit(43)
-elif tool == "supagents":
-    if args == ["--version"]:
-        print(os.environ.get("SUPAGENTS_VERSION", "supagents version 4.0.0"))
-    elif args[:1] == ["build"]:
-        for rel in (
-            ".gemini/config/agents/fmind-review-code.md",
-            ".copilot/agents/fmind-review-code.agent.md",
-            ".pi/agent/agents/fmind-review-code.md",
-        ):
-            out = home / rel
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text("---\nname: fmind-review-code\n---\n")
-        record("supagents-build")
-    elif args[:1] == ["clean"]:
-        if "--no-input" not in args:
-            raise SystemExit(44)
-        record("supagents-clean")
-    else:
-        raise SystemExit(43)
-elif tool == "dot":
-    record("dot " + " ".join(args))
-    os.execv(os.environ["DOT_BINARY"], ["dot", *args])
-elif tool == "lefthook":
-    record("hooks")
-elif tool == "nvim":
-    if os.environ.get("MISE_IGNORED_CONFIG_PATHS"):
-        sys.stderr.write("nvim inherited MISE_IGNORED_CONFIG_PATHS\n")
-        raise SystemExit(49)
-    record("vim")
-elif args == ["deploy"]:
-    record("deploy")
-    if os.environ.get("FAIL_STEP") == "deploy":
-        raise SystemExit(42)
-    dot = home / ".local/bin/dot"
-    dot.parent.mkdir(parents=True, exist_ok=True)
-    dot.unlink(missing_ok=True)
-    dot.symlink_to(__file__)
-else:
-    record(" ".join(args))
-`, py)
+func stubTaskMise(invokedPath, home string, args []string) int {
+	ignored := os.Getenv("MISE_IGNORED_CONFIG_PATHS")
+	if len(args) > 0 && args[0] == "prune" {
+		recordTaskEvent("prune")
+		return 0
+	}
+	if len(args) > 0 && args[0] == "reshim" {
+		if ignored != "" {
+			_, _ = fmt.Fprintln(os.Stderr, "reshim inherited MISE_IGNORED_CONFIG_PATHS")
+			return 45
+		}
+		recordTaskEvent("reshim")
+		return 0
+	}
+	if slices.Contains(args, "install") && slices.Contains(args, "--locked") {
+		if slices.Contains(args, "-C") {
+			if ignored != "" {
+				_, _ = fmt.Fprintln(os.Stderr, "global-install inherited MISE_IGNORED_CONFIG_PATHS")
+				return 46
+			}
+			recordTaskEvent("global-install")
+			if os.Getenv("FAIL_STEP") == "global-install" {
+				return 42
+			}
+			miseData := os.Getenv("MISE_DATA_DIR")
+			if miseData == "" {
+				miseData = filepath.Join(home, ".local/share/mise")
+			}
+			targetBin := invokedPath
+			if resolved, err := filepath.EvalSymlinks(invokedPath); err == nil {
+				targetBin = resolved
+			}
+			for _, shim := range []string{"bat", "supagents"} {
+				p := filepath.Join(miseData, "shims", shim)
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					return 1
+				}
+				if _, err := os.Lstat(p); err != nil {
+					_ = os.Symlink(targetBin, p)
+				}
+			}
+		} else {
+			if ignored == "" {
+				_, _ = fmt.Fprintln(os.Stderr, "repository-install missing MISE_IGNORED_CONFIG_PATHS")
+				return 47
+			}
+			recordTaskEvent("repository-install")
+		}
+		return 0
+	}
+	realMise := os.Getenv("REAL_MISE")
+	return execStub(realMise, append([]string{realMise}, args...))
+}
+
+func stubTaskTool(invokedPath string, args []string) int {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	tool := filepath.Base(invokedPath)
+	switch tool {
+	case "mise":
+		return stubTaskMise(invokedPath, home, args)
+	case "chezmoi":
+		if !slices.Contains(args, "scripts") && os.Getenv("MISE_IGNORED_CONFIG_PATHS") != "" {
+			_, _ = fmt.Fprintln(os.Stderr, "chezmoi apply inherited MISE_IGNORED_CONFIG_PATHS")
+			return 48
+		}
+		if slices.Contains(args, "scripts") {
+			recordTaskEvent("seed")
+		} else {
+			recordTaskEvent("apply")
+		}
+		realChezmoi := os.Getenv("REAL_CHEZMOI")
+		czArgs := append([]string{
+			realChezmoi,
+			"--source", os.Getenv("TASK_SOURCE"),
+			"--destination", home,
+			"--config", os.Getenv("TASK_CONFIG"),
+			"--persistent-state", filepath.Join(home, "chezmoi-state.boltdb"),
+		}, args...)
+		return execStub(realChezmoi, czArgs)
+	case "bat":
+		cache := filepath.Join(home, ".cache/bat")
+		switch {
+		case slices.Equal(args, []string{"--cache-dir"}):
+			fmt.Println(cache)
+		case slices.Equal(args, []string{"--version"}):
+			fmt.Println("bat fixture")
+		case slices.Equal(args, []string{"cache", "--build"}):
+			if err := os.MkdirAll(cache, 0o755); err != nil {
+				return 1
+			}
+			recordTaskEvent("theme-cache")
+		default:
+			return 43
+		}
+	case "supagents":
+		switch {
+		case slices.Equal(args, []string{"--version"}):
+			ver := os.Getenv("SUPAGENTS_VERSION")
+			if ver == "" {
+				ver = "supagents version 4.0.0"
+			}
+			fmt.Println(ver)
+		case len(args) > 0 && args[0] == "build":
+			for _, rel := range []string{
+				".gemini/config/agents/fmind-review-code.md",
+				".copilot/agents/fmind-review-code.agent.md",
+				".pi/agent/agents/fmind-review-code.md",
+			} {
+				out := filepath.Join(home, rel)
+				if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+					return 1
+				}
+				if err := os.WriteFile(out, []byte("---\nname: fmind-review-code\n---\n"), 0o600); err != nil {
+					return 1
+				}
+			}
+			recordTaskEvent("supagents-build")
+		case len(args) > 0 && args[0] == "clean":
+			if !slices.Contains(args, "--no-input") {
+				return 44
+			}
+			recordTaskEvent("supagents-clean")
+		default:
+			return 43
+		}
+	case "dot":
+		recordTaskEvent("dot " + strings.Join(args, " "))
+		return execStub(os.Getenv("DOT_BINARY"), append([]string{"dot"}, args...))
+	case "lefthook":
+		recordTaskEvent("hooks")
+	case "nvim":
+		if os.Getenv("MISE_IGNORED_CONFIG_PATHS") != "" {
+			_, _ = fmt.Fprintln(os.Stderr, "nvim inherited MISE_IGNORED_CONFIG_PATHS")
+			return 49
+		}
+		recordTaskEvent("vim")
+	default:
+		if slices.Equal(args, []string{"deploy"}) {
+			recordTaskEvent("deploy")
+			if os.Getenv("FAIL_STEP") == "deploy" {
+				return 42
+			}
+			dot := filepath.Join(home, ".local/bin/dot")
+			if err := os.MkdirAll(filepath.Dir(dot), 0o755); err != nil {
+				return 1
+			}
+			_ = os.Remove(dot)
+			targetBin := invokedPath
+			if resolved, err := filepath.EvalSymlinks(invokedPath); err == nil {
+				targetBin = resolved
+			}
+			if err := os.Symlink(targetBin, dot); err != nil {
+				return 1
+			}
+			return 0
+		}
+		recordTaskEvent(strings.Join(args, " "))
+	}
+	return 0
 }
 
 func runTaskBootstrap(tb testing.TB, task string, oldDot bool, failStep string, repeat bool) (testkit.Result, string, []string) {
 	tb.Helper()
 	root := testkit.RepoRoot(tb)
 	dot := testkit.DotBinary(tb)
-	py := testkit.RequireNativeBinary(tb, "python3")
 	realMise := testkit.RequireNativeBinary(tb, "mise")
 	realChezmoi := testkit.RequireNativeBinary(tb, "chezmoi")
 
@@ -139,19 +216,20 @@ func runTaskBootstrap(tb testing.TB, task string, oldDot bool, failStep string, 
 	if err := os.MkdirAll(source, 0o755); err != nil {
 		tb.Fatal(err)
 	}
-	tool := testkit.WriteExecutable(tb, filepath.Join(binDir, "fixture-tool"), taskToolScript(py), 0o755)
+	tool := testkit.WriteStub(tb, filepath.Join(binDir, "fixture-tool"), "task-tool")
 	for _, name := range []string{"mise", "chezmoi", "go", "lefthook", "nvim"} {
 		if err := os.Symlink(tool, filepath.Join(binDir, name)); err != nil {
 			tb.Fatal(err)
 		}
 	}
 
-	cfg := readTOMLMap(tb, filepath.Join(root, "mise.toml"))
+	cfg := testkit.ReadTOMLMap(tb, filepath.Join(root, "mise.toml"))
 	subset := map[string]any{
 		"settings": map[string]any{
 			"task": map[string]any{"run_auto_install": false},
 		},
-		"env": cfg["env"],
+		"vars": cfg["vars"],
+		"env":  cfg["env"],
 	}
 	tasksOut := make(map[string]any)
 	srcTasks, _ := cfg["tasks"].(map[string]any)
@@ -167,11 +245,6 @@ func runTaskBootstrap(tb testing.TB, task string, oldDot bool, failStep string, 
 		tb.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(source, "mise.toml"), encoded, 0o600); err != nil {
-		tb.Fatal(err)
-	}
-	repoInstallDst := filepath.Join(source, ".mise/tasks/_repo-install.sh")
-	copyFile(tb, filepath.Join(root, ".mise/tasks/_repo-install.sh"), repoInstallDst)
-	if err := os.Chmod(repoInstallDst, 0o755); err != nil {
 		tb.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(source, ".chezmoiignore"), []byte("configs\nmise.toml\n"), 0o600); err != nil {
@@ -212,12 +285,12 @@ func runTaskBootstrap(tb testing.TB, task string, oldDot bool, failStep string, 
 	if err := os.WriteFile(filepath.Join(source, "dot_config/bat/themes/symlink_fmind.tmTheme.tmpl"), []byte(themeTarget+"\n"), 0o600); err != nil {
 		tb.Fatal(err)
 	}
-	copyFile(tb, filepath.Join(root, "run_after_dot-sync.sh"), filepath.Join(source, "run_after_dot-sync.sh"))
+	testkit.CopyFile(tb, filepath.Join(root, "run_after_dot-sync.sh"), filepath.Join(source, "run_after_dot-sync.sh"))
 	if err := os.Chmod(filepath.Join(source, "run_after_dot-sync.sh"), 0o755); err != nil {
 		tb.Fatal(err)
 	}
 	for _, tmpl := range []string{"run_onchange_after_bat-theme.sh.tmpl", "run_onchange_after_supagents.sh.tmpl"} {
-		copyFile(tb, filepath.Join(root, tmpl), filepath.Join(source, tmpl))
+		testkit.CopyFile(tb, filepath.Join(root, tmpl), filepath.Join(source, tmpl))
 	}
 	if oldDot {
 		testkit.WriteExecutable(tb, filepath.Join(home, ".local/bin/dot"), "#!/bin/sh\necho \"old dot has no trust command\" >&2\nexit 99\n", 0o755)
@@ -357,7 +430,6 @@ func TestBootstrapFailureDoesNotRunHooksOrCompletions(t *testing.T) {
 func TestSupagentsOnchangeHookCompilesPrunesStaleAndSkipsUnchanged(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	py := testkit.RequireNativeBinary(t, "python3")
 	tmp := testkit.RealTempDir(t)
 	home := filepath.Join(tmp, "home with $dollar")
 	source := filepath.Join(home, "source")
@@ -368,7 +440,7 @@ func TestSupagentsOnchangeHookCompilesPrunesStaleAndSkipsUnchanged(t *testing.T)
 	if err := os.WriteFile(reviewerPath, []byte("---\nname: fmind-review-code\n---\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	copyFile(t, filepath.Join(root, "run_onchange_after_supagents.sh.tmpl"), filepath.Join(source, "run_onchange_after_supagents.sh.tmpl"))
+	testkit.CopyFile(t, filepath.Join(root, "run_onchange_after_supagents.sh.tmpl"), filepath.Join(source, "run_onchange_after_supagents.sh.tmpl"))
 	if err := os.WriteFile(filepath.Join(source, ".chezmoiignore"), []byte("dot_agents\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +449,7 @@ func TestSupagentsOnchangeHookCompilesPrunesStaleAndSkipsUnchanged(t *testing.T)
 		t.Fatal(err)
 	}
 	log := filepath.Join(tmp, "events")
-	tool := testkit.WriteExecutable(t, filepath.Join(tmp, "fixture-tool"), taskToolScript(py), 0o755)
+	tool := testkit.WriteStub(t, filepath.Join(tmp, "fixture-tool"), "task-tool")
 	shim := filepath.Join(home, ".local/share/mise/shims/supagents")
 	if err := os.MkdirAll(filepath.Dir(shim), 0o755); err != nil {
 		t.Fatal(err)
@@ -439,6 +511,149 @@ func TestSupagentsOnchangeHookCompilesPrunesStaleAndSkipsUnchanged(t *testing.T)
 	}
 }
 
+func TestRunOnchangeHooksRecoverAfterBareApplyBeforeToolInstall(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	tmp := testkit.RealTempDir(t)
+	home := filepath.Join(tmp, "home")
+	source := filepath.Join(home, "source")
+	miseData := filepath.Join(tmp, "mise-data")
+	if err := os.MkdirAll(filepath.Join(source, "dot_agents/supagents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "dot_agents/supagents/fmind-review-code.md"), []byte("---\nname: fmind-review-code\n---\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	themeTarget := filepath.Join(tmp, "fmind.tmTheme")
+	if err := os.WriteFile(themeTarget, []byte("fixture theme\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(source, "dot_config/bat/themes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "dot_config/bat/themes/symlink_fmind.tmTheme.tmpl"), []byte(themeTarget+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tmpl := range []string{"run_onchange_after_bat-theme.sh.tmpl", "run_onchange_after_supagents.sh.tmpl"} {
+		testkit.CopyFile(t, filepath.Join(root, tmpl), filepath.Join(source, tmpl))
+	}
+	if err := os.WriteFile(filepath.Join(source, ".chezmoiignore"), []byte("dot_agents\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	chezmoiCfg := filepath.Join(tmp, "chezmoi.toml")
+	if err := os.WriteFile(chezmoiCfg, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(tmp, "events")
+	state := filepath.Join(tmp, "state.boltdb")
+
+	applyRun := func() []string {
+		t.Helper()
+		if err := os.WriteFile(log, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		testkit.RunChezmoi(t, source, chezmoiCfg, "", []string{
+			"HOME=" + home,
+			"PATH=/usr/bin:/bin",
+			"MISE_DATA_DIR=" + miseData,
+			"TASK_LOG=" + log,
+		}, "apply", "--force", "--destination", home, "--persistent-state", state)
+		data, _ := os.ReadFile(log)
+		var out []string
+		for line := range strings.SplitSeq(strings.TrimSuffix(string(data), "\n"), "\n") {
+			if line != "" {
+				out = append(out, line)
+			}
+		}
+		return out
+	}
+
+	// Bare apply before bat/supagents are installed must succeed cleanly.
+	if got := applyRun(); len(got) != 0 {
+		t.Fatalf("bare apply before tool install got %v, want empty", got)
+	}
+
+	// Installing shims later without changing sources must trigger both onchange hooks.
+	tool := testkit.WriteStub(t, filepath.Join(tmp, "fixture-tool"), "task-tool")
+	for _, shimName := range []string{"bat", "supagents"} {
+		shim := filepath.Join(miseData, "shims", shimName)
+		if err := os.MkdirAll(filepath.Dir(shim), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(tool, shim); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantAfterInstall := []string{"theme-cache", "supagents-build", "supagents-clean"}
+	if diff := cmp.Diff(wantAfterInstall, applyRun()); diff != "" {
+		t.Fatalf("apply after tool install mismatch (-want +got):\n%s", diff)
+	}
+
+	// A subsequent unchanged apply must skip both hooks.
+	if got := applyRun(); len(got) != 0 {
+		t.Fatalf("subsequent unchanged apply got %v, want empty", got)
+	}
+
+	if runtime.GOOS != "linux" {
+		return
+	}
+	// On Linux, systemd-user hook must also recover once XDG_RUNTIME_DIR/bus becomes available.
+	sysSource := filepath.Join(tmp, "systemd-source")
+	if err := os.MkdirAll(filepath.Join(sysSource, "dot_config/systemd/user"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sysSource, "dot_config/systemd/user/antigravity-cli-daemon-update.timer"), []byte("[Timer]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testkit.CopyFile(t, filepath.Join(root, "run_onchange_after_systemd-user.sh.tmpl"), filepath.Join(sysSource, "run_onchange_after_systemd-user.sh.tmpl"))
+	sysState := filepath.Join(tmp, "systemd-state.boltdb")
+	sysLog := filepath.Join(tmp, "systemctl.log")
+	sysBin := filepath.Join(tmp, "sysbin")
+	fakeSystemctl := "#!/bin/sh\nif [ \"$2\" = \"show-environment\" ]; then\n  [ -n \"${XDG_RUNTIME_DIR:-}\" ] && [ -e \"${XDG_RUNTIME_DIR}/bus\" ]\n  exit $?\nfi\nif [ \"$2\" = \"is-active\" ]; then\n  exit 1\nfi\nprintf '%s\\n' \"$*\" >>\"${SYS_LOG}\"\n"
+	testkit.WriteExecutable(t, filepath.Join(sysBin, "systemctl"), fakeSystemctl, 0o755)
+	runSystemdApply := func(extraEnv ...string) []string {
+		t.Helper()
+		if err := os.WriteFile(sysLog, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		env := append([]string{
+			"HOME=" + home,
+			"PATH=" + sysBin + ":/usr/bin:/bin",
+			"SYS_LOG=" + sysLog,
+		}, extraEnv...)
+		testkit.RunChezmoi(t, sysSource, chezmoiCfg, "", env, "apply", "--force", "--destination", home, "--persistent-state", sysState)
+		data, _ := os.ReadFile(sysLog)
+		var out []string
+		for line := range strings.SplitSeq(strings.TrimSuffix(string(data), "\n"), "\n") {
+			if line != "" {
+				out = append(out, line)
+			}
+		}
+		return out
+	}
+
+	if got := runSystemdApply(); len(got) != 0 {
+		t.Fatalf("systemd apply without XDG_RUNTIME_DIR got %v, want empty", got)
+	}
+	runtimeDir := filepath.Join(tmp, "runtime")
+	if err := os.MkdirAll(runtimeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runtimeDir, "bus"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantSys := []string{
+		"--user daemon-reload",
+		"--user start antigravity-cli-daemon-update.timer",
+	}
+	if diff := cmp.Diff(wantSys, runSystemdApply("XDG_RUNTIME_DIR="+runtimeDir)); diff != "" {
+		t.Fatalf("systemd apply after bus ready mismatch (-want +got):\n%s", diff)
+	}
+	if got := runSystemdApply("XDG_RUNTIME_DIR=" + runtimeDir); len(got) != 0 {
+		t.Fatalf("unchanged systemd apply got %v, want empty", got)
+	}
+}
+
 func TestRepositoryInstallCanRepairBrokenGlobalToolConfig(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
@@ -455,18 +670,31 @@ func TestRepositoryInstallCanRepairBrokenGlobalToolConfig(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(globalCfg, "config.toml"), []byte(fmt.Sprintf("[tools]\n\"pypi:fixture\" = \"path:%s\"\n", runtimeDir)), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	cfg := testkit.ReadTOMLMap(t, filepath.Join(root, "mise.toml"))
+	srcTasks, _ := cfg["tasks"].(map[string]any)
+	fullTask, _ := srcTasks["full"].(map[string]any)
+	fullRun, _ := fullTask["run"].([]any)
+	if len(fullRun) == 0 {
+		t.Fatal("mise.toml tasks.full has no run commands")
+	}
+	repoInstallCmd, ok := fullRun[0].(string)
+	if !ok || repoInstallCmd == "" {
+		t.Fatalf("mise.toml tasks.full first command = %#v, want repo_mise install command", fullRun[0])
+	}
 	probeTOML, err := toml.Marshal(map[string]any{
 		"settings": map[string]any{"task": map[string]any{"run_auto_install": false}},
+		"vars":     cfg["vars"],
+		"tasks": map[string]any{
+			"probe": map[string]any{
+				"env": map[string]any{"MISE_IGNORED_CONFIG_PATHS": false},
+				"run": repoInstallCmd,
+			},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(source, "mise.toml"), probeTOML, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	repoInstallDst := filepath.Join(source, ".mise/tasks/_repo-install.sh")
-	copyFile(t, filepath.Join(root, ".mise/tasks/_repo-install.sh"), repoInstallDst)
-	if err := os.Chmod(repoInstallDst, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	res := testkit.Run(t, testkit.RunOpts{
@@ -478,7 +706,7 @@ func TestRepositoryInstallCanRepairBrokenGlobalToolConfig(t *testing.T) {
 			"MISE_OFFLINE=1",
 		},
 		Timeout: taskBootstrapTimeout,
-	}, mise, "-C", source, "run", "_repo-install")
+	}, mise, "-C", source, "run", "probe")
 	if res.ExitCode != 0 {
 		t.Fatalf("probe failed (%d): %s%s", res.ExitCode, res.Stdout, res.Stderr)
 	}

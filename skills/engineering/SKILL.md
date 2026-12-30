@@ -1,16 +1,17 @@
 ---
 name: engineering
-description: "Cross-language engineering standards: craft, token efficiency, library floors, CLI/API contracts, observability, web security, testing, and benchmarking."
+description: "Cross-language engineering standards: craft, ast-grep, CLI/API contracts, web security, probing (xh, hurl, doggo), benchmarking (hyperfine, oha), and port tracing (witr)."
 ---
 
 # Cross-Language Engineering Standards
 
-Shared engineering contracts applied across Python, Go, and polyglot projects without repeating language-neutral rules in every stack skill.
+Shared engineering contracts and cross-language probing tools applied across Go, Python, and polyglot projects.
+
+Keep language-neutral rules here instead of repeating them in every stack skill.
 
 ## Routing
 
-- **Load alongside stack skills**: Pair these guides with [python](../python/SKILL.md), [go](../go/SKILL.md), [web-frontend](../web-frontend/SKILL.md), [sql](../sql/SKILL.md), or [infra](../infra/SKILL.md).
-- **Skip covered stack guides**: Skip an `engineering` guide when the active stack guide already covers that surface, unless setting a cross-language contract.
+- **Load alongside stack skills**: Pair these guides with [go](../go/SKILL.md), [python](../python/SKILL.md), [web-frontend](../web-frontend/SKILL.md), [sql](../sql/SKILL.md), or [infra](../infra/SKILL.md).
 - **Pick only active boundaries**: Skip guides that do not match the task so agent context stays lean and focused.
 
 ## Task guides
@@ -19,28 +20,18 @@ Shared engineering contracts applied across Python, Go, and polyglot projects wi
 
 - [api-design](references/api-design.md): Design HTTP/RPC/SDK wire contracts: RFC 9457 errors, cursor pagination, idempotency, OpenAPI, SemVer, and client resilience.
 - [cli-contracts](references/cli-contracts.md): Design language-agnostic CLI contracts: help, streams, exit codes, NO_COLOR/TTY, machine JSON, secrets, config precedence, and safety.
-- [craft](references/craft.md): Apply readable, token-efficient code and docs, Tier A/B library adoption floors, flat domain structure, and library maintenance.
-- [http-probing](references/http-probing.md): Probe HTTP with xh, run hurl smoke checks, query DNS with doggo.
-- [observability](references/observability.md): Apply two-boundary error logging, Cloud Logging JSON fields, trace correlation, OTLP HTTP export, sampling, and cardinality bounds.
-- [performance](references/performance.md): Benchmark CLIs and HTTP with hyperfine, oha, and Locust, and apply concurrency, parallelism, streaming, and low-allocation principles.
-- [smoke](references/smoke.md): Smoke-test every repo task and CLI command, treating warnings as failures.
-- [testing](references/testing.md): Apply red-green-refactor, frozen checkpoints, literal expectations, real collaborators, multi-seed stress, and the verification ladder.
+- [craft](references/craft.md): Apply readable code craft, ast-grep invariants, Tier A/B library floors, library maintenance, and proof ladder.
+- [http-probing](references/http-probing.md): Probe HTTP/DNS with xh, hurl, and doggo, benchmark with hyperfine and oha, and trace ports/processes with witr.
 - [web-security](references/web-security.md): Enforce OIDC/JWT verification, Argon2id, webhook HMAC replay defense, cookies, CSRF, security headers, SSRF, and upload bounds.
 
 <!-- guides:end -->
 
 ## Documentation
 
-### Stack skills
-
-- [python](../python/SKILL.md)
 - [go](../go/SKILL.md)
+- [python](../python/SKILL.md)
 - [code-security](../code-security/SKILL.md)
-
-### Workflow skills
-
 - [docs](../docs/SKILL.md)
-- [spec](../docs/references/spec/GUIDE.md)
 - [mise](../mise/SKILL.md)
 - [fmind-repositories](../fmind-repositories/SKILL.md)
 - [subagent](../subagent/SKILL.md)

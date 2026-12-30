@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -58,6 +59,18 @@ func parseOnlyGroups(raw []string) (map[string]bool, error) {
 	return selected, nil
 }
 
+func isLiteralSSHPublicKey(keyPath string) bool {
+	if strings.HasPrefix(keyPath, "key::") {
+		return true
+	}
+	for _, prefix := range []string{"ssh-", "ecdsa-sha2-", "sk-ssh-", "sk-ecdsa-"} {
+		if strings.HasPrefix(keyPath, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 func gitSigningResult(ctx context.Context, s *app.State, home string) (CheckResult, error) {
 	if _, ok := s.Runner.Which("git"); !ok {
 		return CheckResult{Name: "git-signing", Status: "skip", Details: "git not installed", Condition: "skipped"}, nil
@@ -72,13 +85,13 @@ func gitSigningResult(ctx context.Context, s *app.State, home string) (CheckResu
 	}
 	vals := make(map[string]string, 3)
 	for line := range strings.SplitSeq(res.Stdout, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
+		rawKey, rawVal, ok := strings.Cut(line, " ")
+		if !ok {
 			continue
 		}
-		k := strings.ToLower(fields[0])
+		k := strings.ToLower(strings.TrimSpace(rawKey))
 		if k == "gpg.format" || k == "commit.gpgsign" || k == "user.signingkey" {
-			vals[k] = strings.Join(fields[1:], " ")
+			vals[k] = strings.TrimSpace(rawVal)
 		}
 	}
 	var missing []string
@@ -98,45 +111,31 @@ func gitSigningResult(ctx context.Context, s *app.State, home string) (CheckResu
 	if len(missing) > 0 {
 		return CheckResult{Name: "git-signing", Status: "warn", Details: "incomplete SSH signing config (" + strings.Join(missing, ", ") + ")", Condition: "unconfigured"}, nil
 	}
-	if payload, ok := strings.CutPrefix(keyPath, "key::"); ok {
+	if isLiteralSSHPublicKey(keyPath) {
+		payload := keyPath
+		if cut, ok := strings.CutPrefix(keyPath, "key::"); ok {
+			payload = cut
+		}
 		if strings.TrimSpace(payload) == "" {
 			return CheckResult{Name: "git-signing", Status: "fail", Details: "configured literal signing key is empty", Condition: "missing"}, nil
 		}
 		return CheckResult{Name: "git-signing", Status: "pass", Details: "ssh signing enabled (literal key::)", Condition: "healthy"}, nil
 	}
 	expanded := fsx.ExpandPath(keyPath, home)
-	if _, err := os.Stat(expanded); err != nil {
-		return CheckResult{Name: "git-signing", Status: "fail", Details: "configured signing key missing", Path: report.DisplayPathInHome(expanded, home), Condition: "missing"}, nil //nolint:nilerr // report missing key as doctor check result
+	info, err := os.Stat(expanded)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return CheckResult{Name: "git-signing", Status: "fail", Details: "configured signing key missing", Path: report.DisplayPathInHome(expanded, home), Condition: "missing"}, nil
+		}
+		return CheckResult{Name: "git-signing", Status: "fail", Details: "unable to inspect configured signing key: " + err.Error(), Path: report.DisplayPathInHome(expanded, home), Condition: "broken"}, nil
+	}
+	if !info.Mode().IsRegular() {
+		return CheckResult{Name: "git-signing", Status: "fail", Details: "configured signing key is not a regular file", Path: report.DisplayPathInHome(expanded, home), Condition: "insecure"}, nil
 	}
 	return CheckResult{Name: "git-signing", Status: "pass", Details: "ssh signing enabled (" + report.DisplayPathInHome(expanded, home) + ")", Condition: "healthy"}, nil
 }
 
-func resolveDoctorChezmoiSource(ctx context.Context, s *app.State, home string) (src string, hasChezmoi bool, err error) {
-	if raw := strings.TrimSpace(os.Getenv("CHEZMOI_SOURCE_DIR")); raw != "" {
-		abs, aerr := filepath.Abs(fsx.ExpandPath(raw, home))
-		if aerr != nil {
-			return "", true, aerr
-		}
-		return fsx.EvalReal(abs), true, nil
-	}
-	if _, ok := s.Runner.Which("chezmoi"); !ok {
-		return "", false, nil
-	}
-	srcRes, errMsg, cerr := probeCmd(ctx, s, []string{"chezmoi", "source-path"}, probeTimeoutFor(s))
-	if cerr != nil {
-		return "", true, cerr
-	}
-	if errMsg != "" || srcRes.ReturnCode != 0 {
-		return "", true, nil
-	}
-	cand := strings.TrimSpace(srcRes.Stdout)
-	if cand == "" || strings.Contains(cand, "\n") {
-		return "", true, nil
-	}
-	return cand, true, nil
-}
-
-func syncResults(ctx context.Context, home, src string) ([]CheckResult, error) {
+func syncResults(ctx context.Context, home, src string, getenv func(string) string) ([]CheckResult, error) {
 	if src == "" {
 		return []CheckResult{{Name: "config-sync", Status: "skip", Details: "chezmoi source has no configs/ directory", Condition: "skipped"}}, nil
 	}
@@ -147,6 +146,7 @@ func syncResults(ctx context.Context, home, src string) ([]CheckResult, error) {
 	results, err := configsync.SyncConfigs(ctx, configsync.ConfigsOptions{
 		Source: src,
 		Home:   home,
+		Getenv: getenv,
 		Write:  false,
 		Diff:   false,
 	})
@@ -163,7 +163,7 @@ func syncResults(ctx context.Context, home, src string) ([]CheckResult, error) {
 			continue
 		}
 		drifted = append(drifted, r.Spec)
-		if r.Spec == "antigravity-settings.json" || r.Spec == "antigravity-remote.json" {
+		if r.SecurityFloor {
 			securityDrifted = true
 		}
 	}
@@ -187,8 +187,8 @@ func syncResults(ctx context.Context, home, src string) ([]CheckResult, error) {
 	}}, nil
 }
 
-func contextBudgetResult(home string) CheckResult {
-	rep, err := contextbudget.BuildGlobalReport(home)
+func contextBudgetResult(ctx context.Context, home string) CheckResult {
+	rep, err := contextbudget.BuildGlobalReport(ctx, home)
 	if err != nil {
 		return CheckResult{Name: "context-budget", Status: "fail", Details: "global context check failed: " + err.Error(), Condition: "broken"}
 	}

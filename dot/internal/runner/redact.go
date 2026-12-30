@@ -12,11 +12,12 @@ var (
 	ansiRe          = regexp.MustCompile(`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[\x20-\x2f]*[\x40-\x7e]`)
 	pemBlockRe      = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----`)
 	pemTruncRe      = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[^"]*`)
-	jsonKVSecretRe  = regexp.MustCompile(`(?i)("(?:(?:[a-z0-9]+_)*(?:access_token|refresh_token|id_token|token|client_secret|secret|password|passwd|passphrase|api_key|apikey|x-api-key|x-goog-api-key|private_key|authorization|proxy[-_]authorization|cookie|set-cookie)|key)"\s*:\s*")((?:\\.|[^"\\\r\n])*)(")`)
+	jsonKVSecretRe  = regexp.MustCompile(`(?i)("(?:(?:[a-z0-9]+_)*(?:access_token|refresh_token|id_token|token|client_secret|secret|password|passwd|passphrase|api_key|apikey|x-api-key|x-goog-api-key|private_key|authorization|proxy[-_]authorization|cookie|set-cookie))"\s*:\s*")((?:\\.|[^"\\\r\n])*)(")`)
 	headerSecretRe  = regexp.MustCompile(`(?im)(^|[^A-Za-z0-9_"'])((?:[a-z0-9]+_)*(?:authorization|proxy[-_]authorization|cookie|set-cookie|x-api-key|x-goog-api-key|x-auth-token))(\s*:\s*)([^\r\n]+)`)
 	bearerRe        = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+`)
 	credentialURLRe = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/\s?#]+@`)
-	tokenKVRe       = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])((?:[a-z0-9]+_)*(?:access_token|refresh_token|id_token|token|client_secret|secret|password|passwd|passphrase|api_key|apikey|x-api-key|x-goog-api-key|private_key|authorization|proxy[-_]authorization|cookie|set-cookie)|key)((?:\\*["'])?\s*[:=]\s*(?:\\*["'])?)(?:\\+[^"'\\\s]|[^\s"',;&}\\])*[^\s"',;&}\\:]`)
+	tokenKVRe       = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])((?:[a-z0-9]+_)*(?:access_token|refresh_token|id_token|token|client_secret|secret|password|passwd|passphrase|api_key|apikey|x-api-key|x-goog-api-key|private_key|authorization|proxy[-_]authorization|cookie|set-cookie))((?:\\*["'])?\s*[:=]\s*(?:\\*["'])?)(?:\\+[^"'\\\s]|[^\s"',;&}\\])*[^\s"',;&}\\:]`)
+	queryKeyRe      = regexp.MustCompile(`(?i)([?&])(key=)([^\s"'&#]+)`)
 	prefixedTokenRe = regexp.MustCompile(
 		`(^|[^A-Za-z0-9])(?:(?:gh[opsur]_|github_pat_|glpat-|sk-|xai-|pypi-|hf_|npm_)[A-Za-z0-9_+/=-]{20,}` +
 			`|xox[abprs]-[A-Za-z0-9_+/=-]{10,}|AIza[A-Za-z0-9_+/=-]{35,}|ya29\.[A-Za-z0-9._-]{20,}` +
@@ -25,6 +26,8 @@ var (
 			`|1//0[A-Za-z0-9_+/=-]{20,})`,
 	)
 	hex40Re      = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	hex64Re      = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	uuidRe       = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 	upperSnakeRe = regexp.MustCompile(`^[A-Z][A-Z0-9]*_[A-Z0-9_]*$`)
 	tokenSpanRe  = regexp.MustCompile(`[A-Za-z0-9_+/=-]{20,}`)
 	pathSegRe    = regexp.MustCompile(`(?:^|[ \t'"(=])((?:[a-zA-Z][a-zA-Z0-9+.-]*://|[~/])[^\s'"]*)`)
@@ -52,7 +55,12 @@ func hasClasses(s string, needUpperLower bool) bool {
 }
 
 func isSecretSegment(seg string, minLen int, needUpperLower bool) bool {
-	return len(seg) >= minLen && !hex40Re.MatchString(seg) && !upperSnakeRe.MatchString(seg) && hasClasses(seg, needUpperLower)
+	return len(seg) >= minLen &&
+		!hex40Re.MatchString(seg) &&
+		!hex64Re.MatchString(seg) &&
+		!uuidRe.MatchString(seg) &&
+		!upperSnakeRe.MatchString(seg) &&
+		hasClasses(seg, needUpperLower)
 }
 
 func redactPrefixed(s string) string {
@@ -131,6 +139,9 @@ func RedactText(text string) string {
 	}
 	if hasColon || strings.IndexByte(s, '=') >= 0 {
 		s = tokenKVRe.ReplaceAllString(s, "${1}${2}${3}<redacted>")
+		if strings.IndexByte(s, '=') >= 0 {
+			s = queryKeyRe.ReplaceAllString(s, "${1}${2}<redacted>")
+		}
 	}
 	return redact(s)
 }
@@ -227,6 +238,9 @@ func DiagnosticBlock(text string, maxLines, maxBytes int) string {
 		return ""
 	}
 	lines := strings.Split(redacted, "\n")
+	if len(lines) <= maxLines && len(redacted) <= maxBytes {
+		return redacted
+	}
 	var kept []string
 	usedBytes := 0
 	truncated := 0
@@ -250,7 +264,9 @@ func DiagnosticBlock(text string, maxLines, maxBytes int) string {
 			break
 		}
 		if len(kept) == 0 && len(line) > contentBudget {
-			kept = append(kept, truncateFirstDiagnosticLine(line, contentBudget))
+			trunc := truncateFirstDiagnosticLine(line, contentBudget)
+			kept = append(kept, trunc)
+			usedBytes = len(trunc)
 			truncated = len(lines) - 1
 			break
 		}

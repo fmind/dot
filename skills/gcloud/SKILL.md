@@ -1,11 +1,11 @@
 ---
 name: gcloud
-description: "Operate gcloud and Google Cloud products and services, including Google Cloud MCP."
+description: "Operate gcloud and GCP products: Cloud Run, BigQuery, IAM/WIF, Secret Manager, Cloud SQL, Cloud Armor, Monitoring."
 ---
 
 # Google Cloud CLI
 
-Operate Google Cloud accounts, projects, IAM, APIs, billing, and logs with `gcloud` (pin `npm:firebase-tools` per project or use `npx --yes firebase-tools@<version>`).
+Operate Google Cloud accounts, projects, IAM, Cloud Run, BigQuery, billing, and logs with `gcloud`.
 
 ## Defaults & Workflow
 
@@ -26,21 +26,15 @@ gcloud projects describe <project-id> --format='json(projectId,projectNumber,lif
 - **`--quiet` only suppresses prompts**: Never treat `--quiet` as authorizing a mutation.
 - **Principal overrides**: `CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT`, `CLOUDSDK_AUTH_ACCESS_TOKEN_FILE`, and `--impersonate-service-account` replace the active account.
 - **Report failures directly**: Never widen IAM, mint keys, or shift billing projects on denied permissions or quota errors.
-- **Firebase precedence**: `firebase` reads `~/.config/configstore/firebase-tools.json` before ADC, so pass `--non-interactive --project <id> --json`.
-- **Firebase dry-run hazards**: `firebase deploy --dry-run` may still enable GCP APIs.
-- Scope `--only <targets>`, remember `-f` deletes unlisted Cloud Functions, and remove any `firebase-debug.log`.
-- **Vendor skill collision**: Preview the colliding `gcloud` skill in `google/skills` without installing it per [name collisions](../agent-harnesses/references/vendor-skills.md#name-collisions).
+- **Vendor skill collision**: Preview the colliding `gcloud` skill in `google/skills` without installing it per [vendor-skills](../agent-harnesses/references/vendor-skills.md#name-collisions).
 
 ## Task guides
 
 <!-- guides:start -->
 
 - [bigquery](references/bigquery.md): Run FinOps-bounded BigQuery dry runs, parameterized SQL, partition pruning, and Polars Storage Read exports.
-- [cloud-run](references/cloud-run/GUIDE.md): Deploy private Go and Python services to Cloud Run via Artifact Registry and OIDC.
-- [data-resilience](references/data-resilience/GUIDE.md): Harden Cloud SQL backups and PITR, GCS versioning, regional Secret Manager rotation, and Pub/Sub dead-letter delivery.
-- [managed-mcp](references/managed-mcp.md): Configure project-scoped Google Cloud managed MCP servers for Developer Knowledge, BigQuery, Observability, Cloud Run, and IAM.
-- [networking-edge](references/networking-edge/GUIDE.md): Front private Cloud Run with Global External Load Balancer, managed TLS, Cloud Armor WAF, IAP, Cloud DNS, and VPC egress.
-- [observability-sre](references/observability-sre/GUIDE.md): Cloud Monitoring SLOs, burn-rate alerts, Google Chat/Pub/Sub channels, uptime checks, Error Reporting, audit logs, and budgets.
+- [cloud-run](references/cloud-run/GUIDE.md): Deploy private Go and Python services, jobs, and workers to Cloud Run via Artifact Registry and WIF.
+- [production-hardening](references/production-hardening.md): Harden Cloud SQL, GCS, Secret Manager, Pub/Sub DLQ, Cloud Armor/IAP edge, Cloud Monitoring SLOs, and budgets.
 
 <!-- guides:end -->
 

@@ -7,9 +7,7 @@ description: "Create or update Google Docs (.gdoc or native .md) via gws."
 
 Create and update Google Docs via [gws](../../../gws/SKILL.md) and `dot tool gws drive-upload`.
 
-Start with [draft](../draft.md) for multi-section docs whose narrative is not yet locked.
-
-Delegate prose and layout to [humanize](../../../humanize/SKILL.md), [doc examples](../../../humanize/references/examples/docs.md), client tokens or `~/.agents/DESIGN.md`, and [diagrams-as-code](../../../diagrams-as-code/SKILL.md).
+Delegate prose and layout to [humanize](../../../humanize/SKILL.md), [channel examples](../../../humanize/references/examples/channels.md), client tokens or `~/.agents/DESIGN.md`, and [diagrams-as-code](../../../diagrams-as-code/SKILL.md).
 
 ## Format Choice
 

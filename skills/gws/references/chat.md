@@ -5,7 +5,7 @@ description: "Google Chat markup modes, payload checks, thread replies, and veri
 
 # Google Chat Content and Threads
 
-Delegate voice, brevity, and pre-send gates to [humanize](../../humanize/SKILL.md) ([chat](../../humanize/references/examples/messages.md#1-chat-message-plus-thread-reply), [pushback](../../humanize/references/examples/collaboration.md#1-team-chat-pushback-plus-thread-reply)).
+Delegate voice, brevity, and pre-send gates to [humanize](../../humanize/SKILL.md) and [channel examples](../../humanize/references/examples/channels.md).
 
 ## Message Structure and Safety
 
@@ -29,13 +29,16 @@ Delegate voice, brevity, and pre-send gates to [humanize](../../humanize/SKILL.m
 - Resolve user IDs explicitly (`<users/ID>` in native Chat, `chat-user` in Markdown) and never mention `@all` unasked.
 
 ```bash
-dot tool gws chat-body message.txt > body.json
-dot tool gws chat-body message.md --syntax markdown > body.json
+# simple unformatted message:
+gws chat +send --space spaces/SPACE --text "$(cat message.txt)" --dry-run
+# explicit markupSyntax payload for formatted or threaded posts:
+jq -n --rawfile text message.txt '{text: $text, markupSyntax: "MARKUP_SYNTAX_CHAT"}' > body.json
+jq -n --rawfile text message.md '{text: $text, markupSyntax: "MARKUP_SYNTAX_MARKDOWN"}' > body.json
 ```
 
 ## Reply to an Existing Thread
 
-- Pass `thread.name` (`spaces/SPACE/threads/THREAD`, distinct from `message.name`) to `dot tool gws chat-body --thread`.
+- Include `thread: {name: "spaces/SPACE/threads/THREAD"}` (from `thread.name`, distinct from `message.name`) in the JSON body.
 - Set `parent` and `messageReplyOption: "REPLY_MESSAGE_OR_FAIL"` in `--params` so bad references fail closed instead of opening a new thread.
 - Preview with `--dry-run`, reuse a stable `requestId` on retries, and never send test messages without approval.
 - Verify authorized sends by reading back `text`, `formattedText`, `thread`, and `markupSyntax`.

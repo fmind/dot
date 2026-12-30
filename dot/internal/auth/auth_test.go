@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/v2"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,7 +26,7 @@ func readyGitHubJSON(tokenSource string) string {
 }
 
 func readyWorkspaceJSON(extra ...string) string {
-	scopes := append(append([]string(nil), policy.WorkspaceScopes...), extra...)
+	scopes := slices.Concat(policy.WorkspaceScopes, extra)
 	b, err := json.Marshal(map[string]any{"auth_method": "oauth", "token_valid": true, "scopes": scopes})
 	if err != nil {
 		panic(err)
@@ -34,12 +35,13 @@ func readyWorkspaceJSON(extra ...string) string {
 }
 
 func TestDryRunTextContracts(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("SSH_TTY", "1")
 
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	s.Env = []string{"HOME=" + home, "SSH_TTY=1"}
 	s.Runner = &testkit.FakeRunner{}
 
 	if err := auth.Run(t.Context(), s, auth.Options{Provider: "workspace", DryRun: true}); err != nil {
@@ -83,14 +85,16 @@ func TestDryRunTextContracts(t *testing.T) {
 }
 
 func TestCheckTextQuietAndFlagConflicts(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 
 	ghPayload := readyGitHubJSON("keyring")
 	wsPayload := `{"auth_method":"none","token_valid":false}`
 
 	var out, errBuf bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &errBuf)
+	s.Home = home
+	s.Env = []string{"HOME=" + home}
 	s.Runner = &testkit.FakeRunner{RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 		switch args[0] {
 		case "gh":
@@ -241,20 +245,15 @@ func TestCheckTextQuietAndFlagConflicts(t *testing.T) {
 }
 
 func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("GOOGLE_WORKSPACE_CLI_TOKEN", "")
-	t.Setenv("GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE", "")
-	t.Setenv("GH_TOKEN", "")
-	t.Setenv("GITHUB_TOKEN", "")
-	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
-	t.Setenv("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", "")
-	t.Setenv("CLOUDSDK_AUTH_ACCESS_TOKEN", "")
-	t.Setenv("DISPLAY", ":0")
 
 	t.Run("workspace_grant_and_env_reject", func(t *testing.T) {
+		t.Parallel()
 		var out, errBuf bytes.Buffer
 		s := app.New("", true, strings.NewReader(""), &out, &errBuf)
+		s.Home = home
+		s.Env = []string{"HOME=" + home, "DISPLAY=:0"}
 		calls := 0
 		r := &testkit.FakeRunner{RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] != "gws" {
@@ -277,13 +276,39 @@ func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
 			t.Fatalf("expected one-off scope notice, got %q", errBuf.String())
 		}
 
-		// Already ready short-circuits.
+		// Already ready short-circuits when matching grants are requested.
+		r.ResetCalls()
+		if err := auth.Run(t.Context(), s, auth.Options{Provider: "workspace", Grants: []string{"analytics.readonly"}}); err != nil {
+			t.Fatal(err)
+		}
+		if ic := r.InteractiveCalls(); len(ic) != 0 {
+			t.Fatalf("expected no login call when ready, got %v", ic)
+		}
+
+		// Baseline login reconciles away excess one-off scopes.
+		r.ResetCalls()
+		reconcileCalls := 0
+		r.RunFn = func([]string, runner.RunOptions) (runner.CommandResult, error) {
+			reconcileCalls++
+			if reconcileCalls == 1 {
+				return runner.CommandResult{Stdout: readyWorkspaceJSON("https://www.googleapis.com/auth/analytics.readonly")}, nil
+			}
+			return runner.CommandResult{Stdout: readyWorkspaceJSON()}, nil
+		}
+		if err := auth.Run(t.Context(), s, auth.Options{Provider: "workspace"}); err != nil {
+			t.Fatal(err)
+		}
+		if ic := r.InteractiveCalls(); len(ic) != 1 || ic[0][0] != "gws" {
+			t.Fatalf("expected reconciliation login when excess scope present, got %v", ic)
+		}
+
+		// Already at baseline short-circuits cleanly.
 		r.ResetCalls()
 		if err := auth.Run(t.Context(), s, auth.Options{Provider: "workspace"}); err != nil {
 			t.Fatal(err)
 		}
 		if ic := r.InteractiveCalls(); len(ic) != 0 {
-			t.Fatalf("expected no login call when ready, got %v", ic)
+			t.Fatalf("expected no login call when at baseline, got %v", ic)
 		}
 
 		// Post-login still unauthenticated fails.
@@ -294,15 +319,18 @@ func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
 			t.Fatalf("expected auth error when workspace stays unauthenticated, got %v", err)
 		}
 
-		t.Setenv("GOOGLE_WORKSPACE_CLI_TOKEN", "external")
+		s.Env = append(s.Env, "GOOGLE_WORKSPACE_CLI_TOKEN=external")
 		if err := auth.Run(t.Context(), s, auth.Options{Provider: "workspace"}); err == nil || !strings.Contains(err.Error(), "GOOGLE_WORKSPACE_CLI_TOKEN") {
 			t.Fatalf("expected env override rejection, got %v", err)
 		}
 	})
 
 	t.Run("github_login_refresh_and_plaintext_warn", func(t *testing.T) {
+		t.Parallel()
 		var out, errBuf bytes.Buffer
 		s := app.New("", true, strings.NewReader(""), &out, &errBuf)
+		s.Home = home
+		s.Env = []string{"HOME=" + home, "DISPLAY=:0"}
 		step := 0
 		r := &testkit.FakeRunner{RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] != "gh" {
@@ -329,7 +357,7 @@ func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
 			t.Fatalf("expected plaintext warning, got %q", errBuf.String())
 		}
 
-		t.Setenv("GH_TOKEN", "ghp_fixture")
+		s.Env = append(s.Env, "GH_TOKEN=ghp_fixture")
 		r.RunFn = func([]string, runner.RunOptions) (runner.CommandResult, error) {
 			return runner.CommandResult{Stdout: readyGitHubJSON("/tmp/hosts.yml")}, nil
 		}
@@ -342,8 +370,11 @@ func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
 	})
 
 	t.Run("gcp_login_and_env_reject", func(t *testing.T) {
+		t.Parallel()
 		var out, errBuf bytes.Buffer
 		s := app.New("", true, strings.NewReader(""), &out, &errBuf)
+		s.Home = home
+		s.Env = []string{"HOME=" + home, "DISPLAY=:0"}
 		probes := 0
 		r := &testkit.FakeRunner{RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			if args[0] != "gcloud" {
@@ -363,7 +394,7 @@ func TestInteractiveLoginFlowsAndEnvRejections(t *testing.T) {
 			t.Fatalf("expected gcloud login + ADC login, got %v", ic)
 		}
 
-		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "/tmp/sa.json")
+		s.Env = append(s.Env, "GOOGLE_APPLICATION_CREDENTIALS=/tmp/sa.json")
 		if err := auth.Run(t.Context(), s, auth.Options{Provider: "gcp", Force: false}); err == nil || !strings.Contains(err.Error(), "external credentials override Google Cloud") {
 			t.Fatalf("expected !force external credentials rejection, got %v", err)
 		}
@@ -448,10 +479,14 @@ func TestOneOffScopesAndProbeEdgeCases(t *testing.T) {
 		impliedScopes = append(impliedScopes, sc)
 	}
 	impliedScopes = append(impliedScopes, "user")
-	if ok, err := auth.GitHubReady(&auth.GitHubEntry{Active: true, State: "success", Scopes: strings.Join(impliedScopes, ",")}, true, nil); err != nil || !ok {
-		t.Fatalf("implied user scope should satisfy read:user/user:email: (%v, %v)", ok, err)
+	impliedEntry := &auth.GitHubEntry{Active: true, State: "success", Scopes: strings.Join(impliedScopes, ",")}
+	if ok, err := auth.GitHubReady(impliedEntry, false, nil); err != nil || !ok {
+		t.Fatalf("implied user scope should satisfy read:user/user:email without reconcile: (%v, %v)", ok, err)
 	}
-	withRem := append(append([]string(nil), policy.GitHubScopes...), "delete_repo")
+	if ok, err := auth.GitHubReady(impliedEntry, true, nil); err != nil || ok {
+		t.Fatalf("reconcile should flag excess user scope under allowlist diffing: (%v, %v)", ok, err)
+	}
+	withRem := slices.Concat(policy.GitHubScopes, []string{"delete_repo"})
 	if ok, err := auth.GitHubReady(&auth.GitHubEntry{Active: true, State: "success", Scopes: strings.Join(withRem, ",")}, true, nil); err != nil || ok {
 		t.Fatalf("reconcile should reject delete_repo: (%v, %v)", ok, err)
 	}

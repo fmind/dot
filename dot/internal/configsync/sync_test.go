@@ -358,7 +358,7 @@ func TestModeValidationAndSpecShellSkillEdgeCases(t *testing.T) {
 			{"unknown_placeholder", `{"target":"~/.a.json","managed":{"x":"${env:HOME}"}}`, "unknown placeholder"},
 			{"path_traversal", `{"target":"~/.a.json","managed":{"x":"${path:~/../etc/passwd}"}}`, "escapes home"},
 			{"target_home_root", `{"target":"~/."}`, "home directory root"},
-			{"bad_remove", `{"target":"~/.a.json","remove":[1]}`, "remove must be a list of strings"},
+			{"bad_remove", `{"target":"~/.a.json","remove":[1]}`, "invalid JSON"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()

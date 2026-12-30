@@ -1,54 +1,26 @@
 {
   "target": "~/.copilot/settings.json",
   "mode": "0600",
-  "format": "jsonc",
   "defaults": {
     "askUser": false,
-    "autoTier": "intelligence",
     "banner": "never",
-    "commandHistoryMaxSize": 1000,
-    "contextManagementTools": true,
-    "continueOnAutoMode": true,
-    "copyOnCodeBlockClick": true,
     "defaultMode": "autopilot",
     "defaultPermissionMode": "allow-all",
-    "dynamicRetrieval": {
-      "skills": true
-    },
     "editorMode": "vim",
     "effortLevel": "high",
-    "footer": {
-      "showCiStatus": true,
-      "showContextWindow": true,
-      "showModelEffort": true,
-      "showQuota": true,
-      "showSandbox": true,
-      "showSchedules": true,
-      "showYolo": true
-    },
-    "fusionTier": "high",
-    "keepAlive": "busy",
     "mergeStrategy": "rebase",
     "model": "auto",
     "notifications": true,
-    "pinnedPrompts": true,
     "planEffortLevel": "high",
     "scrollbar": false,
-    "sessionDirectoryTool": true,
-    "showToolDurations": true,
     "sidebar": {
       "enabled": false
-    },
-    "subagents": {
-      "contextManagementTools": true
     },
     "tabs": {
       "enabled": false
     },
     "terminalNotifications": true,
-    "theme": "default",
-    "toolSearch": true,
-    "worktreeBaseRef": "head"
+    "theme": "default"
   },
   "managed": {
     "autoUpdate": false,

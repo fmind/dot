@@ -10,48 +10,39 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/fmind/dot/dot/internal/errs"
+	"github.com/fmind/dot/dot/internal/app"
+	"github.com/fmind/dot/dot/internal/fsx"
 )
 
 var goToolReqGovulnRe = regexp.MustCompile(`(?m)\bgolang\.org/x/vuln\s+(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b`)
 
-var canonicalTools = []string{
-	"arbitre",
-	"betterleaks",
-	"dprint",
-	"github:fmind/supagents",
-	"go",
-	"golangci-lint",
-	"goreleaser",
-	"gotestsum",
-	"lefthook",
-	"lychee",
-	"opentofu",
-	"python",
-	"ruff",
-	"shellcheck",
-	"trivy",
-	"ty",
-	"typos",
-	"uv",
-	"vale",
+// workstationOnlyLockTools excludes workstation-specific tools in fmind/dot's root mise.lock
+// when deriving canonical repo pins dynamically from mise.lock.
+var workstationOnlyLockTools = map[string]bool{
+	"chezmoi": true,
+	"fish":    true,
+	"neovim":  true,
+	"stylua":  true,
+	"zellij":  true,
 }
 
 // CanonicalPins holds canonical tool and baseline versions loaded from a dot source checkout.
 type CanonicalPins struct {
-	MinMiseVersion       string
-	GovulncheckVersion   string
-	CanonicalGoMinor     string
-	CanonicalPythonMinor string
-	Tools                map[string]string
+	MinMiseVersion         string
+	GovulncheckVersion     string
+	CanonicalGoMinor       string
+	CanonicalPythonMinor   string
+	CanonicalPythonVersion string
+	Tools                  map[string]string
 }
 
 func majorMinor(ver string) string {
-	parts := strings.Split(strings.TrimSpace(ver), ".")
-	if len(parts) < 2 {
+	major, rest, ok := strings.Cut(strings.TrimSpace(ver), ".")
+	if !ok {
 		return ""
 	}
-	return parts[0] + "." + parts[1]
+	minor, _, _ := strings.Cut(rest, ".")
+	return major + "." + minor
 }
 
 func isValidDotSource(dir string) bool {
@@ -95,14 +86,7 @@ func ReadSingleLockedVersion(lock MiseLockDoc, name string) string {
 // LoadCanonicalPins reads min_version, Go audit tool pins from dot/tools/*.mod, and canonical tool pins from a dot source checkout.
 func LoadCanonicalPins(source string) (CanonicalPins, error) {
 	if !isValidDotSource(source) {
-		hint := "Pass --source <dir> or set CHEZMOI_SOURCE_DIR to your fmind/dot checkout."
-		if filepath.Base(source) == "dot" && isValidDotSource(filepath.Dir(source)) {
-			hint = "Pass --source .. when running with go -C dot."
-		}
-		return CanonicalPins{}, errs.NewNotFound(
-			"dot source checkout not found at "+source,
-			hint,
-		)
+		return CanonicalPins{}, app.SourceNotFoundError("dot source checkout not found at "+source, source, isValidDotSource)
 	}
 	rootFS, err := os.OpenRoot(source)
 	if err != nil {
@@ -110,7 +94,7 @@ func LoadCanonicalPins(source string) (CanonicalPins, error) {
 	}
 	defer func() { _ = rootFS.Close() }()
 
-	miseRaw, err := rootFS.ReadFile("mise.toml")
+	miseRaw, err := fsx.ReadRootFileBounded(rootFS, "mise.toml", maxRepoCheckFileBytes)
 	if err != nil {
 		return CanonicalPins{}, fmt.Errorf("read %s/mise.toml: %w", source, err)
 	}
@@ -120,15 +104,15 @@ func LoadCanonicalPins(source string) (CanonicalPins, error) {
 	if err := toml.Unmarshal(miseRaw, &miseDoc); err != nil {
 		return CanonicalPins{}, fmt.Errorf("parse %s/mise.toml: %w", source, err)
 	}
-	pins := CanonicalPins{Tools: make(map[string]string, len(canonicalTools))}
+	pins := CanonicalPins{Tools: make(map[string]string)}
 	pins.MinMiseVersion = strings.TrimSpace(miseDoc.MinVersion)
-	if raw, err := rootFS.ReadFile(filepath.FromSlash("dot/tools/govulncheck.mod")); err == nil {
+	if raw, err := fsx.ReadRootFileBounded(rootFS, filepath.FromSlash("dot/tools/govulncheck.mod"), maxRepoCheckFileBytes); err == nil {
 		if m := goToolReqGovulnRe.FindSubmatch(raw); m != nil {
 			pins.GovulncheckVersion = string(m[1])
 		}
 	}
 
-	lockRaw, err := rootFS.ReadFile("mise.lock")
+	lockRaw, err := fsx.ReadRootFileBounded(rootFS, "mise.lock", maxRepoCheckFileBytes)
 	if err != nil {
 		return CanonicalPins{}, fmt.Errorf("read %s/mise.lock: %w", source, err)
 	}
@@ -136,12 +120,16 @@ func LoadCanonicalPins(source string) (CanonicalPins, error) {
 	if err != nil {
 		return CanonicalPins{}, fmt.Errorf("parse %s/mise.lock: %w", source, err)
 	}
-	for _, tool := range canonicalTools {
+	for tool := range lockDoc.Tools {
+		if workstationOnlyLockTools[tool] {
+			continue
+		}
 		if ver := ReadSingleLockedVersion(lockDoc, tool); ver != "" {
 			pins.Tools[tool] = ver
 		}
 	}
 	pins.CanonicalGoMinor = majorMinor(pins.Tools["go"])
-	pins.CanonicalPythonMinor = majorMinor(pins.Tools["python"])
+	pins.CanonicalPythonVersion = strings.TrimSpace(pins.Tools["python"])
+	pins.CanonicalPythonMinor = majorMinor(pins.CanonicalPythonVersion)
 	return pins, nil
 }

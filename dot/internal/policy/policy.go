@@ -34,26 +34,6 @@ var GitHubScopes = []string{
 	"workflow",
 }
 
-// GitHubRemoveScopes lists GitHub scopes reconciled away on default login.
-var GitHubRemoveScopes = []string{
-	"admin:enterprise",
-	"admin:gpg_key",
-	"admin:org",
-	"admin:org_hook",
-	"admin:public_key",
-	"admin:ssh_signing_key",
-	"codespace",
-	"delete:packages",
-	"delete_repo",
-	"manage_billing:enterprise",
-	"manage_runners:enterprise",
-	"write:gpg_key",
-	"write:org",
-	"write:packages",
-	"write:public_key",
-	"write:ssh_signing_key",
-}
-
 // GitHubForbiddenScopes lists GitHub scopes blocked by security policy.
 var GitHubForbiddenScopes = map[string]struct{}{
 	"admin:enterprise":          {},
@@ -166,11 +146,18 @@ var GCPLoginMarkers = []string{
 	"credentials not found",
 }
 
-func customXDGConfigDir(home string, isRealHome bool) string {
+func normalizeGetenv(getenv func(string) string) func(string) string {
+	if getenv == nil {
+		return os.Getenv
+	}
+	return getenv
+}
+
+func customXDGConfigDir(home string, isRealHome bool, getenv func(string) string) string {
 	if !isRealHome {
 		return ""
 	}
-	xdgCfg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME"))
+	xdgCfg := strings.TrimSpace(getenv("XDG_CONFIG_HOME"))
 	if xdgCfg == "" || !filepath.IsAbs(xdgCfg) {
 		return ""
 	}
@@ -180,11 +167,8 @@ func customXDGConfigDir(home string, isRealHome bool) string {
 	return filepath.Clean(xdgCfg)
 }
 
-func customGcloudConfigDir(home string, isRealHome bool) string {
-	if !isRealHome {
-		return ""
-	}
-	raw := strings.TrimSpace(os.Getenv("CLOUDSDK_CONFIG"))
+func resolveGcloudConfigDir(home string, getenv func(string) string) string {
+	raw := strings.TrimSpace(getenv("CLOUDSDK_CONFIG"))
 	if raw == "" {
 		return ""
 	}
@@ -196,14 +180,35 @@ func customGcloudConfigDir(home string, isRealHome bool) string {
 	return cleaned
 }
 
-func collectExtraGWSRules(home string, isRealHome bool, xdgCfg string) []string {
-	dirs := discoverGWSDirs(home, isRealHome, xdgCfg)
+func customXDGCacheDir(home string, isRealHome bool, getenv func(string) string) string {
+	if !isRealHome {
+		return ""
+	}
+	xdgCache := strings.TrimSpace(getenv("XDG_CACHE_HOME"))
+	if xdgCache == "" || !filepath.IsAbs(xdgCache) {
+		return ""
+	}
+	if fsx.EvalReal(xdgCache) == fsx.EvalReal(filepath.Join(home, ".cache")) {
+		return ""
+	}
+	return filepath.Clean(xdgCache)
+}
+
+func customGcloudConfigDir(home string, isRealHome bool, getenv func(string) string) string {
+	if !isRealHome {
+		return ""
+	}
+	return resolveGcloudConfigDir(home, getenv)
+}
+
+func collectExtraGWSRules(home string, isRealHome bool, xdgCfg string, getenv func(string) string) []string {
+	dirs := discoverGWSDirs(home, isRealHome, xdgCfg, getenv)
 	extra := make([]string, 0, len(dirs)+1)
 	for _, d := range dirs {
 		extra = append(extra, "read_file("+d.Path+")")
 	}
 	if isRealHome {
-		if credsEnv := strings.TrimSpace(os.Getenv("GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE")); credsEnv != "" {
+		if credsEnv := strings.TrimSpace(getenv("GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE")); credsEnv != "" {
 			extra = append(extra, "read_file("+fsx.ExpandPath(credsEnv, home)+")")
 		}
 	}
@@ -211,19 +216,21 @@ func collectExtraGWSRules(home string, isRealHome bool, xdgCfg string) []string 
 	return extra
 }
 
-func resolveDenyHome(home string) (effectiveHome string, isRealHome bool) {
-	realHome, err := os.UserHomeDir()
+func resolveDenyHome(home string, getenv func(string) string) (effectiveHome string, isRealHome bool) {
 	effectiveHome = home
-	if effectiveHome == "" && err == nil && realHome != "" {
-		effectiveHome = realHome
+	if effectiveHome == "" {
+		if getenv != nil {
+			effectiveHome = getenv("HOME")
+		} else if realHome, err := os.UserHomeDir(); err == nil && realHome != "" {
+			effectiveHome = realHome
+		}
 	}
-	isRealHome = err == nil && effectiveHome != "" && realHome != "" && fsx.EvalReal(effectiveHome) == fsx.EvalReal(realHome)
-	return effectiveHome, isRealHome
+	return effectiveHome, fsx.IsRealHomeWith(effectiveHome, getenv)
 }
 
-func appendDenyVariants(p, effectiveHome, xdgCfg, gcloudCfg, extraSonar string, extraGWS, extraSigning []string, add func(string)) {
+func appendDenyVariants(p, effectiveHome, xdgCfg, xdgCache, gcloudCfg, ghCfg, extraSonar string, extraGWS, extraSigning []string, add func(string)) {
 	target := p
-	if p == "~" || len(p) >= 2 && p[:2] == "~/" {
+	if strings.HasPrefix(p, "~/") || p == "~" {
 		target = fsx.ExpandPath(p, effectiveHome)
 	}
 	add("read_file(" + target + ")")
@@ -232,10 +239,18 @@ func appendDenyVariants(p, effectiveHome, xdgCfg, gcloudCfg, extraSonar string, 
 			add("read_file(" + filepath.Join(xdgCfg, rel) + ")")
 		}
 	}
+	if xdgCache != "" {
+		if rel, ok := strings.CutPrefix(p, "~/.cache/"); ok {
+			add("read_file(" + filepath.Join(xdgCache, rel) + ")")
+		}
+	}
 	if gcloudCfg != "" {
 		if rel, ok := strings.CutPrefix(p, "~/.config/gcloud/"); ok {
 			add("read_file(" + filepath.Join(gcloudCfg, rel) + ")")
 		}
+	}
+	if ghCfg != "" && p == "~/.config/gh/hosts.yml" {
+		add("read_file(" + filepath.Join(ghCfg, "hosts.yml") + ")")
 	}
 	if p == "~/.config/gws" {
 		for _, g := range extraGWS {
@@ -254,12 +269,20 @@ func appendDenyVariants(p, effectiveHome, xdgCfg, gcloudCfg, extraSonar string, 
 
 // ExpandAntigravityDenyRules formats AntigravityDenyPaths as read_file(...) deny rules,
 // expanding leading ~/ paths against home and including tenant ~/.config/gws-* directories
-// (plus host env-configured XDG/GCloud/GWS/SonarQube paths when home matches the current user's home).
-func ExpandAntigravityDenyRules(home string) []string {
-	effectiveHome, isRealHome := resolveDenyHome(home)
-	xdgCfg := customXDGConfigDir(effectiveHome, isRealHome)
-	gcloudCfg := customGcloudConfigDir(effectiveHome, isRealHome)
-	extraGWS := collectExtraGWSRules(effectiveHome, isRealHome, xdgCfg)
+// (plus env-configured XDG/GCloud/GH/GWS/SonarQube paths via getenv when home matches the real user home).
+func ExpandAntigravityDenyRules(home string, getenv func(string) string) []string {
+	lookup := normalizeGetenv(getenv)
+	effectiveHome, isRealHome := resolveDenyHome(home, getenv)
+	xdgCfg := customXDGConfigDir(effectiveHome, isRealHome, lookup)
+	xdgCache := customXDGCacheDir(effectiveHome, isRealHome, lookup)
+	gcloudCfg := customGcloudConfigDir(effectiveHome, isRealHome, lookup)
+	ghCfg := ""
+	if isRealHome {
+		if raw := strings.TrimSpace(lookup("GH_CONFIG_DIR")); raw != "" {
+			ghCfg = filepath.Clean(fsx.ExpandPath(raw, effectiveHome))
+		}
+	}
+	extraGWS := collectExtraGWSRules(effectiveHome, isRealHome, xdgCfg, lookup)
 	extraSigningTargets := discoverExtraSigningKeys(effectiveHome)
 	extraSigning := make([]string, 0, len(extraSigningTargets))
 	for _, k := range extraSigningTargets {
@@ -267,12 +290,12 @@ func ExpandAntigravityDenyRules(home string) []string {
 	}
 	extraSonar := ""
 	if isRealHome {
-		if sonarEnv := strings.TrimSpace(os.Getenv("SONARQUBE_CLI_KEYCHAIN_FILE")); sonarEnv != "" {
+		if sonarEnv := strings.TrimSpace(lookup("SONARQUBE_CLI_KEYCHAIN_FILE")); sonarEnv != "" {
 			extraSonar = "read_file(" + fsx.ExpandPath(sonarEnv, effectiveHome) + ")"
 		}
 	}
-	rules := make([]string, 0, len(AntigravityDenyPaths)+len(extraGWS)+len(extraSigning)+4)
-	seen := make(map[string]struct{}, len(AntigravityDenyPaths)+len(extraGWS)+len(extraSigning)+4)
+	rules := make([]string, 0, len(AntigravityDenyPaths)+len(extraGWS)+len(extraSigning)+6)
+	seen := make(map[string]struct{}, len(AntigravityDenyPaths)+len(extraGWS)+len(extraSigning)+6)
 	add := func(rule string) {
 		if _, dup := seen[rule]; dup {
 			return
@@ -281,7 +304,14 @@ func ExpandAntigravityDenyRules(home string) []string {
 		rules = append(rules, rule)
 	}
 	for _, p := range AntigravityDenyPaths {
-		appendDenyVariants(p, effectiveHome, xdgCfg, gcloudCfg, extraSonar, extraGWS, extraSigning, add)
+		appendDenyVariants(p, effectiveHome, xdgCfg, xdgCache, gcloudCfg, ghCfg, extraSonar, extraGWS, extraSigning, add)
+	}
+	if isRealHome {
+		for _, envKey := range []string{"FNOX_AGE_KEY_FILE", "GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"} {
+			if raw := strings.TrimSpace(lookup(envKey)); raw != "" {
+				add("read_file(" + fsx.ExpandPath(raw, effectiveHome) + ")")
+			}
+		}
 	}
 	return rules
 }
@@ -299,6 +329,7 @@ var DoctorTools = []string{
 	"duckdb",
 	"file",
 	"fmind",
+	"fnox",
 	"gcloud",
 	"gh",
 	"git",

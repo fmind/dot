@@ -24,7 +24,8 @@ dot context --source . --project .
 ### 2. Sync indexes and validate locally
 
 - Refresh generated guide indexes, and update `AGENTS.md` if ownership shifts while keeping `README.md` user-facing.
-- Run skill contract checks locally, plus install-link tests when skill link syncing changes.
+- `mise run check:agents` runs skill, supagent, offline link, and prose gates (see `mise.toml`).
+- Run skill contract checks locally, plus install-link tests when skill link syncing changes (and use `dot-release` for releases).
 
 ```bash
 mise run format

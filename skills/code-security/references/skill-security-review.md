@@ -16,10 +16,10 @@ Review never authorizes install, hooks, MCP startup, or network calls, and [code
 - Record owner, canonical URL, full commit SHA, subtree, license, maintainers, and diff since the last review.
 - Treat an ambiguous source or license as unresolved, and ignore star counts.
 
-### 2. Run the static audit first
+### 2. Inspect files, symlinks, and hidden Unicode
 
-- Run `dot check skill --json <root>` read-only first, checking exit `0` clean, `1` findings, or `2` usage error.
-- It flags symlinks, `.git` metadata, binaries, bytecode, oversized files, executables outside `scripts/`, unsafe Unicode, hooks, and risky patterns offline.
+- List all files, symlinks, `.git` metadata, binaries, bytecode, and unexpected executables outside `scripts/` without executing anything.
+- Check instruction files for hidden Unicode (bidi overrides, zero-width characters, tag blocks) and inspect any skipped or binary entries offline.
 
 ### 3. Inventory remaining surfaces
 
@@ -27,7 +27,7 @@ Review never authorizes install, hooks, MCP startup, or network calls, and [code
 
 ### 4. Audit instruction authority
 
-- Audit `.claude-plugin/`, `.github/`, and instructions for prompt overrides, anti-refusal, hidden writes, secret reads, output hiding, fake success, or auto-commit.
+- Audit harness config, plugin, and hook dirs (`.github/` and agent dot-dirs) plus instruction files for prompt overrides, hidden writes, secret reads, or auto-commit.
 - Audit frontmatter `name` and `description` for embedded instructions, vendor impersonation, broad triggers, and excess `allowed-tools`.
 
 ### 5. Verify runtime pins and secret flows
@@ -37,17 +37,14 @@ Review never authorizes install, hooks, MCP startup, or network calls, and [code
 
 ### 6. Scan from outside and issue verdict
 
-- Run [betterleaks](betterleaks.md) and [trivy](trivy/GUIDE.md) from outside `<root>` with `--skip-dirs ''` and cleared `BETTERLEAKS_*` env vars.
-- Run pinned `snyk-agent-scan` only after explicit user approval because it uploads skill text and tool metadata to Snyk's cloud API.
+- Run [betterleaks](betterleaks.md) and [trivy](trivy.md) from outside `<root>` with `--skip-dirs ''` and cleared `BETTERLEAKS_*` env vars.
 - Diff updates against the prior reviewed SHA, record scanner versions and skipped paths, and return `BLOCK`, `REVIEW REQUIRED`, or `ACCEPT WITH CONDITIONS`.
 
 ```bash
-dot check skill --json <root>
+find <root> -maxdepth 4 \( -type l -o -name '.git' -o -perm -111 \)
 env -u BETTERLEAKS_CONFIG -u BETTERLEAKS_CONFIG_TOML -u BETTERLEAKS_IGNORE_FILE -u BETTERLEAKS_VALIDATE -u BETTERLEAKS_ANALYZE \
   betterleaks fs <root> --ignore-file /dev/null --no-allow-signatures --max-archive-depth=8 --redact=100 --no-banner
 trivy --config <trusted-audit-policy.yaml> fs --skip-dirs '' --ignorefile /dev/null --scanners vuln,misconfig,license --license-full --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL <root>
-# optional (explicit approval required, uploads text to Snyk cloud):
-uvx --no-build --isolated snyk-agent-scan@<pinned-version> <root>
 ```
 
 ## Report & Gotchas

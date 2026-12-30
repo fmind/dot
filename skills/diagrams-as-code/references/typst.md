@@ -7,14 +7,14 @@ description: "Compose branded illustrations, concept diagrams, and cards in Typs
 
 Build concept diagrams with [Typst](https://typst.app/docs/reference/layout/) stdlib (`fmind-diagram` in `fmind.typ`) for offline builds, ~5x fewer tokens than `<svg>`, and 2x PNG/SVG exports.
 
-Use [write/slides](../../write/references/slides/GUIDE.md) for 16:9 decks.
+Use [write/slides](../../write/references/slides.md) for 16:9 decks.
 
 ## Workflow
 
 ### 1. Import `fmind.typ` and compose with native helpers
 
 - Copy `~/.agents/themes/typst/fmind.typ` beside your `.typ` source so builds stay offline without dotfiles (pass `palette: (primary: rgb(...))` to override tokens).
-- Use native helpers (`frame`, `diagram-actor`, `diagram-container`, `diagram-component`, `diagram-external`, `diagram-step`, `diagram-terminal`, `flow-arrow`).
+- Compose with the native diagram helpers exported by `~/.agents/themes/typst/fmind.typ` (see the file for the full helper catalog).
 - Target ~680 to 720pt width for READMEs and docs, or <= 440pt for Google Docs per [write/doc](../../write/references/doc/GUIDE.md).
 
 ```typst

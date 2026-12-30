@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/go-cmp/cmp"
-	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/contextbudget"
 	"github.com/fmind/dot/dot/internal/report"
@@ -37,7 +36,7 @@ func expectedReviewers(tb testing.TB) map[string]bool {
 	return out
 }
 
-func splitFrontmatter(tb testing.TB, path string) (map[string]any, string) {
+func readFrontmatter(tb testing.TB, path string) (map[string]any, string) {
 	tb.Helper()
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -50,28 +49,18 @@ func splitFrontmatter(tb testing.TB, path string) (map[string]any, string) {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
-	if len(lines) == 0 || lines[0] != "---" {
-		tb.Fatalf("%s: missing opening YAML delimiter", path)
-	}
-	closing := -1
-	for i := 1; i < len(lines); i++ {
-		if lines[i] == "---" {
-			closing = i
-			break
-		}
-	}
-	if closing < 0 {
-		tb.Fatalf("%s: missing closing YAML delimiter", path)
+	node, body, err := contextbudget.ParseFrontmatterNode(string(data), path)
+	if err != nil {
+		tb.Fatalf("%s: parse frontmatter: %v", path, err)
 	}
 	var meta map[string]any
-	if err := yaml.Unmarshal([]byte(strings.Join(lines[1:closing], "\n")), &meta); err != nil {
-		tb.Fatalf("%s: parse frontmatter: %v", path, err)
+	if err := node.Decode(&meta); err != nil {
+		tb.Fatalf("%s: decode frontmatter: %v", path, err)
 	}
 	if meta == nil {
 		tb.Fatalf("%s: expected YAML mapping", path)
 	}
-	return meta, strings.TrimSpace(strings.Join(lines[closing+1:], "\n"))
+	return meta, strings.TrimSpace(body)
 }
 
 func assertSafeBody(tb testing.TB, name, body string, reviewers map[string]bool) {
@@ -108,7 +97,7 @@ func TestReviewerTemplateIsReadOnly(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	tmplPath := filepath.Join(root, "skills/subagent/templates/reviewer.md")
-	meta, body := splitFrontmatter(t, tmplPath)
+	meta, body := readFrontmatter(t, tmplPath)
 	agy, _ := meta["AGY"].(map[string]any)
 	inheritMCP, hasInheritMCP := agy["inheritMcp"].(bool)
 	if agy["commandExecutionPolicy"] != "off" || !hasInheritMCP || inheritMCP {
@@ -197,7 +186,7 @@ func TestSupagentsCompilesReadOnlyToGlobalTargets(t *testing.T) {
 		for _, entry := range entries {
 			stem := strings.TrimSuffix(entry.Name(), tgt.suffix)
 			found[stem] = true
-			fm, body := splitFrontmatter(t, filepath.Join(tgt.dir, entry.Name()))
+			fm, body := readFrontmatter(t, filepath.Join(tgt.dir, entry.Name()))
 			if fm["name"] != stem {
 				t.Fatalf("%s/%s name = %v, want %q", host, entry.Name(), fm["name"], stem)
 			}
@@ -258,7 +247,7 @@ func TestSupagentsLockfilePinsMatchBetweenRepoAndGlobalMise(t *testing.T) {
 	root := testkit.RepoRoot(t)
 	readToolVersions := func(lockPath string) []string {
 		t.Helper()
-		lock := readTOMLMap(t, lockPath)
+		lock := testkit.ReadTOMLMap(t, lockPath)
 		tools, _ := lock["tools"].(map[string]any)
 		entries, _ := tools["github:fmind/supagents"].([]any)
 		var versions []string

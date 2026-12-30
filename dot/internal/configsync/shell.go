@@ -38,7 +38,7 @@ type ShellEntry struct {
 
 // LoadShellSpecs loads and strictly validates managed shell block definitions from specPath.
 func LoadShellSpecs(specPath string) ([]ShellEntry, error) {
-	data, err := fsx.ReadRootFile(filepath.Dir(specPath), filepath.Base(specPath))
+	data, err := readSpecFileBounded(specPath)
 	if err != nil {
 		return nil, fmt.Errorf("%s: invalid shell spec YAML: %w", specPath, err)
 	}
@@ -60,6 +60,13 @@ func LoadShellSpecs(specPath string) ([]ShellEntry, error) {
 	return entries, nil
 }
 
+func requireStringTag(specPath, field string, n *yaml.Node) error {
+	if n.Kind != yaml.ScalarNode || n.Tag != "!!str" {
+		return fmt.Errorf("%s: %s must be a string", specPath, field)
+	}
+	return nil
+}
+
 func decodeShellEntry(specPath string, node *yaml.Node) (ShellEntry, error) {
 	if node.Kind != yaml.MappingNode {
 		return ShellEntry{}, errors.New(specPath + ": each shell spec entry must be a mapping")
@@ -68,6 +75,11 @@ func decodeShellEntry(specPath string, node *yaml.Node) (ShellEntry, error) {
 		k := node.Content[i].Value
 		if !slices.Contains(allowedShellKeys, k) {
 			return ShellEntry{}, errors.New(specPath + ": unknown shell spec keys: " + k)
+		}
+		if k == "target" || k == "mode" || k == "os" {
+			if err := requireStringTag(specPath, k, node.Content[i+1]); err != nil {
+				return ShellEntry{}, err
+			}
 		}
 	}
 	var entry ShellEntry
@@ -109,6 +121,9 @@ func validateBlockNodes(specPath string, node *yaml.Node) error {
 				if !slices.Contains(allowedBlockKeys, bk) {
 					return errors.New(specPath + ": unknown block keys: " + bk)
 				}
+				if err := requireStringTag(specPath, bk, bn.Content[j+1]); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -145,10 +160,18 @@ func applyManagedBlock(text, name, body, position string) (string, error) {
 	block := begin + "\n" + strings.TrimSuffix(body, "\n") + "\n" + end
 	spanRe := regexp.MustCompile(`(?ms)^` + regexp.QuoteMeta(begin) + `\n.*?^` + regexp.QuoteMeta(end) + `$`)
 	beginRe := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(begin) + `$`)
+	endRe := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(end) + `$`)
 	beginCount := len(beginRe.FindAllStringIndex(text, -1))
+	endCount := len(endRe.FindAllStringIndex(text, -1))
 	spanCount := len(spanRe.FindAllStringIndex(text, -1))
 	if beginCount > spanCount {
 		return "", fmt.Errorf("unclosed managed shell block %q: missing %q", name, end)
+	}
+	if endCount > spanCount {
+		return "", fmt.Errorf("orphan end marker for managed shell block %q: found %q without %q", name, end, begin)
+	}
+	if spanCount > 1 {
+		return "", fmt.Errorf("duplicate managed shell block %q (%d occurrences)", name, spanCount)
 	}
 	if spanCount > 0 {
 		return spanRe.ReplaceAllStringFunc(text, func(string) string { return block }), nil
@@ -217,7 +240,7 @@ func planOneShellEntry(specPath string, entry ShellEntry, home, activeOS string,
 		if !hasExplicit {
 			return Result{Spec: specID, Target: target, Status: "ok"}, plannedWrite{}, nil
 		}
-		res, pw := planModeRepair(specID, target, label, info.Mode().Perm(), explicitMode)
+		res, pw := planModeRepair(specID, target, label, info.Mode().Perm(), explicitMode, wantDiff)
 		return res, pw, nil
 	}
 	diffText := ""

@@ -1,45 +1,26 @@
-# Continuous Delivery Templates
+# Continuous Delivery Patterns
 
-Reference for `v*`-tag templates gated on `ci.yml` via `workflow_call`.
+Reference for `v*`-tag releases gated on `ci.yml` via `workflow_call`.
 
-## PyPI Pipeline
+## GoReleaser Binaries (Primary)
 
-- Copy [cd-pypi.yml](templates/cd-pypi.yml) to `.github/workflows/cd.yml` and create the `pypi` environment matching owner, repo, `cd.yml`, and `<slug>` verbatim.
-- **Isolated build**: Build `dist/` in a separate job (`cache: false`, no dev deps, no OIDC) after `ci.yml` runs `UV_NO_EDITABLE: "1"`.
-- **Version match**: Verify the release tag equals `v$(uv version --short)` before publishing.
-- **Preserve PEP 740 attestations**: Let `pypa/gh-action-pypi-publish` sign `publish/v1` directly without pre-creating `*.publish.attestation` or splitting uploads.
-- **Release publishing**: Publish assets via `gh release create --verify-tag` using `--notes-from-tag` (or `--generate-notes` for PR-driven repos).
-- **Orphan draft cleanup**: Delete partial drafts after mid-upload crashes via `gh release delete "$GITHUB_REF_NAME" --yes`.
+- Copy [cd-goreleaser.yml](../../templates/workflows/cd-goreleaser.yml) to `.github/workflows/cd.yml` for CI-gated `v*` draft uploads and publication.
+- The workflow attests `dist/checksums.txt` via `actions/attest` and warms `proxy.golang.org`.
+- **Package taps (opt-in)**: For public Homebrew or Scoop CLIs, add a `publish-taps` job (`environment: release`, non-prerelease tags only).
+- **Tap dispatch**: Dispatch `update.yml` with `WORKFLOW_DISPATCH_TOKEN`, verifying downloaded archives and attestations on the receiving tap repo.
+- **GoReleaser config**: See [go/release](../../../go/references/release.md) for `.goreleaser.yaml` settings.
 
-## Go Library and GoReleaser Pipelines
+## Go Libraries
 
-- **Pure Go libraries**: Copy [cd-go-lib.yml](templates/cd-go-lib.yml) to publish via `--verify-tag --notes-from-tag` and warm `proxy.golang.org`.
-- **GoReleaser binaries**: Copy [cd-goreleaser.yml](templates/cd-goreleaser.yml) to gate `v*` tags on `ci.yml` and run `goreleaser release --clean --draft`.
-- **Publish and warm**: Attest `dist/checksums.txt`, publish via `gh release edit --draft=false --verify-tag`, and warm `proxy.golang.org`.
-- **Pre-wired tap job**: `release` checks tarballs and Windows zips before publishing. `publish-taps` checks the highest SemVer tag with `pipefail`.
-- **Symmetric pull-dispatch**: Trigger `update.yml` on `homebrew-tap` and `scoop-bucket` with one shared `WORKFLOW_DISPATCH_TOKEN` (`Actions: Read and write`).
-- **Customize taps**: Replace `<owner>` and `<slug>` for public CLIs, or remove archive checks and `publish-taps` when no taps exist.
-- **Receiving tap verification**: `update.yml` verifies archives and attestations against `catalog.json` before committing (`homebrew-tap`, `scoop-bucket`).
-- **GoReleaser config**: See [go/release](../../../go/references/release/GUIDE.md) for `.goreleaser.yaml` settings, `cosign`, and `ko`.
+- Pure Go libraries need no binary release job. Gate on `ci.yml`, then run `gh release create "$TAG" --verify-tag --title "$TAG" --notes-from-tag`.
+- Warm the module proxy with `GOPROXY=https://proxy.golang.org go list -m "$(go list -m)@${TAG}"`.
 
-## OCI Container Pipeline
+## Cloud Run Services
 
-- Copy [cd-container.yml](templates/cd-container.yml) with a [containerize](../../../infra/references/containerize/GUIDE.md) `Dockerfile`, `trivy.yaml`, pinned `trivy`/`cosign`, and Sigstore disclosure per [cosign](../../../infra/references/cosign.md).
-- **Verify before promotion**: Push `:candidate-<sha>`, validate `PLATFORMS` digests with `jq`, and scan and emit CycloneDX SBOMs per child.
-- **Sign and attest**: Sign and verify the index once, attest and verify SBOMs per child, and attest SLSA provenance before promotion.
-- **Promote safely**: Promote via [Buildx imagetools](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/), updating `:latest` only for the highest SemVer `vX.Y.Z` tag.
-- **Trivy and GHCR**: Trivy defaults to AMD64 on indexes, and lowercase only the GHCR repo path because Cosign OIDC certs preserve workflow filename casing.
-- **No deploy caches**: Pass `cache: false` to `jdx/mise-action` and `cache-binary: false` on Buildx.
-- **Stale rollout guard**: Confirm `github.sha` matches `main` head before building and before Cloud Run rollout (`check-head` in `fmind/www`).
+- Use [gcloud/cloud-run](../../../gcloud/references/cloud-run/GUIDE.md) for Workload Identity Federation builds, Trivy image scans, GitHub attestations, and private candidate probing.
 
-## MCP Registry OIDC
+## Opt-In Publishers (Python PyPI / Hosted Docs)
 
-- **Tag-triggered keyless publish**: Trigger `release.yml` on `v*` tags with `id-token: write`, `cache: false`, and `MISE_LOCKED_VERIFY_PROVENANCE: "1"` (`fmind/www`).
-- **Version parity gate**: Verify the release tag matches `server.json` before publishing to the official **MCP Registry** via **GitHub** OIDC.
-
-## GitHub Pages Pipeline
-
-- **Versioned repos**: Copy [cd-pages.yml](templates/cd-pages.yml) to publish on `v*` tags after package or image release (use [docs.yml](../../../docs/references/site/templates/docs.yml) for standalone sites on `main`).
-- **Protect `github-pages`**: Allow only `v*` tags (`type: tag`) and delete `main` (`type: branch`) so non-release runs cannot mint Pages OIDC tokens.
-- **Serialize and guard downgrades**: Build isolated (`cache: false`) and serialize `publish-pages` with `cancel-in-progress: false`.
-- **Highest SemVer only**: Deploy Pages only for the highest SemVer `vX.Y.Z` tag.
+- **PyPI Trusted Publishing**: Build `dist/` in an isolated `cache: false` job and verify the tag matches package version.
+- **PyPI publish job**: Publish via `pypa/gh-action-pypi-publish` inside a `pypi` environment (PEP 740 attestations enabled automatically).
+- **Standalone Docs Sites**: Use [docs.yml](../../../docs/templates/site/docs.yml) on `main` for Zensical sites.

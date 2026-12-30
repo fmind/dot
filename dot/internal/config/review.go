@@ -1,27 +1,38 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/fmind/dot/dot/internal/report"
 )
 
 // Default `dot review` configuration values.
 const (
+	DefaultReviewHarness    = "agy"
 	DefaultReviewModel      = "gemini-helium"
 	DefaultReviewEffort     = "medium"
 	DefaultReviewTimeout    = "20m"
 	MaxReviewTimeoutSeconds = 24 * 60 * 60
 )
 
+// IsValidReviewHarness reports whether harness is supported by `dot review`.
+func IsValidReviewHarness(harness string) bool {
+	switch strings.ToLower(strings.TrimSpace(harness)) {
+	case "agy", "pi", "copilot":
+		return true
+	default:
+		return false
+	}
+}
+
 var (
-	workspacePathRe = regexp.MustCompile(`^(?:~|(?:~/|/)\S[^\r\n]*)$`)
-	gitHubOwnerRe   = regexp.MustCompile(`^[A-Za-z0-9](?:-?[A-Za-z0-9])*$`)
-	pathPatternRe   = regexp.MustCompile(`^(?:~/|/)\S[^\r\n]*$`)
-	timeoutSpecRE   = regexp.MustCompile(`^\s*(\d+)\s*([smh]?)\s*$`)
-	validEfforts    = map[string]bool{
+	timeoutSpecRE = regexp.MustCompile(`^\s*(\d+)\s*([smh]?)\s*$`)
+	validEfforts  = map[string]bool{
 		"none":   true,
 		"low":    true,
 		"medium": true,
@@ -43,52 +54,64 @@ func HasModelEffortSuffix(model string) bool {
 	return false
 }
 
-// IsValidReviewEffort reports whether effort is a supported agy reasoning-effort level.
+// IsValidReviewEffort reports whether effort is a supported reasoning-effort level.
 func IsValidReviewEffort(effort string) bool {
 	return validEfforts[effort]
 }
 
-// IsValidReviewModel reports whether model is a safe non-empty agy model name or alias.
+// IsValidReviewModel reports whether model is a safe non-empty model name or alias.
 func IsValidReviewModel(model string) bool {
 	trimmed := strings.TrimSpace(model)
 	if trimmed == "" || strings.HasPrefix(trimmed, "-") {
 		return false
 	}
-	for _, r := range trimmed {
-		if r < 0x20 || r == 0x7f {
-			return false
-		}
-	}
-	return true
+	return !report.HasASCIIControl(trimmed)
 }
 
-// ParseReviewTimeout parses a review timeout specification (e.g. 15m, 20m, 120s) between 1s and 24h.
+// ParseReviewTimeout parses a review timeout specification (e.g. 15m, 1m30s, 120s, 120) between 1s and 24h.
 func ParseReviewTimeout(spec string) (string, time.Duration, error) {
-	m := timeoutSpecRE.FindStringSubmatch(strings.ToLower(spec))
-	if m == nil {
+	trimmed := strings.ToLower(strings.TrimSpace(spec))
+	if m := timeoutSpecRE.FindStringSubmatch(trimmed); m != nil {
+		n, err := strconv.Atoi(m[1])
+		if err != nil {
+			if errors.Is(err, strconv.ErrRange) {
+				return "", 0, fmt.Errorf("--timeout must be <= 24h, got: %q", spec)
+			}
+			return "", 0, fmt.Errorf("invalid --timeout value: %q", spec)
+		}
+		if n < 1 {
+			return "", 0, fmt.Errorf("--timeout must be >= 1s, got: %q", spec)
+		}
+		unit := m[2]
+		if unit == "" {
+			unit = "s"
+		}
+		var mult int
+		switch unit {
+		case "s":
+			mult = 1
+		case "m":
+			mult = 60
+		case "h":
+			mult = 3600
+		default:
+			return "", 0, fmt.Errorf("invalid --timeout unit: %q", spec)
+		}
+		if n > MaxReviewTimeoutSeconds/mult {
+			return "", 0, fmt.Errorf("--timeout must be <= 24h, got: %q", spec)
+		}
+		return fmt.Sprintf("%d%s", n, unit), time.Duration(n*mult) * time.Second, nil
+	}
+	d, err := time.ParseDuration(trimmed)
+	if err != nil || d%time.Second != 0 {
 		return "", 0, fmt.Errorf("invalid --timeout value: %q", spec)
 	}
-	n, err := strconv.Atoi(m[1])
-	if err != nil || n < 1 {
+	secs := int64(d / time.Second)
+	if secs < 1 {
 		return "", 0, fmt.Errorf("--timeout must be >= 1s, got: %q", spec)
 	}
-	unit := m[2]
-	if unit == "" {
-		unit = "s"
-	}
-	var mult int
-	switch unit {
-	case "s":
-		mult = 1
-	case "m":
-		mult = 60
-	case "h":
-		mult = 3600
-	default:
-		return "", 0, fmt.Errorf("invalid --timeout unit: %q", spec)
-	}
-	if n > MaxReviewTimeoutSeconds/mult {
+	if secs > MaxReviewTimeoutSeconds {
 		return "", 0, fmt.Errorf("--timeout must be <= 24h, got: %q", spec)
 	}
-	return fmt.Sprintf("%d%s", n, unit), time.Duration(n*mult) * time.Second, nil
+	return fmt.Sprintf("%ds", secs), d, nil
 }

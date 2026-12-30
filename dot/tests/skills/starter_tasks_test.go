@@ -1,9 +1,7 @@
 package skills_test
 
 import (
-	"bytes"
 	"encoding/json/v2"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,26 +21,21 @@ func TestStarterTaskGraphValidates(t *testing.T) {
 	for _, starter := range starterNames {
 		t.Run(starter, func(t *testing.T) {
 			t.Parallel()
-			starterPath := filepath.Join(root, starters[starter])
-			cfg := readTOMLMap(t, starterPath)
+			cfg := composeStarterMise(t, root, starter)
 			tasks, _ := cfg["tasks"].(map[string]any)
 			chk, _ := tasks["check"].(map[string]any)
 			runs, _ := chk["run"].([]any)
-			for _, req := range []string{"mise lock --check", "mise tasks validate", "lefthook validate", "arbitre", "betterleaks config check --config .betterleaks.toml"} {
+			chkEnv, _ := chk["env"].(map[string]any)
+			if got, _ := chkEnv["BETTERLEAKS_CONFIG"].(string); got != ".betterleaks.toml" {
+				t.Fatalf("%s tasks.check env.BETTERLEAKS_CONFIG = %q, want .betterleaks.toml", starter, got)
+			}
+			for _, req := range []string{"mise lock --check", "mise tasks validate", "lefthook validate", "arbitre", "betterleaks config check"} {
 				if !containsStringSlice(runs, req) {
 					t.Fatalf("%s missing check command %q", starter, req)
 				}
 			}
 			if !anyStringSlicePrefix(runs, "betterleaks fs .") {
 				t.Fatalf("%s missing betterleaks fs .", starter)
-			}
-			toolsKeys := parseTOMLTopLevelKeys(t, starterPath, "tools")
-			if !slices.IsSorted(toolsKeys) {
-				t.Fatalf("%s [tools] not sorted: %v", starter, toolsKeys)
-			}
-			tasksKeys := parseTOMLTopLevelKeys(t, starterPath, "tasks")
-			if !slices.IsSorted(tasksKeys) {
-				t.Fatalf("%s [tasks] not sorted: %v", starter, tasksKeys)
 			}
 			if aliases := shortTaskAliases(cfg); len(aliases) > 0 {
 				t.Fatalf("%s has short aliases: %v", starter, aliases)
@@ -51,12 +44,18 @@ func TestStarterTaskGraphValidates(t *testing.T) {
 			if _, ok := toolsMap["lychee"]; !ok {
 				t.Fatalf("%s missing lychee tool", starter)
 			}
-			if !containsStringSlice(runs, "lychee --offline --include-fragments --no-progress --extensions md .") {
+			if !containsStringSlice(runs, "lychee --offline .") {
 				t.Fatalf("%s missing offline lychee check: %v", starter, runs)
 			}
 			if starter == "docs" {
 				if !containsStringSlice(runs, "typos") {
 					t.Fatalf("docs missing typos: %v", runs)
+				}
+				if !anyStringSlicePrefix(runs, "vale ") {
+					t.Fatalf("docs missing vale check: %v", runs)
+				}
+				if _, ok := toolsMap["vale"]; !ok {
+					t.Fatal("docs starter missing vale tool")
 				}
 				if _, ok := toolsMap["python"]; !ok {
 					t.Fatal("docs starter missing python tool")
@@ -91,9 +90,6 @@ func TestStarterTaskGraphValidates(t *testing.T) {
 				if s, _ := vulnTask["run"].(string); strings.Contains(s, "@latest") {
 					t.Fatalf("go starter vuln must not use @latest: %q", s)
 				}
-				if _, ok := tasks["caps"]; ok {
-					t.Fatal("go starter must not include retired caps task")
-				}
 			}
 			allTask, _ := tasks["all"].(map[string]any)
 			allRuns, _ := allTask["run"].([]any)
@@ -119,7 +115,7 @@ func TestStarterTaskGraphValidates(t *testing.T) {
 				}
 			}
 			tmp := t.TempDir()
-			copyFile(t, starterPath, filepath.Join(tmp, "mise.toml"))
+			testkit.CopyFile(t, filepath.Join(root, starters[starter]), filepath.Join(tmp, "mise.toml"))
 			env := []string{
 				"PATH=" + filepath.Dir(mise) + string(os.PathListSeparator) + "/usr/bin:/bin",
 				"HOME=" + tmp,
@@ -132,11 +128,40 @@ func TestStarterTaskGraphValidates(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("go-lean", func(t *testing.T) {
+		t.Parallel()
+		cfg := testkit.ReadTOMLMap(t, filepath.Join(root, leanGoMiseTemplate))
+		envMap, _ := cfg["env"].(map[string]any)
+		if envMap["GOTOOLCHAIN"] != "local" {
+			t.Fatal("go-lean starter must set GOTOOLCHAIN=local")
+		}
+		tasks, _ := cfg["tasks"].(map[string]any)
+		chk, _ := tasks["check"].(map[string]any)
+		runs, _ := chk["run"].([]any)
+		for _, req := range []string{"golangci-lint config verify", "go mod tidy -diff", "go mod verify", "mise lock --check", "mise tasks validate", "betterleaks config check"} {
+			if !containsStringSlice(runs, req) {
+				t.Fatalf("go-lean missing check command %q", req)
+			}
+		}
+		tmp := t.TempDir()
+		testkit.CopyFile(t, filepath.Join(root, leanGoMiseTemplate), filepath.Join(tmp, "mise.toml"))
+		env := []string{
+			"PATH=" + filepath.Dir(mise) + string(os.PathListSeparator) + "/usr/bin:/bin",
+			"HOME=" + tmp,
+			"MISE_CONFIG_DIR=" + filepath.Join(tmp, "config"),
+			"MISE_STATE_DIR=" + filepath.Join(tmp, "mise-state"),
+			"MISE_TRUSTED_CONFIG_PATHS=" + tmp,
+		}
+		if res := runStarterCmd(t, tmp, env, "mise", "tasks", "validate"); res.ExitCode != 0 {
+			t.Fatalf("go-lean mise tasks validate failed: %s%s", res.Stdout, res.Stderr)
+		}
+	})
 }
 
 func TestRootMiseOmitsShortTaskAliases(t *testing.T) {
 	t.Parallel()
-	cfg := readTOMLMap(t, filepath.Join(testkit.RepoRoot(t), "mise.toml"))
+	cfg := testkit.ReadTOMLMap(t, filepath.Join(testkit.RepoRoot(t), "mise.toml"))
 	if aliases := shortTaskAliases(cfg); len(aliases) > 0 {
 		t.Fatalf("mise.toml has short aliases: %v", aliases)
 	}
@@ -158,8 +183,10 @@ func TestStarterTOMLTemplatesParseAfterSubstitution(t *testing.T) {
 		"<expected output>":    "0.1.0",
 	}
 	for _, rel := range []string{
-		"skills/python/references/foundation/templates/pyproject.toml.template",
-		"skills/docs/references/site/templates/zensical.toml",
+		"skills/mise/templates/lychee.toml",
+		"skills/mise/templates/typos.toml",
+		"skills/python/templates/pyproject.toml.template",
+		"skills/docs/templates/site/zensical.toml",
 	} {
 		raw, err := os.ReadFile(filepath.Join(root, rel))
 		if err != nil {
@@ -190,7 +217,7 @@ func TestGoGolangciTemplateVerifiesAndAllowsIdiomaticStructs(t *testing.T) {
 	env = testkit.EnvWith(env, goToolCacheEnv(t, tmp)...)
 
 	writeFile(t, tmp, "go.mod", "module example.com/lintprobe\n\ngo 1.27\n")
-	cfgBytes, err := os.ReadFile(filepath.Join(root, "skills/go/references/foundation/templates/golangci.yml"))
+	cfgBytes, err := os.ReadFile(filepath.Join(root, "skills/go/templates/golangci.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,11 +230,32 @@ package lintprobe
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 )
+
+// Token exercises encoding/json/v2 mixed value/pointer custom marshaler receivers.
+type Token struct {
+	Value string
+}
+
+// MarshalJSONTo encodes Token using a value receiver.
+func (t Token) MarshalJSONTo(enc *jsontext.Encoder) error {
+	return enc.WriteToken(jsontext.String(t.Value))
+}
+
+// UnmarshalJSONFrom decodes Token using a pointer receiver.
+func (t *Token) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return err
+	}
+	t.Value = tok.String()
+	return nil
+}
 
 // Config holds probe settings.
 type Config struct {
@@ -257,15 +305,17 @@ func NewMux() *http.ServeMux {
 	writeFile(t, tmp, "undoc.go", "package lintprobe\n\nfunc Undoc() {}\n")
 	writeFile(t, tmp, "bad.go", "package lintprobe\n\n// Bad triggers indent-error-flow.\nfunc Bad(s string) int {\n\tbadName := 1\n\tif s == \"\" {\n\t\treturn badName\n\t} else {\n\t\treturn 2\n\t}\n}\n")
 	writeFile(t, tmp, "nosec.go", "package lintprobe\n\nimport \"os\"\n\n// ReadUnsafe verifies native #nosec comments are ignored.\nfunc ReadUnsafe(path string) ([]byte, error) {\n\t// #nosec G304 -- bypassed\n\treturn os.ReadFile(path)\n}\n")
-	writeFile(t, tmp, "depprobe.go", "package lintprobe\n\nimport jsonv1 \"encoding/json\"\n\n// Raw exercises depguard on aliased legacy encoding/json imports.\ntype Raw = jsonv1.RawMessage\n")
+	writeFile(t, tmp, "depprobe.go", "package lintprobe\n\nimport (\n\tjsonv1 \"encoding/json\"\n\t\"io/ioutil\"\n\t\"math/rand\"\n)\n\n// Raw exercises depguard on aliased legacy encoding/json, io/ioutil, and math/rand imports.\ntype Raw = jsonv1.RawMessage\n\n// LegacyRand uses math/rand and ioutil.Discard.\nfunc LegacyRand() int {\n\t_ = ioutil.Discard\n\treturn rand.Int()\n}\n")
 	writeFile(t, tmp, "logprobe.go", "package lintprobe\n\nimport (\n\t\"io\"\n\t\"log\"\n)\n\n// LegacyLogger exercises depguard on legacy log imports.\nfunc LegacyLogger() *log.Logger {\n\treturn log.New(io.Discard, \"\", 0)\n}\n")
 	writeFile(t, tmp, "forbidprobe.go", `package lintprobe
 
 import (
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"sort"
+	"syscall"
 )
 
 // Pair holds two comparable fields to exercise forbidigo instead of modernize slicessort.
@@ -274,8 +324,9 @@ type Pair struct {
 	B int
 }
 
-// BadForbid exercises forbidigo rules for http.HandleFunc, filepath.Walk, and sort.Slice.
+// BadForbid exercises forbidigo rules for http.HandleFunc, filepath.Walk, sort.Slice, and signal.Ignore.
 func BadForbid(dir string, xs []Pair) error {
+	signal.Ignore(syscall.SIGPIPE)
 	http.HandleFunc("/bad", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
@@ -337,11 +388,14 @@ func HandleEvent(ev Event) int {
 		{"undoc.go:", "(revive)"},
 		{"bad.go:", "(revive)"},
 		{"nosec.go:", "(gosec)"},
-		{"depprobe.go:", "(depguard)"},
+		{"depprobe.go:", "(depguard)", "encoding/json"},
+		{"depprobe.go:", "(depguard)", "io/ioutil"},
+		{"depprobe.go:", "(depguard)", "math/rand"},
 		{"logprobe.go:", "(depguard)"},
 		{"forbidprobe.go:", "(forbidigo)", "Avoid net/http globals"},
 		{"forbidprobe.go:", "(forbidigo)", "filepath.WalkDir"},
 		{"forbidprobe.go:", "(forbidigo)", "generic slices helpers"},
+		{"forbidprobe.go:", "(forbidigo)", "signal.Notify"},
 		{"sumprobe.go:", "(gochecksumtype)"},
 	} {
 		if !hasLine(negOut, want...) {
@@ -354,13 +408,12 @@ func TestDocsServeStarterValidatesAndHonorsPortOverride(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	tmp := t.TempDir()
-	copyFile(t, filepath.Join(root, starters["docs"]), filepath.Join(tmp, "mise.toml"))
+	testkit.CopyFile(t, filepath.Join(root, starters["docs"]), filepath.Join(tmp, "mise.toml"))
 	mise := testkit.RequireNativeBinary(t, "mise")
-	py := testkit.RequireNativeBinary(t, "python3")
 	binDir := filepath.Join(tmp, "bin")
-	testkit.WriteExecutable(t, filepath.Join(binDir, "uv"), fmt.Sprintf("#!%s\nimport json, sys\nfrom pathlib import Path\nPath('uv_args.json').write_text(json.dumps(sys.argv[1:]))\n", py), 0o755)
+	testkit.WriteArgvRecorder(t, filepath.Join(binDir, "uv"), "uv_args.json", "")
 	env := []string{
-		"PATH=" + strings.Join([]string{binDir, filepath.Dir(mise), filepath.Dir(py), "/usr/bin:/bin"}, string(os.PathListSeparator)),
+		"PATH=" + strings.Join([]string{binDir, filepath.Dir(mise), "/usr/bin:/bin"}, string(os.PathListSeparator)),
 		"HOME=" + tmp,
 		"MISE_CONFIG_DIR=" + filepath.Join(tmp, "config"),
 		"MISE_STATE_DIR=" + filepath.Join(tmp, "mise-state"),
@@ -391,54 +444,47 @@ func TestDocsServeStarterValidatesAndHonorsPortOverride(t *testing.T) {
 func TestStarterMatchesRepoCoreGuardrails(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	core := readTOMLMap(t, filepath.Join(root, "skills/mise/templates/repo-core.toml"))
+	core := testkit.ReadTOMLMap(t, filepath.Join(root, repoCoreMiseTemplate))
 	coreSettings, _ := core["settings"].(map[string]any)
-	coreTaskCfg, _ := toml.Marshal(core["task_config"])
+	coreTools, _ := core["tools"].(map[string]any)
 	coreTasks, _ := core["tasks"].(map[string]any)
-	coreCheck, _ := coreTasks["check"].(map[string]any)
-	coreCheckRuns, _ := coreCheck["run"].([]any)
-	coreSecure, _ := coreTasks["secure"].(map[string]any)
-	coreSecureRuns, _ := coreSecure["run"].([]any)
-	coreFmt, _ := coreTasks["format"].(map[string]any)
-	coreFmtRun, _ := coreFmt["run"].(string)
-	coreUpgrade, _ := coreTasks["upgrade"].(map[string]any)
-	coreUpgradeRuns, _ := coreUpgrade["run"].([]any)
 
 	for _, starter := range starterNames {
-		cfg := readTOMLMap(t, filepath.Join(root, starters[starter]))
-		gotSettings, _ := cfg["settings"].(map[string]any)
-		for _, key := range []string{"disable_backends", "lockfile", "locked_require_checksum", "minimum_release_age", "task"} {
-			if diff := cmp.Diff(coreSettings[key], gotSettings[key]); diff != "" {
-				t.Fatalf("%s settings.%s differs from repo-core.toml (-want +got):\n%s", starter, key, diff)
+		cfg := composeStarterMise(t, root, starter)
+		if _, hasMinVer := cfg["min_version"]; hasMinVer {
+			t.Fatalf("%s starter must omit min_version for template durability", starter)
+		}
+		settings, _ := cfg["settings"].(map[string]any)
+		for key, wantVal := range coreSettings {
+			if diff := cmp.Diff(wantVal, settings[key]); diff != "" {
+				t.Fatalf("%s starter settings.%s drifted from repo-core.toml (-want +got):\n%s", starter, key, diff)
 			}
 		}
-		gotTaskCfg, _ := toml.Marshal(cfg["task_config"])
-		if !bytes.Equal(gotTaskCfg, coreTaskCfg) {
-			t.Fatalf("%s task_config differs from repo-core.toml", starter)
+		if _, hasTaskCfg := cfg["task_config"].(map[string]any); !hasTaskCfg {
+			t.Fatalf("%s starter missing [task_config]", starter)
+		}
+		toolsMap, _ := cfg["tools"].(map[string]any)
+		for tool := range coreTools {
+			if _, ok := toolsMap[tool]; !ok {
+				t.Fatalf("%s starter missing repo-core.toml tool %q", starter, tool)
+			}
 		}
 		tasks, _ := cfg["tasks"].(map[string]any)
-		chk, _ := tasks["check"].(map[string]any)
-		chkRuns, _ := chk["run"].([]any)
-		for _, raw := range coreCheckRuns {
-			if cmd, ok := raw.(string); ok && !containsStringSlice(chkRuns, cmd) {
-				t.Fatalf("%s missing repo-core check: %s", starter, cmd)
+		for name, rawBase := range coreTasks {
+			baseTask, _ := rawBase.(map[string]any)
+			starterTask, ok := tasks[name].(map[string]any)
+			if !ok {
+				t.Fatalf("%s starter missing repo-core.toml task %q", starter, name)
 			}
-		}
-		sec, _ := tasks["secure"].(map[string]any)
-		secRuns, _ := sec["run"].([]any)
-		for _, raw := range coreSecureRuns {
-			if cmd, ok := raw.(string); ok && !containsStringSlice(secRuns, cmd) {
-				t.Fatalf("%s missing repo-core secure: %s", starter, cmd)
+			starterCmds := testkit.TaskRunCommands(starterTask)
+			for _, baseCmd := range testkit.TaskRunCommands(baseTask) {
+				if !slices.Contains(starterCmds, baseCmd) {
+					t.Fatalf("%s starter tasks.%s missing repo-core.toml command %q (got %v)", starter, name, baseCmd, starterCmds)
+				}
 			}
 		}
 		upg, _ := tasks["upgrade"].(map[string]any)
-		upgRuns, _ := upg["run"].([]any)
-		for _, raw := range coreUpgradeRuns {
-			if cmd, ok := raw.(string); ok && !containsStringSlice(upgRuns, cmd) {
-				t.Fatalf("%s missing repo-core upgrade: %s", starter, cmd)
-			}
-		}
-		for _, raw := range upgRuns {
+		for _, raw := range normalizeRunSlice(upg["run"]) {
 			cmd, _ := raw.(string)
 			if strings.HasPrefix(cmd, "dot ") || strings.HasPrefix(cmd, "mise exec -- ") || strings.Contains(cmd, "mise upgrade") {
 				t.Fatalf("%s tasks.upgrade must avoid dot, mise exec --, and mise upgrade: %q", starter, cmd)
@@ -446,21 +492,24 @@ func TestStarterMatchesRepoCoreGuardrails(t *testing.T) {
 		}
 		for name, rawTask := range tasks {
 			entry, _ := rawTask.(map[string]any)
-			for _, cmd := range starterTaskRunCommands(entry) {
+			for _, cmd := range testkit.TaskRunCommands(entry) {
 				if starterCommandInvokesDot(cmd) {
 					t.Fatalf("%s tasks.%s must not invoke workstation-only dot CLI: %q", starter, name, cmd)
 				}
 			}
 		}
-		fmtTask, _ := tasks["format"].(map[string]any)
-		switch v := fmtTask["run"].(type) {
-		case []any:
-			if !containsStringSlice(v, coreFmtRun) {
-				t.Fatalf("%s missing repo-core format: %s", starter, coreFmtRun)
-			}
-		case string:
-			if v != coreFmtRun {
-				t.Fatalf("%s format = %q, want %q", starter, v, coreFmtRun)
+	}
+
+	leanCfg := testkit.ReadTOMLMap(t, filepath.Join(root, leanGoMiseTemplate))
+	if _, hasMinVer := leanCfg["min_version"]; hasMinVer {
+		t.Fatal("go-lean starter must omit min_version for template durability")
+	}
+	leanTasks, _ := leanCfg["tasks"].(map[string]any)
+	for name, rawTask := range leanTasks {
+		entry, _ := rawTask.(map[string]any)
+		for _, cmd := range testkit.TaskRunCommands(entry) {
+			if starterCommandInvokesDot(cmd) {
+				t.Fatalf("go-lean tasks.%s must not invoke workstation-only dot CLI: %q", name, cmd)
 			}
 		}
 	}
@@ -469,117 +518,152 @@ func TestStarterMatchesRepoCoreGuardrails(t *testing.T) {
 func TestStarterLefthookTemplatesShareGuardrailJobs(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	for _, starter := range starterNames {
-		cfg := readYAMLMap(t, filepath.Join(root, lefthookStarters[starter]))
-		outRaw, _ := cfg["output"].([]any)
-		var outStrs []string
-		for _, v := range outRaw {
-			if s, ok := v.(string); ok {
-				outStrs = append(outStrs, s)
+	lhPath := filepath.Join(root, canonicalLefthookTemplate)
+	cfg := testkit.ReadYAMLMap(t, lhPath)
+	outRaw, _ := cfg["output"].([]any)
+	var outStrs []string
+	for _, v := range outRaw {
+		if s, ok := v.(string); ok {
+			outStrs = append(outStrs, s)
+		}
+	}
+	if diff := cmp.Diff([]string{"summary", "failure", "execution_out"}, outStrs); diff != "" {
+		t.Fatalf("canonical lefthook output mismatch (-want +got):\n%s", diff)
+	}
+	if cfg["glob_matcher"] != "doublestar" {
+		t.Fatalf("canonical lefthook glob_matcher = %v, want doublestar", cfg["glob_matcher"])
+	}
+	pc, _ := cfg["pre-commit"].(map[string]any)
+	jobsRaw, _ := pc["jobs"].([]any)
+	groups := make(map[string]map[string]any)
+	for _, raw := range jobsRaw {
+		if j, ok := raw.(map[string]any); ok {
+			if name, ok := j["name"].(string); ok {
+				groups[name] = j
 			}
 		}
-		if diff := cmp.Diff([]string{"summary", "failure", "execution_out"}, outStrs); diff != "" {
-			t.Fatalf("%s output mismatch (-want +got):\n%s", starter, diff)
-		}
-		pc, _ := cfg["pre-commit"].(map[string]any)
-		jobsRaw, _ := pc["jobs"].([]any)
-		groups := make(map[string]map[string]any)
-		for _, raw := range jobsRaw {
-			if j, ok := raw.(map[string]any); ok {
-				if name, ok := j["name"].(string); ok {
-					groups[name] = j
-				}
+	}
+	fmtGrp, _ := groups["format"]["group"].(map[string]any)
+	if par, _ := fmtGrp["parallel"].(bool); !par {
+		t.Fatalf("canonical lefthook format group must set parallel: true: %v", groups["format"])
+	}
+	fmtSubRaw, _ := fmtGrp["jobs"].([]any)
+	fmtSub := make(map[string]map[string]any)
+	for _, raw := range fmtSubRaw {
+		if j, ok := raw.(map[string]any); ok {
+			if name, ok := j["name"].(string); ok {
+				fmtSub[name] = j
 			}
 		}
-		if cfg["glob_matcher"] != "doublestar" {
-			t.Fatalf("%s glob_matcher = %v, want doublestar", starter, cfg["glob_matcher"])
-		}
-		fmtGrp, _ := groups["format"]["group"].(map[string]any)
-		if par, _ := fmtGrp["parallel"].(bool); !par {
-			t.Fatalf("%s format group must set parallel: true: %v", starter, groups["format"])
-		}
-		fmtSubRaw, _ := fmtGrp["jobs"].([]any)
-		fmtSub := make(map[string]map[string]any)
-		for _, raw := range fmtSubRaw {
-			if j, ok := raw.(map[string]any); ok {
-				if name, ok := j["name"].(string); ok {
-					fmtSub[name] = j
-				}
+	}
+	fmtDocs := fmtSub["docs and configs"]
+	stageFixed, _ := fmtDocs["stage_fixed"].(bool)
+	if fmtDocs["glob"] != "**/*.{json,jsonc,md,toml,yaml,yml}" || fmtDocs["run"] != "dprint fmt --allow-no-files -- {staged_files}" || !stageFixed {
+		t.Fatalf("canonical lefthook bad docs and configs job: %v", fmtDocs)
+	}
+	chkGrp, _ := groups["check"]["group"].(map[string]any)
+	if par, _ := chkGrp["parallel"].(bool); !par {
+		t.Fatalf("canonical lefthook check group must set parallel: true: %v", groups["check"])
+	}
+	chkSubRaw, _ := chkGrp["jobs"].([]any)
+	chkSub := make(map[string]map[string]any)
+	for _, raw := range chkSubRaw {
+		if j, ok := raw.(map[string]any); ok {
+			if name, ok := j["name"].(string); ok {
+				chkSub[name] = j
 			}
 		}
-		fmtDocs := fmtSub["docs and configs"]
-		stageFixed, _ := fmtDocs["stage_fixed"].(bool)
-		if fmtDocs["glob"] != "**/*.{json,jsonc,md,toml,yaml,yml}" || fmtDocs["run"] != "dprint fmt --allow-no-files -- {staged_files}" || !stageFixed {
-			t.Fatalf("%s bad docs and configs job: %v", starter, fmtDocs)
-		}
-		if starter == "python" {
-			pyJob := fmtSub["Python"]
-			pyGrp, _ := pyJob["group"].(map[string]any)
-			pySub, _ := pyGrp["jobs"].([]any)
-			piped, _ := pyGrp["piped"].(bool)
-			if pyJob["glob"] != "**/*.py" || !piped || len(pySub) != 2 {
-				t.Fatalf("python bad Python group: %v", pyJob)
-			}
-			for i, wantName := range []string{"imports", "code"} {
-				sj, _ := pySub[i].(map[string]any)
-				sf, _ := sj["stage_fixed"].(bool)
-				if sj["name"] != wantName || !sf {
-					t.Fatalf("python bad Python subjob %d: %v", i, sj)
-				}
-			}
-		}
-		chkGrp, _ := groups["check"]["group"].(map[string]any)
-		if par, _ := chkGrp["parallel"].(bool); !par {
-			t.Fatalf("%s check group must set parallel: true: %v", starter, groups["check"])
-		}
-		chkSubRaw, _ := chkGrp["jobs"].([]any)
-		chkSub := make(map[string]map[string]any)
-		for _, raw := range chkSubRaw {
-			if j, ok := raw.(map[string]any); ok {
-				if name, ok := j["name"].(string); ok {
-					chkSub[name] = j
-				}
+	}
+	leaks := chkSub["leaks"]
+	wantLeaks := "betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}"
+	if leaks["run"] != wantLeaks {
+		t.Fatalf("canonical lefthook bad leaks job: %v", leaks)
+	}
+	pp, _ := cfg["pre-push"].(map[string]any)
+	if piped, _ := pp["piped"].(bool); !piped {
+		t.Fatalf("canonical lefthook pre-push must set piped: true: %v", pp)
+	}
+	ppJobs, _ := pp["jobs"].([]any)
+	if len(ppJobs) != 2 {
+		t.Fatalf("canonical lefthook pre-push jobs len = %d, want 2: %v", len(ppJobs), ppJobs)
+	}
+	pp0, _ := ppJobs[0].(map[string]any)
+	pp1, _ := ppJobs[1].(map[string]any)
+	if pp0["name"] != "check" || pp0["run"] != "mise run check" || pp1["name"] != "test" || pp1["run"] != "mise run test" {
+		t.Fatalf("canonical lefthook bad pre-push jobs: %v", ppJobs)
+	}
+
+	deltas := make(map[string]map[string]any)
+	for _, raw := range parseLefthookDeltaJobs(t, root) {
+		if j, ok := raw.(map[string]any); ok {
+			if name, ok := j["name"].(string); ok {
+				deltas[name] = j
 			}
 		}
-		leaks := chkSub["leaks"]
-		wantLeaks := "betterleaks fs --config .betterleaks.toml -l warn --redact=100 --no-banner -- {staged_files}"
-		if leaks["run"] != wantLeaks {
-			t.Fatalf("%s bad leaks job: %v", starter, leaks)
+	}
+	for _, name := range []string{"Go", "OpenTofu", "Shell"} {
+		j, ok := deltas[name]
+		if !ok {
+			t.Fatalf("missing %s delta job in %s", name, lefthookGuidePath)
 		}
-		pp, _ := cfg["pre-push"].(map[string]any)
-		if piped, _ := pp["piped"].(bool); !piped {
-			t.Fatalf("%s pre-push must set piped: true: %v", starter, pp)
+		if sf, _ := j["stage_fixed"].(bool); !sf {
+			t.Fatalf("%s delta job must set stage_fixed: true: %v", name, j)
 		}
-		ppJobs, _ := pp["jobs"].([]any)
-		if len(ppJobs) != 2 {
-			t.Fatalf("%s pre-push jobs len = %d, want 2: %v", starter, len(ppJobs), ppJobs)
+	}
+	shellJob := deltas["Shell"]
+	shellFT, _ := shellJob["file_types"].([]any)
+	if diff := cmp.Diff([]any{"text/x-sh", "text/x-shellscript"}, shellFT); diff != "" {
+		t.Fatalf("Shell delta file_types mismatch (-want +got):\n%s", diff)
+	}
+	pyJob, ok := deltas["Python"]
+	if !ok {
+		t.Fatalf("missing Python delta job in %s", lefthookGuidePath)
+	}
+	pyGrp, _ := pyJob["group"].(map[string]any)
+	pySub, _ := pyGrp["jobs"].([]any)
+	piped, _ := pyGrp["piped"].(bool)
+	if pyJob["glob"] != "**/*.py" || !piped || len(pySub) != 2 {
+		t.Fatalf("python bad Python delta group: %v", pyJob)
+	}
+	for i, wantName := range []string{"imports", "code"} {
+		sj, _ := pySub[i].(map[string]any)
+		sf, _ := sj["stage_fixed"].(bool)
+		if sj["name"] != wantName || !sf {
+			t.Fatalf("python bad Python subjob %d: %v", i, sj)
 		}
-		pp0, _ := ppJobs[0].(map[string]any)
-		pp1, _ := ppJobs[1].(map[string]any)
-		wantSecondName, wantSecondRun := "test", "mise run test"
-		if starter == "docs" {
-			wantSecondName, wantSecondRun = "build", "mise run build"
-		}
-		if pp0["name"] != "check" || pp0["run"] != "mise run check" || pp1["name"] != wantSecondName || pp1["run"] != wantSecondRun {
-			t.Fatalf("%s bad pre-push jobs: %v", starter, ppJobs)
-		}
+	}
+
+	lefthook := testkit.RequireNativeBinary(t, "lefthook")
+	tmp := t.TempDir()
+	testkit.CopyFile(t, lhPath, filepath.Join(tmp, "lefthook.yml"))
+	env := testkit.CleanGitEnv(tmp, filepath.Dir(lefthook)+string(os.PathListSeparator)+"/usr/bin:/bin")
+	if res := runStarterCmd(t, tmp, env, "git", "init", "-q"); res.ExitCode != 0 {
+		t.Fatalf("git init failed: %s", res.Stderr)
+	}
+	if res := runStarterCmd(t, tmp, env, lefthook, "validate"); res.ExitCode != 0 {
+		t.Fatalf("canonical lefthook validate failed: %s%s", res.Stdout, res.Stderr)
 	}
 }
 
 func TestGoDockerfileStarterPassesTrivyConfig(t *testing.T) {
 	t.Parallel()
+	testkit.AcquireHeavy(t)
 	root := testkit.RepoRoot(t)
 	tmp := t.TempDir()
-	raw, err := os.ReadFile(filepath.Join(root, "skills/infra/references/containerize/templates/Dockerfile.go"))
+	raw, err := os.ReadFile(filepath.Join(root, "skills/infra/templates/Dockerfile.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	df := writeFile(t, tmp, "Dockerfile", strings.ReplaceAll(string(raw), "<slug>", "starter-go"))
 	trivy := testkit.RequireNativeBinary(t, "trivy")
-	env := testkit.BaseEnv(t, tmp, "TRIVY_CACHE_DIR="+filepath.Join(tmp, "trivy-cache"))
+	cacheDir := sharedTrivyCache
+	if cacheDir == "" {
+		cacheDir = filepath.Join(tmp, "trivy-cache")
+	}
+	env := testkit.BaseEnv(t, tmp, "TRIVY_CACHE_DIR="+cacheDir)
 	res := testkit.Run(t, testkit.RunOpts{Dir: tmp, Env: env}, trivy,
 		"--quiet",
-		"--config", filepath.Join(root, "skills/code-security/references/trivy/templates/trivy.yaml"),
+		"--config", filepath.Join(root, "skills/code-security/templates/trivy.yaml"),
 		"config",
 		"--skip-check-update",
 		"--severity", "MEDIUM,HIGH,CRITICAL",
@@ -592,23 +676,28 @@ func TestGoDockerfileStarterPassesTrivyConfig(t *testing.T) {
 
 func TestPythonDockerfileAndComposePassTrivyConfig(t *testing.T) {
 	t.Parallel()
+	testkit.AcquireHeavy(t)
 	root := testkit.RepoRoot(t)
 	tmp := t.TempDir()
-	dfRaw, err := os.ReadFile(filepath.Join(root, "skills/infra/references/containerize/templates/Dockerfile"))
+	dfRaw, err := os.ReadFile(filepath.Join(root, "skills/infra/templates/Dockerfile.python"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	composeRaw, err := os.ReadFile(filepath.Join(root, "skills/infra/references/containerize/templates/compose.yaml"))
+	composeRaw, err := os.ReadFile(filepath.Join(root, "skills/infra/templates/compose.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	df := writeFile(t, tmp, "Dockerfile", strings.ReplaceAll(string(dfRaw), "<slug>", "starter-py"))
 	writeFile(t, tmp, "compose.yaml", string(composeRaw))
 	trivy := testkit.RequireNativeBinary(t, "trivy")
-	env := testkit.BaseEnv(t, tmp, "TRIVY_CACHE_DIR="+filepath.Join(tmp, "trivy-cache"))
+	cacheDir := sharedTrivyCache
+	if cacheDir == "" {
+		cacheDir = filepath.Join(tmp, "trivy-cache")
+	}
+	env := testkit.BaseEnv(t, tmp, "TRIVY_CACHE_DIR="+cacheDir)
 	res := testkit.Run(t, testkit.RunOpts{Dir: tmp, Env: env}, trivy,
 		"--quiet",
-		"--config", filepath.Join(root, "skills/code-security/references/trivy/templates/trivy.yaml"),
+		"--config", filepath.Join(root, "skills/code-security/templates/trivy.yaml"),
 		"config",
 		"--skip-check-update",
 		"--severity", "MEDIUM,HIGH,CRITICAL",
@@ -624,7 +713,7 @@ func TestGoReleaserTemplatePassesCheck(t *testing.T) {
 	root := testkit.RepoRoot(t)
 	goreleaser := testkit.RequireNativeBinary(t, "goreleaser")
 	tmp := t.TempDir()
-	raw, err := os.ReadFile(filepath.Join(root, "skills/go/references/release/templates/goreleaser.yaml"))
+	raw, err := os.ReadFile(filepath.Join(root, "skills/go/templates/goreleaser.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -651,16 +740,48 @@ func TestGitHubConfigTemplatesPassArbitre(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	arbitre := testkit.RequireNativeBinary(t, "arbitre")
-	tmp := t.TempDir()
-	copyFile(t, filepath.Join(root, "skills/github/templates/arbitre.yaml"), filepath.Join(tmp, "arbitre.yaml"))
-	copyFile(t, filepath.Join(root, "skills/github/templates/dependabot.yml"), filepath.Join(tmp, ".github/dependabot.yml"))
-	copyFile(t, filepath.Join(root, "skills/github/references/ci-cd/templates/ci.yml"), filepath.Join(tmp, ".github/workflows/ci.yml"))
-	gitEnv := testkit.CleanGitEnv(tmp, filepath.Dir(arbitre)+string(os.PathListSeparator)+"/usr/bin:/bin")
-	if res := runStarterCmd(t, tmp, gitEnv, "git", "init", "-q"); res.ExitCode != 0 {
+
+	// 1. Validate raw arbitre.yaml + dependabot.yml templates strictly against pinned repo ci.yml.
+	strictDir := t.TempDir()
+	testkit.CopyFile(t, filepath.Join(root, "skills/github/templates/arbitre.yaml"), filepath.Join(strictDir, "arbitre.yaml"))
+	testkit.CopyFile(t, filepath.Join(root, "skills/github/templates/dependabot.yml"), filepath.Join(strictDir, ".github/dependabot.yml"))
+	testkit.CopyFile(t, filepath.Join(root, ".github/workflows/ci.yml"), filepath.Join(strictDir, ".github/workflows/ci.yml"))
+	gitEnv := testkit.CleanGitEnv(strictDir, filepath.Dir(arbitre)+string(os.PathListSeparator)+"/usr/bin:/bin")
+	if res := runStarterCmd(t, strictDir, gitEnv, "git", "init", "-q"); res.ExitCode != 0 {
 		t.Fatalf("git init failed: %s", res.Stderr)
 	}
-	res := testkit.Run(t, testkit.RunOpts{Dir: tmp, Env: gitEnv}, arbitre)
-	if res.ExitCode != 0 {
-		t.Fatalf("arbitre failed on templates (%d):\n%s\n%s", res.ExitCode, res.Stdout, res.Stderr)
+	if res := testkit.Run(t, testkit.RunOpts{Dir: strictDir, Env: gitEnv}, arbitre); res.ExitCode != 0 {
+		t.Fatalf("arbitre failed on strict config templates (%d):\n%s\n%s", res.ExitCode, res.Stdout, res.Stderr)
+	}
+
+	// 2. Validate structure-only Go CI template + dependabot.yml with unpinned-uses disabled.
+	tmplDir := t.TempDir()
+	cfgPath := writeStructureOnlyArbitreConfig(t, root, filepath.Join(tmplDir, "arbitre.yaml"))
+	testkit.CopyFile(t, filepath.Join(root, "skills/github/templates/dependabot.yml"), filepath.Join(tmplDir, ".github/dependabot.yml"))
+	testkit.CopyFile(t, filepath.Join(root, "skills/github/templates/workflows/ci-go.yml"), filepath.Join(tmplDir, ".github/workflows/ci.yml"))
+	tmplEnv := testkit.CleanGitEnv(tmplDir, filepath.Dir(arbitre)+string(os.PathListSeparator)+"/usr/bin:/bin")
+	if res := runStarterCmd(t, tmplDir, tmplEnv, "git", "init", "-q"); res.ExitCode != 0 {
+		t.Fatalf("git init failed: %s", res.Stderr)
+	}
+	if res := testkit.Run(t, testkit.RunOpts{Dir: tmplDir, Env: tmplEnv}, arbitre, "--config-file", cfgPath); res.ExitCode != 0 {
+		t.Fatalf("arbitre failed on structure-only templates (%d):\n%s\n%s", res.ExitCode, res.Stdout, res.Stderr)
+	}
+}
+
+func TestGoStarterTemplateIsolatesAuditTools(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	goTmplMise := testkit.ReadTOMLMap(t, filepath.Join(root, "skills/go/templates/mise.toml"))
+	tasks, _ := goTmplMise["tasks"].(map[string]any)
+	entry, _ := tasks["vuln"].(map[string]any)
+	wantVuln := "go tool -modfile=tools/govulncheck.mod govulncheck ./..."
+	if got, _ := entry["run"].(string); got != wantVuln {
+		t.Fatalf("go starter tasks.vuln.run = %q, want %q", got, wantVuln)
+	}
+	upgradeTask, _ := tasks["upgrade"].(map[string]any)
+	upgradeRuns := normalizeRunSlice(upgradeTask["run"])
+	wantUpgrade := "go get -modfile=tools/govulncheck.mod -u tool"
+	if !containsStringSlice(upgradeRuns, wantUpgrade) {
+		t.Fatalf("go starter tasks.upgrade missing %q: %v", wantUpgrade, upgradeRuns)
 	}
 }

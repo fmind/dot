@@ -2,6 +2,7 @@ package gws
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -11,8 +12,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/report"
+	"github.com/fmind/dot/dot/internal/runctx"
 )
 
 const maxDocsInputBytes = 50 * 1024 * 1024
@@ -174,13 +175,6 @@ func annotateSuggestion(meta docsSuggestionMeta, text string) string {
 	return text
 }
 
-func firstNonEmpty(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
-}
-
 func paragraphRunText(run docsParagraphElement) string {
 	switch {
 	case run.TextRun != nil:
@@ -190,13 +184,13 @@ func paragraphRunText(run docsParagraphElement) string {
 	case run.Person != nil:
 		label := ""
 		if p := run.Person.PersonProperties; p != nil {
-			label = firstNonEmpty(p.Name, p.Email)
+			label = cmp.Or(p.Name, p.Email)
 		}
 		return annotateSuggestion(run.Person.docsSuggestionMeta, chipLabel("person", label))
 	case run.RichLink != nil:
 		label := ""
 		if p := run.RichLink.RichLinkProperties; p != nil {
-			label = firstNonEmpty(p.Title, p.URI)
+			label = cmp.Or(p.Title, p.URI)
 		}
 		return annotateSuggestion(run.RichLink.docsSuggestionMeta, chipLabel("link", label))
 	case run.DateElement != nil:
@@ -332,7 +326,7 @@ func ExtractDocsTextRaw(raw jsontext.Value) (DocsReport, error) {
 	if err := json.Unmarshal(raw, &root); err != nil {
 		return DocsReport{}, fmt.Errorf("invalid Docs document JSON: %w", err)
 	}
-	if len(root.Error) > 0 {
+	if len(root.Error) > 0 && root.Error.Kind() != 'n' {
 		return DocsReport{}, errors.New("expected a successful documents.get object")
 	}
 	var sections []DocsSection
@@ -362,10 +356,10 @@ func ExtractDocsTextRaw(raw jsontext.Value) (DocsReport, error) {
 }
 
 // RunDocsText executes `dot tool gws docs-text`.
-func RunDocsText(state *app.State, source string) error {
+func RunDocsText(state *runctx.State, source string) error {
 	data, err := ReadBoundedUTF8(state.Stdin, source, maxDocsInputBytes, fmt.Sprintf("input exceeds %d bytes limit", maxDocsInputBytes))
 	if err != nil {
-		if err.Error() == "input is not valid UTF-8" {
+		if errors.Is(err, ErrInvalidUTF8) {
 			return errors.New("invalid UTF-8 in Docs input; fetch full tab content")
 		}
 		return err

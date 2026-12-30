@@ -293,4 +293,48 @@ func TestColorModeParsingAndResolution(t *testing.T) {
 	if !strings.Contains(ttyErr.String(), "\x1b[2mWorking...\x1b[0m") {
 		t.Fatalf("expected ANSI status line with ColorAlways, got %q", ttyErr.String())
 	}
+	// StatusLineMode sanitizes untrusted ANSI/control characters.
+	var dirtyErr testkit.TTYBuffer
+	report.StatusLineMode(&dirtyErr, "bad\x1b[31mred\r\n", report.ColorNever)()
+	if strings.Contains(dirtyErr.String(), "bad\x1b[31m") || strings.Contains(dirtyErr.String(), "red\r\n") {
+		t.Fatalf("StatusLineMode leaked raw control sequence: %q", dirtyErr.String())
+	}
+}
+
+func TestFormatIntAndWriteTableTabsRaggedRows(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		in   int
+		want string
+	}{
+		{0, "0"},
+		{999, "999"},
+		{1000, "1,000"},
+		{-42, "-42"},
+		{-1234567, "-1,234,567"},
+	} {
+		if got := report.FormatInt(tc.in); got != tc.want {
+			t.Errorf("FormatInt(%d) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	var buf bytes.Buffer
+	if err := report.WriteTable(&buf, []string{"A", "B"}, [][]string{{"x\ty", "1"}, {"short"}}, report.TableOptions{ColorMode: report.ColorNever}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "\t") {
+		t.Fatalf("WriteTable leaked literal tab: %q", buf.String())
+	}
+	want := "A      B\nx y    1\nshort\n"
+	if buf.String() != want {
+		t.Fatalf("WriteTable tabs/ragged =\n%q\nwant\n%q", buf.String(), want)
+	}
+
+	var partial bytes.Buffer
+	err := report.WriteJSON(&partial, map[string]any{"ok": 1, "bad": make(chan int)})
+	if err == nil {
+		t.Fatal("expected WriteJSON marshal error for chan")
+	}
+	if partial.Len() != 0 {
+		t.Fatalf("WriteJSON wrote partial output on error: %q", partial.String())
+	}
 }

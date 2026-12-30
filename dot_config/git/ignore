@@ -2,8 +2,10 @@
 
 # Machine-local OS and agent state. Project rules belong in .gitignore.
 .DS_Store
+.agents/LOCAL.md
 .agents/calibrations/
 .agents/prompts/
+.agents/skills/local-*
 .agents/tmp/
 .claude/
 .gemini/

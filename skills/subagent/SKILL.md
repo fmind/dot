@@ -5,7 +5,7 @@ description: "Author, compile, calibrate, and run read-only adversarial reviewer
 
 # Adversarial Reviewer Subagents
 
-Keep producers dynamic (built-in subagents plus skills) and encode gates as 8 static, read-only reviewer `supagents` ([repo](https://github.com/fmind/supagents)).
+Keep producers dynamic (built-in subagents plus skills) and encode gates as static, read-only reviewer `supagents` ([repo](https://github.com/fmind/supagents)).
 
 Pass active skill paths at invocation (Skill-as-Rubric), and arbitrate findings via [balancing](references/balancing.md).
 
@@ -18,10 +18,10 @@ Pass active skill paths at invocation (Skill-as-Rubric), and arbitrate findings 
 
 ### 2. Preflight and invoke (`Tier 1`-`3`)
 
-- Run gates, tests, and renders first, bundling diffs, manifests, and root docs per [headless-review](../agent-harnesses/references/headless-review.md).
+- Run gates, tests, and renders first, bundling diffs, manifests, and root docs per [headless-review](references/headless-review.md).
 - **Tier 1 (`1`)**: One matching role. **Tier 2 (`2`)**: `code` + `security`, `code` + `design`, or `human` + `factcheck`.
 - **Tier 3 (`3`-`4`)**: `code` + `security` + `design` (plus `project`) on sweeps and release gates.
-- Host caps and `--model` overrides live in [cross-harness-agents](../agent-harnesses/references/cross-harness-agents.md#permission-limits) and [headless-review](../agent-harnesses/references/headless-review.md).
+- Host caps and `--model` overrides live in [authoring](references/authoring.md#host-permission-limits) and [headless-review](references/headless-review.md).
 
 ### 3. Triage and ratchet
 
@@ -39,16 +39,16 @@ supagents build --strict --scope project && supagents clean --scope project --no
 
 ## Core Roles
 
-- **`inherit`**: `code`, `design`, `security`.
-- **`flash`**: `human`, `visuals`, `uiux`, `project`, `factcheck` (`_reviewer_web`).
+- Active roles, model tiers, and partials live in `dot_agents/supagents/` (default fast tier, stepping up model and thinking on high-stakes roles).
 
 ## Task guides
 
 <!-- guides:start -->
 
-- [authoring](references/authoring.md): Design rules, privilege bounds, and 4-block blueprint for reviewer supagents.
+- [authoring](references/authoring.md): Design rules, host permission limits, and 4-block blueprint for reviewer supagents.
 - [balancing](references/balancing.md): Severity scale, tenet balancing, and coordinator arbitration rules.
 - [calibration](references/calibration.md): Seeded-defect calibration matrix and headless probes for reviewer supagents.
+- [headless-review](references/headless-review.md): Structured headless reviews across agy, pi, and copilot with JSON schema and fail-closed exit checks.
 
 <!-- guides:end -->
 
@@ -60,4 +60,3 @@ supagents build --strict --scope project && supagents clean --scope project --no
 ## Documentation
 
 - [humanize](../humanize/SKILL.md)
-- [headless-review](../agent-harnesses/references/headless-review.md)

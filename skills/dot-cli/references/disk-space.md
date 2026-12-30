@@ -13,37 +13,33 @@ Run an on-demand live headroom audit without deleting shared state or historical
 
 - Run `dot doctor --headroom` to check workspace, `$HOME`, `/var/tmp`, and explicit `TMPDIR`.
 - It warns below 20 GiB free and exits `1` below 10 GiB disk or 1 GiB memory.
-- Defer large builds or downloads unless peak usage leaves >= 20 GiB available (check free bytes, ignore read-only auxiliary mounts).
 
 ```bash
-dot doctor --headroom --details
+dot doctor --headroom
 ```
 
 ### 2. Locate growth and inspect native caches
 
 - Run bounded single-filesystem `du -x` across cache, data, and workspace roots, marking unreadable paths unverified.
-- CoW and hardlink sharing mean `du` totals exceed reclaimable bytes.
-- Inspect native caches and distinguish uninstalled CLIs, stopped daemons, and missing directories from zero usage.
+- Remember CoW/hardlinks mean `du` can exceed reclaimable bytes.
+- Distinguish uninstalled CLIs, stopped daemons, and missing directories from zero usage.
 
 ```bash
 docker system df
 du -sh "$(go env GOMODCACHE)" "$(go env GOCACHE)" "$(uv cache dir)"
-# optional when project-pinned:
-hf cache ls
 ```
 
 ### 3. Audit tool drift and preview cleanup read-only
 
 - Compare declarations, locks, backends, and installed versions per [upgrade-tools](../../mise/references/upgrade-tools.md) without editing pins or installing.
-- Preview unreferenced installs without deleting anything (`uv cache prune` has no `--dry-run`, and mise candidates can still back unvisited repos or venv symlinks).
+- Preview unreferenced installs without deleting anything (`uv cache prune` has no `--dry-run`, and mise candidates can still back unvisited repos).
 - If a background service or another `uv run` process holds the uv cache lock, stop and restart it instead of passing `--force`.
-- Periodically preview old Antigravity conversation cleanup because Antigravity does not auto-prune old conversations.
+- Periodically preview old Antigravity conversation cleanup because Antigravity does not auto-prune old threads.
 
 ```bash
 mise ls --prunable
 mise prune --dry-run
 docker system df -v
-# preview old Antigravity conversation logs:
 agy conversations clean --dry-run --older-than 14d --keep-recent 50
 ```
 

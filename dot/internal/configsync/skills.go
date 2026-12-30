@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 
 	"github.com/fmind/dot/dot/internal/fsx"
 )
@@ -127,15 +128,25 @@ func planSkillLinks(source, home string) (plannedSkills, error) {
 }
 
 func discoverActiveSkills(skillsRoot string) ([]string, map[string]struct{}, error) {
-	entries, err := os.ReadDir(skillsRoot)
+	root, err := os.OpenRoot(skillsRoot)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = root.Close() }()
+	dir, err := root.Open(".")
+	if err != nil {
+		return nil, nil, err
+	}
+	entries, err := dir.ReadDir(-1)
+	_ = dir.Close()
 	if err != nil {
 		return nil, nil, err
 	}
 	activeNames := make(map[string]struct{})
 	var skillNames []string
 	for _, e := range entries {
-		full := filepath.Join(skillsRoot, e.Name())
-		info, err := os.Stat(full)
+		name := e.Name()
+		info, err := root.Lstat(name)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				continue
@@ -145,7 +156,7 @@ func discoverActiveSkills(skillsRoot string) ([]string, map[string]struct{}, err
 		if !info.IsDir() {
 			continue
 		}
-		sm, err := os.Stat(filepath.Join(full, "SKILL.md"))
+		sm, err := root.Lstat(filepath.Join(name, "SKILL.md"))
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				continue
@@ -153,8 +164,8 @@ func discoverActiveSkills(skillsRoot string) ([]string, map[string]struct{}, err
 			return nil, nil, err
 		}
 		if sm.Mode().IsRegular() {
-			skillNames = append(skillNames, e.Name())
-			activeNames[e.Name()] = struct{}{}
+			skillNames = append(skillNames, name)
+			activeNames[name] = struct{}{}
 		}
 	}
 	slices.Sort(skillNames)
@@ -182,7 +193,7 @@ func planSkillRemovals(catalog, skillsRoot string, activeNames map[string]struct
 		if err != nil || target != filepath.Join(skillsRoot, name) {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(target, "SKILL.md")); errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(target, "SKILL.md")); errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			results = append(results, Result{
 				Spec:   "skills/" + name,
 				Target: full,

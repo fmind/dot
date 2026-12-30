@@ -129,7 +129,7 @@ func TestShellBlocksRewriteStaleBlockInPlace(t *testing.T) {
 func TestShellBlocksPrefixOrphanAndUnclosedMarkers(t *testing.T) {
 	t.Parallel()
 
-	t.Run("prefix-and-orphan", func(t *testing.T) {
+	t.Run("prefix-preserved-and-orphan-fails-closed", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		prefix := "# chezmoi: mise-bash-integration-extra\nexport EXTRA=1\n# chezmoi: end mise-bash-integration-extra\n"
@@ -137,10 +137,37 @@ func TestShellBlocksPrefixOrphanAndUnclosedMarkers(t *testing.T) {
 		if !strings.Contains(rendered, prefix) || strings.Count(rendered, "# chezmoi: mise-bash-integration\n") != 1 {
 			t.Fatalf("prefix marker damaged:\n%s", rendered)
 		}
+		orphanRoot := t.TempDir()
+		repoRoot, err := filepath.Abs(filepath.Join("..", "..", ".."))
+		if err != nil {
+			t.Fatal(err)
+		}
+		shellYAML, err := os.ReadFile(filepath.Join(repoRoot, "configs", "shell.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		source := filepath.Join(orphanRoot, "source")
+		home := filepath.Join(orphanRoot, "home")
+		if err := os.MkdirAll(filepath.Join(source, "configs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(home, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(source, "configs", "shell.yaml"), shellYAML, 0o644); err != nil {
+			t.Fatal(err)
+		}
 		orphanEnd := "export USER_VAR=1\n# chezmoi: end mise-bash-integration\n"
-		withOrphan := renderShellTarget(t, root, ".profile", orphanEnd, "linux")
-		if !strings.Contains(withOrphan, "# chezmoi: mise-bash-integration\n") || !strings.Contains(withOrphan, "export USER_VAR=1\n") {
-			t.Fatalf("orphan end handling failed:\n%s", withOrphan)
+		if err := os.WriteFile(filepath.Join(home, ".profile"), []byte(orphanEnd), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := configsync.SyncConfigs(t.Context(), configsync.ConfigsOptions{
+			Source: source,
+			Home:   home,
+			OSName: "linux",
+			Write:  true,
+		}); err == nil || !strings.Contains(err.Error(), "orphan end marker") {
+			t.Fatalf("expected orphan end marker error, got %v", err)
 		}
 	})
 

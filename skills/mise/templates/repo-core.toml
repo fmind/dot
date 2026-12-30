@@ -1,9 +1,7 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
 # Canonical repo-core settings and deterministic guardrail tools shared across stack starters.
-
-# Fail early on a mise older than the one CI pins (keep equal to the workflow `min_version:`).
-min_version = "2026.12.12"
+# Optional: set `min_version = "<mise-version>"` when a repo requires a newer mise feature.
 
 [settings]
 disable_backends = ["asdf"]
@@ -23,7 +21,7 @@ task.run_auto_install = false
 dir = "{{config_root}}"
 
 [tools]
-# Scaffold selectors: replace with exact baseline pins before locking and installation.
+# Scaffold selectors: pin exact versions with `mise use --pin` or lock via `mise lock`.
 arbitre = "latest"
 betterleaks = "latest"
 dprint = "latest"
@@ -35,32 +33,37 @@ shellcheck = "latest"
 [tasks.check]
 description = "Run shared offline guardrail checks"
 output = "summary"
+env.BETTERLEAKS_CONFIG = ".betterleaks.toml"
 run = [
   "mise lock --check",
   "mise tasks validate",
   "lefthook validate",
   "dprint check",
-  "lychee --offline --include-fragments --no-progress --extensions md .",
+  "lychee --offline .",
   "arbitre",
-  "betterleaks config check --config .betterleaks.toml",
-  "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
+  "betterleaks config check",
+  "betterleaks fs . --redact=100 --no-banner",
 ]
 
 [tasks.format]
 description = "Format docs and configuration files"
-run = "dprint fmt --allow-no-files"
+run = [
+  "dprint fmt --allow-no-files",
+]
 
 [tasks.secure]
-description = "Audit workflows and documentation links online (weekly in security.yml)"
+description = "Audit deps, workflows, and docs links (network, weekly CI)"
 output = "summary"
 run = [
-  "mise audit --no-global",
-  "arbitre --online=strict --strict-exit",
-  "lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 --extensions md .",
+  { parallel = [
+    "mise audit --no-global",
+    "arbitre --online=strict --strict-exit",
+    "lychee .",
+  ] },
 ]
 
 [tasks.upgrade]
-description = "Upgrade GitHub Actions SHAs and dprint plugins"
+description = "Bump GitHub Actions SHAs and dprint plugins (network)"
 run = [
   "arbitre update --apply",
   "dprint config update --minimum-dependency-age P2D --yes",

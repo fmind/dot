@@ -11,12 +11,9 @@ Live Chrome diagnostics via [Chrome DevTools MCP](https://github.com/ChromeDevTo
 
 ## Setup & CLI Guardrails
 
-- Keep debugging headless on loopback in an ephemeral (`--isolated`) or dedicated `0700` profile.
-- Workstation sets `CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS=1`.
-- Pass `--no-usage-statistics`, `--no-performance-crux`, `--redact-network-headers`, and `--no-file-navigations` on external hosts.
-- Scope persistent runs with `--allowedUrlPattern` and `--idleTimeout=15m`.
+- Keep debugging headless on loopback in an ephemeral (`--isolated`) or `0700` profile, disabling telemetry, CrUX, and `file://` navs and redacting headers (`--help`).
+- Scope persistent runs with URL allowlists and idle timeouts, isolate concurrent daemons by session ID, check `status` first, and stop only daemons started by this task.
 - Register `chrome-devtools` MCP project-scoped per [mcp-setup](../../agent-harnesses/references/mcp-setup.md) so non-web sessions avoid browser tool schemas.
-- Check `status` before starting a daemon, isolate concurrent runs with `--sessionId=<hex-id>`, and stop only daemons started by this task.
 
 ```bash
 # portable CLI start (auto-start on first call grants unrestricted file access):
@@ -31,19 +28,17 @@ npx --yes chrome-devtools-mcp@<version> --isolated --headless --no-usage-statist
 
 ### 1. Select target, resize viewports, and capture visual states
 
-- Pick the target page ID (`new_page` returns the new ID, never audit `1: about:blank`) and take a fresh accessibility snapshot before using element UIDs.
-- Verify resolved tokens with `get_css_styles`, then run `resize_page` plus `take_screenshot` across [web-frontend](../SKILL.md) viewports and states.
+- Select the target page explicitly (never audit `about:blank`) and take a fresh accessibility snapshot before using element UIDs.
+- Inspect resolved CSS tokens, resize viewports, and capture screenshots across [web-frontend](../SKILL.md) viewports and states (inspect live MCP `tools/list` for exact tool names).
 
 ### 2. Inspect console, network, performance, and memory
 
 - Check bounded console and network lists for zero JS exceptions, CORS or CSP failures, or broken requests.
-- Pass `filePath` to `performance_start_trace` and `performance_stop_trace` to measure LCP, INP, and CLS without dumping raw JSON.
-- Pair traces with `lighthouse_audit` for a11y, best practices, SEO, and `Agentic Browsing` (reloads unless `mode="snapshot"`, excludes performance).
-- Use `take_heapsnapshot` (`compare_heapsnapshots` needs `--memoryDebugging` on MCP), then close task-owned pages.
-- Bound token output with `set_logpoints`, `mock_network`, `performance_analyze_custom_track`, and `--screenshotFormat=webp` or `--screenshotMaxWidth`.
+- Write performance traces to disk for LCP, INP, and CLS without dumping raw JSON, pairing them with Lighthouse audits (a11y, best practices, SEO) and heap snapshots.
+- Bound screenshot format and width, use targeted logpoints or network mocks where helpful, and close task-owned pages.
 
 ## Gotchas
 
-- **Explicit browser mode**: Pass headed or headless explicitly because the CLI defaults to headless plus `--memoryDebugging`, which may differ from an MCP config.
+- **Explicit browser mode**: Pass headed or headless explicitly rather than relying on CLI versus MCP defaults.
 - **Headless Linux VMs**: Drive headless Chrome via MCP or portable CLI instead of `/browser` or headed windows when window forwarding is unavailable.
 - **Workspace write roots**: MCP file tools write only inside temp dirs, client MCP roots, or `--workspace=<dir>`.

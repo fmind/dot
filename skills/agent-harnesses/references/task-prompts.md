@@ -1,6 +1,6 @@
 ---
 name: task-prompts
-description: "Write task, delegation, and handoff prompts, or resume, compact, and fork agy sessions."
+description: "Write task, delegation, and handoff prompts, or resume and fork sessions."
 ---
 
 # Task and Continuation Prompts
@@ -19,9 +19,8 @@ Write self-contained prompts for agents without this conversation, or resume nat
 ### 2. Draft non-empty sections
 
 - Cover objective, authority, constraints and rejected approaches, verified facts, current state, next step, verification, and return format.
-- For non-trivial features or autonomous runs, add a Spec Contract per [spec](../../docs/references/spec/GUIDE.md#standalone-prds--feature-briefs) with `Out of Scope`, testable invariants, [verification tier](../../python/references/testing/GUIDE.md#layers--verification-ladder) (`1`-`2`), and [proof rung](../../engineering/references/testing.md#proof-ladder).
-- Route informal feedback bound for executable claims through [spec](../../docs/references/spec/GUIDE.md).
-- For high-stakes `/goal` runs, link [Python acceptance specs](../../python/references/testing/acceptance.md) or [Go acceptance specs](../../go/references/testing.md#black-box-acceptance-and-go-claims).
+- For non-trivial features or autonomous runs, add a Spec Contract per [spec](../../docs/references/spec.md) with `Out of Scope`, testable invariants, and [proof rung](../../engineering/references/craft.md#proof-ladder).
+- For high-stakes `/goal` runs, link [Go testing](../../go/references/testing.md) or [Python testing](../../python/references/testing.md) acceptance claims.
 
 ### 3. Save, ignore, and audit tests
 
@@ -32,17 +31,9 @@ Write self-contained prompts for agents without this conversation, or resume nat
 
 ## Continuation
 
-Prefer native resume or compaction over handoffs when history carries over.
+Prefer native resume, compact, or fork (`agy -c`, `agy -r <id>`, `/compact`, `/fork` paired with [worktree](../../git-delivery/references/worktree.md)) over manual handoffs when history carries over.
 
-### Resume, compact, and fork
-
-- **Resume**: `agy -c` (latest) or `agy -r <id>` (`--conversation <id>`).
-- `/resume [id]` takes unique prefixes (`F2` rename, `F4` delete, `Tab` then `Other` imports App threads).
-- **Navigate and rewind**: Double `Esc` on an empty prompt opens transcript mode (`/` search, `[`/`]` jump, `r` chat-only rewind). `/rename` works before turn 1.
-- **Prune**: Use `agy conversations` per [remote-control](remote-control.md#project-registry--conversation-maintenance).
-- **Compact**: `/compact [message]` summarizes and answers, and `/context` shows usage.
-- **Re-anchor wave runs**: Re-check `git status --short --branch` and `.agents/prompts/TODO.md` before starting the next slice.
-- **Fork**: `/fork [project_id]` clones history (canceling `/goal` and linking `scratch/` whose originals delete with source), paired with [worktree](../../git-delivery/references/worktree.md) for parallel edits.
+Re-check `git status --short --branch` and `.agents/prompts/TODO.md` before starting a wave slice, and prune old threads via [antigravity](antigravity.md#shared-server-remote-control--maintenance).
 
 ### Handoff before `/clear`
 

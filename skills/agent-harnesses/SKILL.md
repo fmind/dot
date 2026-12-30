@@ -1,6 +1,6 @@
 ---
 name: agent-harnesses
-description: "Configure Antigravity (agy, Remote Control), Copilot, Pi, MCP: settings, AGENTS.md, extensions, sessions."
+description: "Configure Antigravity (agy), Copilot, Pi, MCP: settings, AGENTS.md, skills, sessions."
 ---
 
 # Agent Harnesses & Project Setup
@@ -11,9 +11,9 @@ Operate Antigravity (`agy`), Copilot, and Pi (`pi`), register MCP servers, and c
 
 ### Verify docs, permissions, and discovery
 
-- **Check version docs before calling features missing**: CLI `--help` can omit newer flags or options.
-- **Verify precedence and permissions**: Hooks, repo configs, and extensions run code, so vet them before enabling.
-- **Verify discovery**: Confirm live context budgets and host listings via [project-setup](references/project-setup.md) and [host-discovery](references/host-discovery.md).
+- **Check live host docs first**: Built-in `antigravity-guide` and `agy-customizations` skills own Antigravity internals, and CLI `--help` can lag newer flags.
+- **Verify precedence and permissions**: Hooks, repo configs, MCP servers, and extensions run code, so vet them before enabling.
+- **Verify discovery**: Confirm live context budgets and host listings via [project-setup](references/project-setup.md).
 
 ```bash
 dot context --check
@@ -23,16 +23,11 @@ dot context --check
 
 <!-- guides:start -->
 
-- [agy-cli](references/agy-cli/GUIDE.md): Operate agy CLI sessions, managed settings, auth, hooks, and custom agents.
-- [copilot](references/copilot.md): Copilot CLI sessions, non-interactive flags, folder trust, and extensions.
-- [cross-harness-agents](references/cross-harness-agents.md): Decide when a custom agent role pays off, write per-host definitions, and verify discovery.
-- [headless-review](references/headless-review.md): Structured headless agy review with JSON schema and fail-closed exit checks.
+- [antigravity](references/antigravity.md): Workstation Antigravity (agy) managed settings, shared server, permissions, and maintenance.
+- [fallback-harnesses](references/fallback-harnesses.md): Workstation Copilot and Pi fallback deltas, managed settings, and sandboxing.
 - [mcp-setup](references/mcp-setup.md): Add, vet, or fix MCP servers across coding hosts and verify live access.
-- [notifications](references/notifications.md): Zellij OSC 7501 turn attention, push alerts, brain context hooks.
-- [pi](references/pi.md): Operate Pi CLI fallback sessions, managed settings, and local models.
-- [project-setup](references/project-setup.md): Set up repo AGENTS.md, shared skills, discovery, host overrides, and vendor skills.
-- [remote-control](references/remote-control.md): Headless agy Remote Control: session tunnels, daemon, and project registry.
-- [task-prompts](references/task-prompts.md): Write task, delegation, and handoff prompts, or resume, compact, and fork agy sessions.
+- [project-setup](references/project-setup.md): Set up repo AGENTS.md, shared skills, host discovery, and overrides.
+- [task-prompts](references/task-prompts.md): Write task, delegation, and handoff prompts, or resume and fork sessions.
 - [vendor-skills](references/vendor-skills.md): Search, pin, vet, and install third-party skill bundles without global installs.
 
 <!-- guides:end -->

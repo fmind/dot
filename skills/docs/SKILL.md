@@ -1,6 +1,6 @@
 ---
 name: docs
-description: "Sync README, AGENTS.md, and docs. Write PRDs, ADRs/RFCs, runbooks, postmortems, and executable claim specs. Build Zensical sites and migrate MkDocs/Hugo."
+description: "Sync README, AGENTS.md, and docs. Write PRDs, ADRs/RFCs, runbooks, postmortems, claim specs, and Zensical sites."
 ---
 
 # Documentation
@@ -23,8 +23,8 @@ Apply [humanize](../humanize/SKILL.md) for prose and visuals, defaulting to a 1-
 - [adr-rfc](references/adr-rfc.md): Write lightweight ADRs and architecture RFCs with scale bounds, alternatives, failure modes, and rollback.
 - [repository](references/repository/GUIDE.md): Sync README, AGENTS.md, and plain repo docs with verified behavior.
 - [runbook-postmortem](references/runbook-postmortem.md): Write Day-2 operational runbooks, safe cutover plans, SLO alerts, and blameless incident postmortems.
-- [site](references/site/GUIDE.md): Build Zensical docs, courses, and API sites, deploy Pages, or migrate MkDocs/Hugo.
-- [spec](references/spec/GUIDE.md): Write PRDs, feature briefs, Mermaid maps, and executable claim specs (pytest-claims/go-claims).
+- [site](references/site.md): Build Zensical docs and Python API sites and deploy GitHub Pages.
+- [spec](references/spec.md): Write PRDs, feature briefs, Mermaid maps, and executable claim specs.
 
 <!-- guides:end -->
 

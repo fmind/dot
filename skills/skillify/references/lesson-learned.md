@@ -25,22 +25,17 @@ rg -i '<keyword>' AGENTS.md ~/.agents/AGENTS.md ~/.agents/skills/*/ .agents/skil
 - **Hard mechanical gate**: Encode binary invariants in `ast-grep`, linters, tests, or code defaults.
 - **Advisory vs hard check**: Use exit-`0` warnings for proxies (LOC, token targets), keeping hard CI failures for binary gates like `dot context --check` and Vale.
 - **Owning skill or reviewer**: Route judgment to the owning skill via [skillify](../SKILL.md) or the relevant `fmind-review-*` rubric.
-- **Instructions or log**: Put repo invariants in project `AGENTS.md`, persona defaults in `dot_agents/AGENTS.md`, and dated decisions in [bf](../../bf/SKILL.md).
+- **Instructions or log**: Put repo invariants in project `AGENTS.md`, persona defaults in your global `AGENTS.md` source, and dated decisions in [bf](../../bf/SKILL.md).
 
 ### 3. Propose, apply, and verify
 
 - **Replace before adding**: Prune obsoleted lines before adding new rules.
 - **Wait for approval**: List owner path and change under `Suggestions` and apply only after approval.
-- **Verify after edits**: Confirm budgets and run the owner's checks and tests.
-
-```bash
-dot context --source . --project .
-mise run check:agents
-```
+- **Verify after edits**: Confirm context budgets and run the target repository's checks and tests.
 
 ## Gotchas
 
 - **Say "no lesson" plainly**: Report nothing to promote when nothing durable changed.
-- **Avoid host-only stores**: Skip single-host memory (like Claude `memory/`) and global `agy` `/learn` because `chezmoi apply --force` overwrites `~/.gemini/GEMINI.md`.
-- **Scope proposals**: Approve `learning_proposal.md` only at project scope and land global rules in `fmind/dot`.
+- **Avoid host-only stores**: Skip single-host memory (like Claude `memory/`) and global `agy` `/learn` when dotfiles overwrite global instructions on apply.
+- **Scope proposals**: Approve `learning_proposal.md` only at project scope and land global rules in your dotfiles source repository.
 - **Related**: [trim](trim.md) and [AGENTS.md guidance](../../docs/references/repository/GUIDE.md#agentsmd-guidance).

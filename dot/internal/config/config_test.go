@@ -283,7 +283,7 @@ func TestReviewConfigValidationAndEffortSuffixSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("default load: %v", err)
 	}
-	if diff := cmp.Diff(config.ReviewConfig{Model: "gemini-helium", Effort: "medium", Timeout: "20m"}, def.Config.Review); diff != "" {
+	if diff := cmp.Diff(config.ReviewConfig{Harness: "agy", Model: "gemini-helium", Effort: "medium", Timeout: "20m"}, def.Config.Review); diff != "" {
 		t.Fatalf("default review diff:\n%s", diff)
 	}
 
@@ -301,7 +301,7 @@ func TestReviewConfigValidationAndEffortSuffixSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("custom review load: %v", err)
 	}
-	if diff := cmp.Diff(config.ReviewConfig{Model: "Gemini Helium", Effort: "high", Timeout: "120s"}, custom.Config.Review); diff != "" {
+	if diff := cmp.Diff(config.ReviewConfig{Harness: "agy", Model: "Gemini Helium", Effort: "high", Timeout: "120s"}, custom.Config.Review); diff != "" {
 		t.Fatalf("custom review diff:\n%s", diff)
 	}
 	if !custom.Overrides["review.model"] || !custom.Overrides["review.effort"] || !custom.Overrides["review.timeout"] {
@@ -314,6 +314,7 @@ func TestReviewConfigValidationAndEffortSuffixSemantics(t *testing.T) {
 		want string
 	}{
 		{"unknown key", "review:\n  unknown: x\n", "review.unknown: unknown setting"},
+		{"invalid harness", "review:\n  harness: bogus\n", "review.harness"},
 		{"leading dash model", "review:\n  model: -bad\n", "review.model"},
 		{"empty model", "review:\n  model: \"   \"\n", "review.model"},
 		{"control char model", "review:\n  model: \"bad\\nmodel\"\n", "review.model"},
@@ -322,6 +323,7 @@ func TestReviewConfigValidationAndEffortSuffixSemantics(t *testing.T) {
 		{"suffix plus explicit effort", "review:\n  model: gemini-neon-high\n  effort: low\n", "review.effort"},
 		{"timeout zero", "review:\n  timeout: 0s\n", "review.timeout"},
 		{"timeout too large", "review:\n  timeout: 25h\n", "review.timeout"},
+		{"timeout overflow", "review:\n  timeout: \"999999999999999999999\"\n", "review.timeout"},
 		{"timeout bogus", "review:\n  timeout: soon\n", "review.timeout"},
 	}
 	for _, tc := range badCases {
@@ -331,5 +333,8 @@ func TestReviewConfigValidationAndEffortSuffixSemantics(t *testing.T) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
 		})
+	}
+	if _, _, err := config.ParseReviewTimeout("999999999999999999999"); err == nil || !strings.Contains(err.Error(), "<= 24h") {
+		t.Fatalf("ParseReviewTimeout overflow err = %v, want <= 24h", err)
 	}
 }

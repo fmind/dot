@@ -26,6 +26,7 @@ locked = true
 dir = "{{config_root}}"
 
 [vars]
+dot_bin = "{{env.HOME}}/.local/bin/dot"
 repo_mise = 'env -u MISE_GLOBAL_CONFIG_FILE -u MISE_SYSTEM_CONFIG_FILE MISE_IGNORED_CONFIG_PATHS="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mise}" mise'
 
 [env]
@@ -50,13 +51,10 @@ gh = "latest"
 go = "1.27"
 golangci-lint = "latest"
 goreleaser = "latest"
-gotestsum = "latest"
 lefthook = "latest"
 lychee = "latest"
 neovim = "latest"
 opentofu = "latest"
-# Run rendered Python starter template tests hermetically offline without host cache probes.
-"pypi:pytest" = { version = "latest", python = "3.15" }
 python = "3.15"
 ruff = "latest"
 shellcheck = "latest"
@@ -69,53 +67,66 @@ uv = "latest"
 vale = "latest"
 zellij = "latest"
 
-# Declarative project tasks (sorted alphabetically). Keep commands direct and shell-light:
-# multi-step helpers live as native file tasks under .mise/tasks/, and repo invariants live in dot/tests/.
+# Declarative project tasks (sorted alphabetically). Keep commands direct and shell-light,
+# and keep repo invariants in dot/tests/.
 
 [tasks.all]
-description = "Run the full CI gate locally"
+description = "Run offline CI gate: check, build, and test"
 depends = ["check", "test"]
-run = [{ task = "build" }]
 
 [tasks.apply]
-description = "Apply the chezmoi source tree"
+description = "Apply chezmoi sources to ~ and run setup hooks"
 env.MISE_IGNORED_CONFIG_PATHS = false
 run = "chezmoi apply --force"
+
+[tasks.build]
+description = "Build static dot binary to dot/dist/dot"
+dir = "{{config_root}}/dot"
+env.CGO_ENABLED = "0"
+sources = ["cmd/dot/**/*.go", "internal/**/*.go", "internal/**/*.json", "go.mod", "go.sum"]
+outputs = ["dist/dot"]
+run = '''
+ver="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo dev)"
+go build -trimpath -ldflags "-s -w -X github.com/fmind/dot/dot/internal/buildinfo.Version=${ver#v}" -o dist/dot ./cmd/dot
+'''
 
 [tasks.check]
 description = "Run all offline static checks in parallel"
 depends = ["check:agents", "check:go", "check:lint", "check:security"]
 
 [tasks."check:agents"]
-description = "Validate skills, supagents, offline documentation links, and mechanical prose rules"
+description = "Validate skills, supagents, offline links, and Vale prose"
 output = "summary"
+env.VALE_CONFIG_PATH = "dot_config/vale/dot_vale.ini"
 run = [
-  "go -C dot test ./tests/skills -run TestSkillContracts",
+  "go -C dot test -count=1 ./tests/skills -run TestSkillContracts",
   "supagents build --strict --dry-run --scope global --source-dir dot_agents/supagents",
-  'lychee --offline --include-fragments --no-progress --hidden --exclude-path "skills/.*/templates" .',
-  "vale --no-global --config dot_config/vale/dot_vale.ini test --coverage dot/tests/workstation/testdata/vale_fmind.test.yml dot_config/vale/styles/Fmind",
-  "vale --no-global --config dot_config/vale/dot_vale.ini --output=line .",
+  "lychee --offline .",
+  "vale --no-global test --coverage dot/tests/workstation/testdata/vale_fmind.test.yml dot_config/vale/styles/Fmind",
+  "vale --no-global --output=line .",
 ]
 
 [tasks."check:completions"]
-description = "Validate active Fish completion generators without changing installed scripts"
+description = "Verify Fish completion generators against installed tools (read-only)"
 # Kept outside check and CI because it probes live workstation tool installs (gated locally by release).
 run = "go -C dot run ./cmd/dot sync completions --check"
 
 [tasks."check:go"]
-description = "Verify config, format-check, lint, and verify Go module files in dot/"
+description = "Lint, format-check, and verify Go modules in dot/"
 dir = "{{config_root}}/dot"
 output = "summary"
 run = [
-  "golangci-lint config verify",
-  "golangci-lint fmt --diff",
-  "golangci-lint run --build-tags=live ./...",
-  "go mod tidy -diff",
-  "go mod verify",
+  { parallel = [
+    "golangci-lint config verify",
+    "golangci-lint fmt --diff",
+    "golangci-lint run --build-tags=live,online ./...",
+    "go mod tidy -diff",
+    "go mod verify",
+  ] },
 ]
 
 [tasks."check:lint"]
-description = "Check formatting, Python, Lua, GoReleaser, workflows, mise, spelling, and Git hooks"
+description = "Check formatting, Python, Lua, Tofu, workflows, spelling, mise, and hooks"
 output = "summary"
 run = [
   "dprint check",
@@ -133,37 +144,49 @@ run = [
 ]
 
 [tasks."check:security"]
-description = "Scan working-tree files for leaked secrets and privacy regressions"
+description = "Scan working tree for leaked secrets and privacy leaks"
 output = "summary"
+env.BETTERLEAKS_CONFIG = ".betterleaks.toml"
 run = [
-  "betterleaks config check --config .betterleaks.toml",
+  "betterleaks config check",
   "betterleaks config check --config skills/code-security/templates/betterleaks.toml",
-  "betterleaks fs . --config .betterleaks.toml --redact=100 --no-banner",
+  "betterleaks fs . --redact=100 --no-banner",
   "go -C dot run ./cmd/dot privacy -q ..",
 ]
 
 [tasks.clean]
-description = "Remove build artifacts and caches"
+description = "Remove local build artifacts and caches"
 run = "rm -rf .cache dist dot/dist"
 
 [tasks.completions]
-description = "Generate Fish completions for installed CLI tools"
-run = '"{{env.HOME}}/.local/bin/dot" sync completions'
+description = "Regenerate Fish completions for installed CLI tools in ~"
+run = '"{{vars.dot_bin}}" sync completions'
+
+[tasks.deploy]
+description = "Build and install dot from this checkout to ~/.local/bin/dot"
+depends = ["build"]
+run = [
+  'install -d "{{env.HOME}}/.local/bin"',
+  'install -m 755 dot/dist/dot "{{vars.dot_bin}}"',
+]
 
 [tasks.diff]
-description = "Show pending chezmoi diffs"
+description = "Preview pending chezmoi changes to ~ (read-only)"
 run = "chezmoi diff --force --no-pager"
 
 [tasks.doctor]
-description = "Run the dot, chezmoi, and mise workstation health checks"
-# Use the deployed binary path to avoid Graphviz's dot on PATH.
-# chezmoi probes hardlinks from its source into TMPDIR, and /tmp can be another filesystem.
-run = ['"{{env.HOME}}/.local/bin/dot" doctor', 'TMPDIR="$(chezmoi source-path)" chezmoi doctor', "mise doctor"]
+description = "Check workstation health via installed dot, chezmoi, and mise"
+# Use the deployed binary (avoids Graphviz's dot) and keep chezmoi's hardlink probe on the repo filesystem.
+run = [
+  '"{{vars.dot_bin}}" doctor',
+  'TMPDIR="{{config_root}}" chezmoi doctor',
+  "mise doctor",
+]
 
 [tasks.format]
-description = "Format all active sources and documents"
+description = "Format repo sources, docs, and skill guide indexes"
 run = [
-  { task = "_sync-guides" },
+  "go -C dot run ./cmd/dot-ops sync-guides",
   "cd dot && golangci-lint fmt",
   "tofu fmt -recursive .",
   "dprint fmt --allow-no-files",
@@ -174,13 +197,13 @@ run = [
 ]
 
 [tasks.full]
-description = "Install locked repository and global tools, apply dotfiles, deploy dot, and regenerate completions"
+description = "Install locked repo/global tools, apply ~, deploy dot, and sync completions"
 env.MISE_IGNORED_CONFIG_PATHS = false
 run = [
-  { task = "_repo-install" },
+  "{{vars.repo_mise}} --locked install -y",
   # Skip scripts until dot and global tools are installed.
   "chezmoi apply --force --exclude scripts",
-  'mise -C "$HOME" --locked install -y',
+  'mise -C "{{env.HOME}}" --locked install -y',
   "mise reshim --force",
   { task = "deploy" },
   { task = "apply" },
@@ -188,7 +211,7 @@ run = [
 ]
 
 [tasks.install]
-description = "Bootstrap a freshly initialized checkout"
+description = "Bootstrap fresh checkout: full setup, Git hooks, and Neovim plugins"
 env.MISE_IGNORED_CONFIG_PATHS = false
 run = [
   { task = "full" },
@@ -198,37 +221,64 @@ run = [
 ]
 
 [tasks.lock]
-description = "Refresh repo and source workstation mise lockfiles"
-# The Neovim lockfile is captured only by upgrade, after it applies and updates plugins:
-# re-adding here would copy an older deployed lock over a newer pulled source.
-[[tasks.lock.run]]
-parallel = [
-  "MISE_LOCKED=0 {{vars.repo_mise}} lock --yes",
-  # Resolve the portable source baseline, without machine-local tool overrides.
-  ".mise/tasks/_lock-global.py",
+description = "Refresh repo and workstation mise.lock files without bumping (network)"
+# Neovim's lazy-lock.json is captured only by upgrade after updating plugins.
+run = [
+  { parallel = [
+    "MISE_LOCKED=0 {{vars.repo_mise}} lock --yes",
+    "go -C dot run ./cmd/dot-ops sync-global-lock",
+  ] },
 ]
 
 [tasks.secure]
-description = "Audit locked dependencies, IaC, workflows, and documentation URLs online (weekly in security.yml)"
+description = "Run online audits: vuln, Trivy, workflows, themes, and links (network)"
 depends = ["vuln"]
-env.TRIVY_CONFIG = "skills/code-security/references/trivy/templates/trivy.yaml"
+env.TRIVY_CONFIG = "skills/code-security/templates/trivy.yaml"
 env.TRIVY_NO_PROGRESS = "true"
-env.TRIVY_TF_VARS = "skills/infra/references/opentofu/templates/terraform.example.tfvars"
-
-[[tasks.secure.run]]
-parallel = [
-  ".mise/tasks/_audit-mise.sh",
-  ".mise/tasks/_validate-tofu.sh",
-  ".mise/tasks/_audit-workflows.sh",
-  'lychee --include-fragments --no-progress --max-concurrency 4 --retry-wait-time 5 --timeout 20 --max-retries 5 --hidden --exclude-path "skills/.*/templates" .',
-  "trivy --quiet fs .",
+env.TRIVY_TF_VARS = "skills/infra/templates/opentofu/terraform.example.tfvars"
+run = [
+  { parallel = [
+    "go -C dot test -tags=online -count=1 -run ^TestOnline ./tests/...",
+    "lychee .",
+    "trivy --quiet fs .",
+  ] },
 ]
 
 [tasks.test]
-description = "Run the Go CLI, workstation, and skill contract tests with the race detector and coverage gate"
-run = "go -C dot run ./cmd/dot tool go covcheck --exclude /internal/testkit --blackbox-env DOT_TEST_GOCOVERDIR --coverpkg-all"
+description = "Run Go, workstation, and skill tests with race detector and coverage"
+depends = ["build"]
+dir = "{{config_root}}/dot"
+env.DOT_TEST_BINARY = "{{config_root}}/dot/dist/dot"
+env.TZ = "UTC"
+run = "go test -race -count=1 -shuffle=on -cover ./..."
+
+[tasks.upgrade]
+description = "Bump mise locks, Go deps, Actions, dprint, templates, and Neovim (network)"
+run = [
+  "MISE_LOCKED=0 {{vars.repo_mise}} lock --bump --yes",
+  "{{vars.repo_mise}} --locked install -y",
+  "go -C dot get -u ./...",
+  "go -C dot get -modfile=tools/govulncheck.mod -u tool",
+  "go -C dot get -modfile=tools/templ.mod -u tool",
+  "go -C dot mod tidy",
+  "go -C dot run ./cmd/dot-ops sync-global-lock --bump",
+  "go -C dot run ./cmd/dot-ops sync-theme-pin",
+  "arbitre update --apply",
+  "dprint config update --minimum-dependency-age P2D --yes",
+  "go -C dot run ./cmd/dot-ops sync-pins",
+  { task = "upgrade:nvim" },
+]
+
+[tasks."upgrade:nvim"]
+description = "Update Neovim plugins/parsers and save lazy-lock.json (network)"
+env.MISE_IGNORED_CONFIG_PATHS = false
+run = [
+  'chezmoi apply --force --source "{{config_root}}" "{{env.HOME}}/.config/nvim"',
+  'mise -C "{{env.HOME}}" exec -- nvim --headless "+Lazy! update" "+Lazy! clean" "+lua require([[config.sync-parsers]])" +qa',
+  'chezmoi re-add --source "{{config_root}}" "{{env.HOME}}/.config/nvim/lazy-lock.json"',
+]
 
 [tasks.vuln]
-description = "Scan Go dependencies and stdlib for known vulnerabilities (requires network)"
+description = "Scan dot/ Go deps and stdlib with govulncheck (network)"
 dir = "{{config_root}}/dot"
 run = "go tool -modfile=tools/govulncheck.mod govulncheck ./..."

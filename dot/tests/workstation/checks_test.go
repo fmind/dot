@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -72,32 +71,123 @@ func TestFishScriptsSyntax(t *testing.T) {
 		t.Fatal("expected at least one .fish script under dot_config/fish")
 	}
 	slices.Sort(files)
-	sem := make(chan struct{}, max(1, runtime.NumCPU()))
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	var failures []string
 	for _, f := range files {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(file string) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			res := testkit.Run(t, testkit.RunOpts{Timeout: 30 * time.Second}, fishBin, "--no-config", "--no-execute", "--", file)
+		rel, rerr := filepath.Rel(root, f)
+		if rerr != nil {
+			rel = f
+		}
+		rel = filepath.ToSlash(rel)
+		t.Run(rel, func(t *testing.T) {
+			t.Parallel()
+			res := testkit.Run(t, testkit.RunOpts{Timeout: 30 * time.Second}, fishBin, "--no-config", "--no-execute", "--", f)
 			if res.ExitCode != 0 {
-				rel, rerr := filepath.Rel(root, file)
-				if rerr != nil {
-					rel = file
-				}
-				mu.Lock()
-				failures = append(failures, filepath.ToSlash(rel)+": "+strings.TrimSpace(res.Stderr+"\n"+res.Stdout))
-				mu.Unlock()
+				detail := strings.TrimSpace(res.Stderr + "\n" + res.Stdout)
+				t.Fatalf("fish syntax failure in %s (exit %d): %s", rel, res.ExitCode, detail)
 			}
-		}(f)
+		})
 	}
-	wg.Wait()
-	slices.Sort(failures)
-	if len(failures) > 0 {
-		t.Fatalf("fish syntax failures:\n%s", strings.Join(failures, "\n"))
+}
+
+func parseTrapLine(line string) (action string, signals []string, ok bool) {
+	trimmed := strings.TrimSpace(line)
+	rest, found := strings.CutPrefix(trimmed, "trap")
+	if !found || rest == "" || (rest[0] != ' ' && rest[0] != '\t') {
+		return "", nil, false
+	}
+	rest = strings.TrimSpace(rest)
+	if after, hasSep := strings.CutPrefix(rest, "--"); hasSep && (after == "" || after[0] == ' ' || after[0] == '\t') {
+		rest = strings.TrimSpace(after)
+	}
+	if rest == "" {
+		return "", nil, false
+	}
+	switch rest[0] {
+	case '\'':
+		end := strings.IndexByte(rest[1:], '\'')
+		if end < 0 {
+			return "", nil, false
+		}
+		action = rest[1 : 1+end]
+		rest = rest[2+end:]
+	case '"':
+		end := -1
+		for i := 1; i < len(rest); i++ {
+			if rest[i] == '\\' && i+1 < len(rest) {
+				i++
+				continue
+			}
+			if rest[i] == '"' {
+				end = i
+				break
+			}
+		}
+		if end < 0 {
+			return "", nil, false
+		}
+		action = rest[1:end]
+		rest = rest[end+1:]
+	default:
+		fields := strings.Fields(rest)
+		if len(fields) < 2 {
+			return "", nil, false
+		}
+		action = fields[0]
+		rest = strings.TrimPrefix(rest, action)
+	}
+	if idx := strings.IndexByte(rest, '#'); idx >= 0 {
+		rest = rest[:idx]
+	}
+	signals = strings.Fields(rest)
+	return strings.TrimSpace(action), signals, len(signals) > 0
+}
+
+func findShellSignalTrapError(label, src string) string {
+	for line := range strings.SplitSeq(src, "\n") {
+		action, signals, ok := parseTrapLine(line)
+		if !ok || action == "" || action == "-" {
+			continue
+		}
+		hasExit := slices.ContainsFunc(signals, func(s string) bool { return s == "EXIT" || s == "0" })
+		hasSig := slices.ContainsFunc(signals, func(s string) bool {
+			return s == "INT" || s == "SIGINT" || s == "2" || s == "TERM" || s == "SIGTERM" || s == "15"
+		})
+		if hasExit && hasSig {
+			return fmt.Sprintf("%s: trap combines EXIT with INT/TERM without separate signal re-raise: %s", label, strings.TrimSpace(line))
+		}
+		if hasSig && !strings.Contains(action, "kill ") {
+			return fmt.Sprintf("%s: INT/TERM trap must clean up and re-raise signal via kill: %s", label, strings.TrimSpace(line))
+		}
+	}
+	return ""
+}
+
+func checkShellSignalTraps(tb testing.TB, label, src string) {
+	tb.Helper()
+	if errMsg := findShellSignalTrapError(label, src); errMsg != "" {
+		tb.Fatal(errMsg)
+	}
+}
+
+func TestCheckShellSignalTrapsRejectsBrokenTraps(t *testing.T) {
+	t.Parallel()
+	for _, bad := range []string{
+		`trap 'rm -rf "${tmp}"' EXIT INT TERM`,
+		`trap "rm -f ${tmp}" EXIT TERM`,
+		`trap cleanup EXIT INT TERM`,
+		`trap 'cleanup' INT`,
+	} {
+		if msg := findShellSignalTrapError("bad.sh", bad); msg == "" {
+			t.Fatalf("expected trap error for %q, got none", bad)
+		}
+	}
+	for _, good := range []string{
+		"trap cleanup EXIT\ntrap 'trap - EXIT; cleanup || true; trap - INT; kill -s INT $$' INT\ntrap 'trap - EXIT; cleanup || true; trap - TERM; kill -s TERM $$' TERM\n",
+		"trap - EXIT INT TERM\n",
+		"trap '' INT\n",
+	} {
+		if msg := findShellSignalTrapError("good.sh", good); msg != "" {
+			t.Fatalf("unexpected trap error for %q: %s", good, msg)
+		}
 	}
 }
 
@@ -107,6 +197,10 @@ func TestShellScriptsAndTemplates(t *testing.T) {
 	shfmtBin := testkit.RequireNativeBinary(t, "shfmt")
 	scBin := testkit.RequireNativeBinary(t, "shellcheck")
 	chezmoiBin := testkit.RequireNativeBinary(t, "chezmoi")
+	dashBin, hasDash := testkit.NativeBinary("dash")
+	if !hasDash && runtime.GOOS == "linux" && os.Getenv("CI") != "" {
+		t.Fatal("dash must be available on Linux CI for POSIX syntax verification")
+	}
 	rcfile := filepath.Join(root, "dot_config", "shellcheckrc")
 
 	listRes := testkit.Run(t, testkit.RunOpts{Dir: root, Timeout: 30 * time.Second}, shfmtBin, "-f", ".")
@@ -128,6 +222,19 @@ func TestShellScriptsAndTemplates(t *testing.T) {
 		fmtArgs := append([]string{"-d", "-i", "2", "-s", "--"}, scripts...)
 		if res := testkit.Run(t, testkit.RunOpts{Dir: root, Timeout: 30 * time.Second}, shfmtBin, fmtArgs...); res.ExitCode != 0 {
 			t.Fatalf("shfmt -d failed (%d):\n%s\n%s", res.ExitCode, res.Stdout, res.Stderr)
+		}
+		for _, rel := range scripts {
+			raw, rerr := fsx.ReadRootFile(root, rel)
+			if rerr != nil {
+				t.Fatal(rerr)
+			}
+			src := string(raw)
+			checkShellSignalTraps(t, rel, src)
+			if hasDash && strings.HasPrefix(src, "#!/bin/sh\n") {
+				if res := testkit.Run(t, testkit.RunOpts{Dir: root, Timeout: 15 * time.Second}, dashBin, "-n", "--", rel); res.ExitCode != 0 {
+					t.Fatalf("dash -n %s failed (%d):\n%s\n%s", rel, res.ExitCode, res.Stdout, res.Stderr)
+				}
+			}
 		}
 	}
 
@@ -157,10 +264,22 @@ func TestShellScriptsAndTemplates(t *testing.T) {
 		if strings.TrimSpace(rendered.Stdout) == "" {
 			continue
 		}
+		checkShellSignalTraps(t, rel, rendered.Stdout)
 		scRes := testkit.Run(t, testkit.RunOpts{Dir: root, Stdin: rendered.Stdout, Timeout: 30 * time.Second},
 			scBin, "--format=gcc", "--rcfile", rcfile, "--shell=sh", "-")
 		if scRes.ExitCode != 0 {
 			t.Fatalf("shellcheck %s failed (%d):\n%s\n%s", rel, scRes.ExitCode, scRes.Stdout, scRes.Stderr)
+		}
+		fmtRes := testkit.Run(t, testkit.RunOpts{Dir: root, Stdin: rendered.Stdout, Timeout: 30 * time.Second},
+			shfmtBin, "-d", "-i", "2", "-s", "-")
+		if fmtRes.ExitCode != 0 {
+			t.Fatalf("shfmt -d %s failed (%d):\n%s\n%s", rel, fmtRes.ExitCode, fmtRes.Stdout, fmtRes.Stderr)
+		}
+		if hasDash && strings.HasPrefix(rendered.Stdout, "#!/bin/sh\n") {
+			dashRes := testkit.Run(t, testkit.RunOpts{Dir: root, Stdin: rendered.Stdout, Timeout: 15 * time.Second}, dashBin, "-n")
+			if dashRes.ExitCode != 0 {
+				t.Fatalf("dash -n %s failed (%d):\n%s\n%s", rel, dashRes.ExitCode, dashRes.Stdout, dashRes.Stderr)
+			}
 		}
 	}
 }
@@ -270,7 +389,7 @@ func TestGlobalMiseLockOffline(t *testing.T) {
 	miseBin := testkit.RequireNativeBinary(t, "mise")
 	source := filepath.Join(root, "dot_config", "mise")
 
-	cfgMap := readTOMLMap(t, filepath.Join(source, "config.toml"))
+	cfgMap := testkit.ReadTOMLMap(t, filepath.Join(source, "config.toml"))
 	declared, _ := cfgMap["tools"].(map[string]any)
 
 	lockBytes, err := fsx.ReadRootFile(source, "mise.lock")
@@ -368,26 +487,7 @@ func TestGlobalMiseLockOffline(t *testing.T) {
 	}
 
 	// Stage dot_config/mise with exact_locks -> locks and verify offline via `mise lock --global --check`.
-	ws := testkit.RealTempDir(t)
-	cfg := filepath.Join(ws, ".config", "mise")
-	copyFile(t, filepath.Join(source, "config.toml"), filepath.Join(cfg, "config.toml"))
-	copyFile(t, filepath.Join(source, "mise.lock"), filepath.Join(cfg, "mise.lock"))
-	if info, statErr := os.Stat(locksDir); statErr == nil && info.IsDir() {
-		err := filepath.WalkDir(locksDir, func(p string, d fs.DirEntry, walkErr error) error {
-			if walkErr != nil || d.IsDir() {
-				return walkErr
-			}
-			rel, rerr := filepath.Rel(locksDir, p)
-			if rerr != nil {
-				return rerr
-			}
-			copyFile(t, p, filepath.Join(cfg, "locks", rel))
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
+	ws, cfg := stageGlobalMise(t, root)
 	env := []string{
 		"HOME=" + ws,
 		"PATH=" + os.Getenv("PATH"),
@@ -403,4 +503,31 @@ func TestGlobalMiseLockOffline(t *testing.T) {
 	if res.ExitCode != 0 {
 		t.Fatalf("mise lock --global --check failed (%d):\n%s\n%s", res.ExitCode, res.Stdout, res.Stderr)
 	}
+}
+
+func stageGlobalMise(tb testing.TB, root string) (ws, cfg string) {
+	tb.Helper()
+	source := filepath.Join(root, "dot_config", "mise")
+	ws = testkit.RealTempDir(tb)
+	cfg = filepath.Join(ws, ".config", "mise")
+	testkit.CopyFile(tb, filepath.Join(source, "config.toml"), filepath.Join(cfg, "config.toml"))
+	testkit.CopyFile(tb, filepath.Join(source, "mise.lock"), filepath.Join(cfg, "mise.lock"))
+	locksDir := filepath.Join(source, "exact_locks")
+	if info, statErr := os.Stat(locksDir); statErr == nil && info.IsDir() {
+		err := filepath.WalkDir(locksDir, func(p string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil || d.IsDir() {
+				return walkErr
+			}
+			rel, rerr := filepath.Rel(locksDir, p)
+			if rerr != nil {
+				return rerr
+			}
+			testkit.CopyFile(tb, p, filepath.Join(cfg, "locks", rel))
+			return nil
+		})
+		if err != nil {
+			tb.Fatal(err)
+		}
+	}
+	return ws, cfg
 }

@@ -23,10 +23,13 @@ func TestDiscoverProfilePaths(t *testing.T) {
 	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"dot.yaml", "dot.zeta.yaml", "dot.alpha.yaml", "other.yaml", "dot.readme.txt"} {
+	for _, name := range []string{"dot.yaml", "dot..yaml", "dot.zeta.yaml", "dot.alpha.yaml", "other.yaml", "dot.readme.txt"} {
 		if err := os.WriteFile(filepath.Join(cfgDir, name), []byte(""), 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.Mkdir(filepath.Join(cfgDir, "dot.dir.yaml"), 0o700); err != nil {
+		t.Fatal(err)
 	}
 	got, err := config.DiscoverProfilePaths(home)
 	if err != nil {

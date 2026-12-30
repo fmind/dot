@@ -7,7 +7,7 @@ description: "Qualify, publish, verify, and recover fmind/dot releases."
 
 Qualify `fmind/dot` and publish releases by pushing `main` and a signed annotated tag `vX.Y.Z` so [cd.yml](../../../.github/workflows/cd.yml) gates, publishes, and attests the tagged commit.
 
-Generic release rules live in [release guide](../../../skills/git-delivery/references/release/GUIDE.md). Run **Qualification** alone without committing, and run **Publish** only on `/dot-release` or an explicit release request.
+Generic release rules live in [release guide](../../../skills/git-delivery/references/release.md). Run **Qualification** alone without committing, and run **Publish** only on `/dot-release` or an explicit release request.
 
 ## Qualification
 
@@ -43,7 +43,7 @@ mise run deploy && ~/.local/bin/dot --version && ~/.local/bin/dot secret list --
 
 ## Gotchas & Recovery
 
-- **Single Trivy config source**: `secure` reads `skills/code-security/references/trivy/templates/trivy.yaml` directly, so never add a duplicate copy under `dot_config/`.
+- **Single Trivy config source**: `secure` reads `skills/code-security/templates/trivy.yaml` directly, so never add a duplicate copy under `dot_config/`.
 - **Scope Trivy suppressions**: Confirm versions first and log false positives in `.trivyignore.yaml` with `statement` and `expired_at`.
 - **Fix upstream tool breaks at source**: Update repo configs and skills rather than deployed copies when an upgraded CLI changes flags or completions.
 - **Recovery**: Never move tags or force-push. Failed CD publishes no release, so fix forward on `main` and cut the next tag.
@@ -51,7 +51,7 @@ mise run deploy && ~/.local/bin/dot --version && ~/.local/bin/dot secret list --
 
 ## Documentation
 
-- [release guide](../../../skills/git-delivery/references/release/GUIDE.md)
-- [smoke](../../../skills/engineering/references/smoke.md)
+- [release guide](../../../skills/git-delivery/references/release.md)
+- [http-probing](../../../skills/engineering/references/http-probing.md)
 - [dot-development](../dot-development/SKILL.md)
 - [dot-skills](../dot-skills/SKILL.md)

@@ -10,19 +10,19 @@ Audit paid acquisition, query **GAQL** reports, and prepare changes safely witho
 ## Setup & Project-Scoped MCP
 
 - Register [google-ads-mcp](https://github.com/googleads/google-ads-mcp) project-scoped per [mcp-setup](../../agent-harnesses/references/mcp-setup.md) using local `stdio` and isolated `adwords` credentials outside `~/.config/gcloud`.
-- Inject `GOOGLE_ADS_DEVELOPER_TOKEN` and `GOOGLE_ADS_LOGIN_CUSTOMER_ID` via `dot secret exec`, never on argv, in chat logs, or in Git.
+- Inject `GOOGLE_ADS_DEVELOPER_TOKEN` and `GOOGLE_ADS_LOGIN_CUSTOMER_ID` via `fnox exec --only` ([fnox](../../mise/references/fnox.md)), never on argv, in chat logs, or in Git.
 - Start with read-only **GAQL** `search_stream` queries bounded by explicit date range (for example `WHERE segments.date DURING LAST_30_DAYS`) and `LIMIT`.
 
 ```json
 {
   "mcpServers": {
     "google-ads": {
-      "command": "dot",
+      "command": "fnox",
       "args": [
-        "secret",
         "exec",
-        "GOOGLE_ADS_DEVELOPER_TOKEN",
-        "GOOGLE_ADS_LOGIN_CUSTOMER_ID",
+        "--non-interactive",
+        "--only",
+        "GOOGLE_ADS_DEVELOPER_TOKEN,GOOGLE_ADS_LOGIN_CUSTOMER_ID",
         "--",
         "uvx",
         "--from",

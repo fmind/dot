@@ -13,8 +13,8 @@ import (
 
 func TestDoctorToolsSortedAndIncludesCoreTools(t *testing.T) {
 	t.Parallel()
-	if !slices.Contains(policy.DoctorTools, "go") || !slices.Contains(policy.DoctorTools, "golangci-lint") || !slices.Contains(policy.DoctorTools, "witr") {
-		t.Fatalf("DoctorTools missing go, golangci-lint, or witr: %v", policy.DoctorTools)
+	if !slices.Contains(policy.DoctorTools, "go") || !slices.Contains(policy.DoctorTools, "golangci-lint") || !slices.Contains(policy.DoctorTools, "witr") || !slices.Contains(policy.DoctorTools, "fnox") {
+		t.Fatalf("DoctorTools missing go, golangci-lint, witr, or fnox: %v", policy.DoctorTools)
 	}
 	if !slices.IsSorted(policy.DoctorTools) {
 		t.Fatalf("DoctorTools must remain sorted: %v", policy.DoctorTools)
@@ -75,7 +75,12 @@ func FuzzExpandGoogleScope(f *testing.F) {
 	})
 }
 
+func mapEnv(m map[string]string) func(string) string {
+	return func(k string) string { return m[k] }
+}
+
 func TestExpandAntigravityDenyRulesEnvOverrides(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	xdg := filepath.Join(t.TempDir(), "xdg-config")
 	for _, d := range []string{"gws", "gws-work"} {
@@ -83,20 +88,29 @@ func TestExpandAntigravityDenyRulesEnvOverrides(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", xdg)
-	t.Setenv("CLOUDSDK_CONFIG", filepath.Join(home, "custom-gcloud"))
-	t.Setenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", filepath.Join(home, "custom-gws"))
-	t.Setenv("GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE", filepath.Join(home, "custom-creds.json"))
-	t.Setenv("SONARQUBE_CLI_KEYCHAIN_FILE", filepath.Join(home, "custom-sonar.json"))
+	envMap := map[string]string{
+		"HOME":                                  home,
+		"XDG_CONFIG_HOME":                       xdg,
+		"FNOX_AGE_KEY_FILE":                     filepath.Join(home, "custom-fnox-age.txt"),
+		"CLOUDSDK_CONFIG":                       filepath.Join(home, "custom-gcloud"),
+		"GOOGLE_WORKSPACE_CLI_CONFIG_DIR":       filepath.Join(home, "custom-gws"),
+		"GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE": filepath.Join(home, "custom-creds.json"),
+		"SONARQUBE_CLI_KEYCHAIN_FILE":           filepath.Join(home, "custom-sonar.json"),
+	}
+	getenv := mapEnv(envMap)
 
-	realRules := policy.ExpandAntigravityDenyRules(home)
+	realRules := policy.ExpandAntigravityDenyRules(home, getenv)
 	joined := strings.Join(realRules, "\n")
 	for _, want := range []string{
 		"read_file(" + filepath.Join(home, ".config/gcloud/legacy_credentials") + ")",
 		"read_file(" + filepath.Join(xdg, "gws") + ")",
 		"read_file(" + filepath.Join(xdg, "gws-work") + ")",
 		"read_file(" + filepath.Join(xdg, "dot/secrets") + ")",
+		"read_file(" + filepath.Join(xdg, "fnox") + ")",
+		"read_file(" + filepath.Join(home, "custom-fnox-age.txt") + ")",
+		"read_file(fnox.local.toml)",
+		"read_file(.fnox.local.toml)",
+		"read_file(" + filepath.Join(xdg, "gh/hosts.yml") + ")",
 		"read_file(" + filepath.Join(xdg, "chezmoi/key.txt") + ")",
 		"read_file(" + filepath.Join(xdg, "bf/credentials") + ")",
 		"read_file(" + filepath.Join(xdg, "gcloud/application_default_credentials.json") + ")",
@@ -111,7 +125,6 @@ func TestExpandAntigravityDenyRulesEnvOverrides(t *testing.T) {
 		}
 	}
 	for _, excluded := range []string{
-		"read_file(" + filepath.Join(xdg, "gh/hosts.yml") + ")",
 		"read_file(" + filepath.Join(xdg, "gcloud") + ")",
 		"read_file(" + filepath.Join(xdg, "pup") + ")",
 		"read_file(" + filepath.Join(home, ".databrickscfg") + ")",
@@ -124,7 +137,7 @@ func TestExpandAntigravityDenyRulesEnvOverrides(t *testing.T) {
 	}
 
 	// Empty home matches real HOME and retains host env overrides and XDG mirrors.
-	emptyHomeJoined := strings.Join(policy.ExpandAntigravityDenyRules(""), "\n")
+	emptyHomeJoined := strings.Join(policy.ExpandAntigravityDenyRules("", getenv), "\n")
 	for _, want := range []string{
 		"read_file(" + filepath.Join(xdg, "gws-work") + ")",
 		"read_file(" + filepath.Join(xdg, "dot/secrets") + ")",
@@ -140,7 +153,7 @@ func TestExpandAntigravityDenyRulesEnvOverrides(t *testing.T) {
 	if err := os.Symlink(home, homeLink); err != nil {
 		t.Fatal(err)
 	}
-	linkJoined := strings.Join(policy.ExpandAntigravityDenyRules(homeLink), "\n")
+	linkJoined := strings.Join(policy.ExpandAntigravityDenyRules(homeLink, getenv), "\n")
 	for _, want := range []string{
 		"read_file(" + filepath.Join(xdg, "gws-work") + ")",
 		"read_file(" + filepath.Join(xdg, "gcloud/application_default_credentials.json") + ")",
@@ -152,38 +165,37 @@ func TestExpandAntigravityDenyRulesEnvOverrides(t *testing.T) {
 	}
 
 	otherHome := t.TempDir()
-	otherJoined := strings.Join(policy.ExpandAntigravityDenyRules(otherHome), "\n")
-	for _, leak := range []string{"gws-work", filepath.Join(xdg, "dot/secrets"), "custom-gcloud", "custom-gws", "custom-creds.json", "custom-sonar.json"} {
+	otherJoined := strings.Join(policy.ExpandAntigravityDenyRules(otherHome, getenv), "\n")
+	for _, leak := range []string{"gws-work", filepath.Join(xdg, "dot/secrets"), filepath.Join(xdg, "fnox"), "custom-fnox-age.txt", "custom-gcloud", "custom-gws", "custom-creds.json", "custom-sonar.json"} {
 		if strings.Contains(otherJoined, leak) {
 			t.Fatalf("non-real home rules leaked host env override %q:\n%s", leak, otherJoined)
 		}
 	}
 
-	relXDG := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(relXDG, "rel-xdg", "gws-rel"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(relXDG)
-	t.Setenv("XDG_CONFIG_HOME", "rel-xdg")
-	if strings.Contains(strings.Join(policy.ExpandAntigravityDenyRules(home), "\n"), "gws-rel") {
+	envMap["XDG_CONFIG_HOME"] = "rel-xdg"
+	if strings.Contains(strings.Join(policy.ExpandAntigravityDenyRules(home, getenv), "\n"), "gws-rel") {
 		t.Fatal("relative XDG_CONFIG_HOME must be ignored")
 	}
 }
 
 func TestResolveDoctorSecretFilesAndGWSDirs(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	xdg := filepath.Join(t.TempDir(), "xdg")
 	gcloudDir := filepath.Join(t.TempDir(), "gcloud")
 	if err := os.MkdirAll(filepath.Join(xdg, "gws-client"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", xdg)
-	t.Setenv("CLOUDSDK_CONFIG", gcloudDir)
-	t.Setenv("GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE", filepath.Join(home, "gws-creds.json"))
-	t.Setenv("SONARQUBE_CLI_KEYCHAIN_FILE", filepath.Join(home, "sonar.json"))
+	getenv := mapEnv(map[string]string{
+		"HOME":                                  home,
+		"XDG_CONFIG_HOME":                       xdg,
+		"FNOX_AGE_KEY_FILE":                     filepath.Join(home, "fnox-age.txt"),
+		"CLOUDSDK_CONFIG":                       gcloudDir,
+		"GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE": filepath.Join(home, "gws-creds.json"),
+		"SONARQUBE_CLI_KEYCHAIN_FILE":           filepath.Join(home, "sonar.json"),
+	})
 
-	files := policy.ResolveDoctorSecretFiles(home)
+	files := policy.ResolveDoctorSecretFiles(home, getenv)
 	paths := make([]string, len(files))
 	for i, f := range files {
 		paths[i] = f.Path
@@ -195,6 +207,7 @@ func TestResolveDoctorSecretFilesAndGWSDirs(t *testing.T) {
 		filepath.Join(home, ".config/gcloud/application_default_credentials.json"),
 		filepath.Join(xdg, "gcloud/credentials.db"),
 		filepath.Join(gcloudDir, "application_default_credentials.json"),
+		filepath.Join(home, "fnox-age.txt"),
 		filepath.Join(home, "gws-creds.json"),
 		filepath.Join(home, "sonar.json"),
 	} {
@@ -202,7 +215,7 @@ func TestResolveDoctorSecretFilesAndGWSDirs(t *testing.T) {
 			t.Fatalf("ResolveDoctorSecretFiles missing %q", want)
 		}
 	}
-	gwsDirs := policy.ResolveDoctorGWSDirs(home)
+	gwsDirs := policy.ResolveDoctorGWSDirs(home, getenv)
 	foundXDG := false
 	for _, d := range gwsDirs {
 		if d.Path == filepath.Join(xdg, "gws-client") {
@@ -212,7 +225,7 @@ func TestResolveDoctorSecretFilesAndGWSDirs(t *testing.T) {
 	if !foundXDG {
 		t.Fatalf("ResolveDoctorGWSDirs missing XDG gws-client dir: %+v", gwsDirs)
 	}
-	dirs := policy.ResolveDoctorSecretDirs(home)
+	dirs := policy.ResolveDoctorSecretDirs(home, getenv)
 	dirPaths := make([]string, len(dirs))
 	var sonarTarget policy.DoctorSecretTarget
 	var foundSonar bool
@@ -258,7 +271,7 @@ func TestSigningKeyDiscoveryParity(t *testing.T) {
 	if !slices.Equal(gotLabels, wantLabels) {
 		t.Fatalf("ResolveDoctorSigningKeys labels = %v, want %v", gotLabels, wantLabels)
 	}
-	rules := policy.ExpandAntigravityDenyRules(home)
+	rules := policy.ExpandAntigravityDenyRules(home, nil)
 	for _, want := range []string{
 		"read_file(" + filepath.Join(sshDir, "id_ed25519_signing") + ")",
 		"read_file(" + filepath.Join(sshDir, "id_ed25519_signing_personal") + ")",
@@ -271,5 +284,67 @@ func TestSigningKeyDiscoveryParity(t *testing.T) {
 	pubRule := "read_file(" + filepath.Join(sshDir, "id_ed25519_signing_personal.pub") + ")"
 	if slices.Contains(rules, pubRule) {
 		t.Fatalf("ExpandAntigravityDenyRules must not include public key %q", pubRule)
+	}
+}
+
+func TestSymlinkGcloudDedupe(t *testing.T) {
+	t.Parallel()
+
+	home := t.TempDir()
+	defGcloud := filepath.Join(home, ".config/gcloud")
+	if err := os.MkdirAll(defGcloud, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gcloudLink := filepath.Join(t.TempDir(), "gcloud-link")
+	if err := os.Symlink(defGcloud, gcloudLink); err != nil {
+		t.Fatal(err)
+	}
+	getenv := mapEnv(map[string]string{
+		"HOME":            home,
+		"CLOUDSDK_CONFIG": gcloudLink,
+	})
+
+	for _, target := range policy.ResolveDoctorSecretFiles(home, getenv) {
+		if strings.HasPrefix(target.Path, gcloudLink) {
+			t.Fatalf("symlinked CLOUDSDK_CONFIG alias was not deduplicated: %+v", target)
+		}
+	}
+	for _, target := range policy.ResolveDoctorSecretDirs(home, getenv) {
+		if strings.HasPrefix(target.Path, gcloudLink) {
+			t.Fatalf("symlinked CLOUDSDK_CONFIG dir alias was not deduplicated: %+v", target)
+		}
+	}
+}
+
+func TestDoctorSecretsIgnoreHostEnvForNonRealHome(t *testing.T) {
+	t.Parallel()
+	realHome := t.TempDir()
+	fakeHome := t.TempDir()
+	customGWS := filepath.Join(t.TempDir(), "custom-gws")
+	customGcloud := filepath.Join(t.TempDir(), "custom-gcloud")
+	customCreds := filepath.Join(t.TempDir(), "creds.json")
+	customSonar := filepath.Join(t.TempDir(), "tokens.json")
+	getenv := mapEnv(map[string]string{
+		"HOME":                                  realHome,
+		"GOOGLE_WORKSPACE_CLI_CONFIG_DIR":       customGWS,
+		"CLOUDSDK_CONFIG":                       customGcloud,
+		"GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE": customCreds,
+		"SONARQUBE_CLI_KEYCHAIN_FILE":           customSonar,
+	})
+
+	for _, d := range policy.ResolveDoctorGWSDirs(fakeHome, getenv) {
+		if d.Path == customGWS {
+			t.Fatalf("ResolveDoctorGWSDirs leaked host env into non-real home: %+v", d)
+		}
+	}
+	for _, d := range policy.ResolveDoctorSecretDirs(fakeHome, getenv) {
+		if strings.HasPrefix(d.Path, customGcloud) {
+			t.Fatalf("ResolveDoctorSecretDirs leaked host CLOUDSDK_CONFIG into non-real home: %+v", d)
+		}
+	}
+	for _, f := range policy.ResolveDoctorSecretFiles(fakeHome, getenv) {
+		if f.Path == customCreds || f.Path == customSonar || strings.HasPrefix(f.Path, customGcloud) {
+			t.Fatalf("ResolveDoctorSecretFiles leaked host env into non-real home: %+v", f)
+		}
 	}
 }

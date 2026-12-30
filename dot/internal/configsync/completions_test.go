@@ -55,10 +55,12 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 	stale := filepath.Join(outDir, "retired.fish")
 	staleUninstalled := filepath.Join(outDir, "colima.fish")
 	staleHF := filepath.Join(outDir, "hf.fish")
+	userFile := filepath.Join(outDir, "user-custom.fish")
 	link := filepath.Join(outDir, "custom.fish")
-	writeCompletionFixture(t, stale, "# old\n")
-	writeCompletionFixture(t, staleUninstalled, "# uninstalled known tool\n")
-	writeCompletionFixture(t, staleHF, "# removed hf tool\n")
+	writeCompletionFixture(t, stale, managedCompletionHeader+"# old\n")
+	writeCompletionFixture(t, staleUninstalled, managedCompletionHeader+"# uninstalled known tool\n")
+	writeCompletionFixture(t, staleHF, managedCompletionHeader+"# removed hf tool\n")
+	writeCompletionFixture(t, userFile, "# user-owned completion without managed header\n")
 	if err := os.Symlink("/nonexistent/custom.fish", link); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +70,7 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 			base := filepath.Base(args[0])
 			switch base {
 			case "mise":
-				if len(args) >= 2 && args[1] == "where" {
+				if slices.Contains(args, "where") {
 					return runner.CommandResult{Stdout: yaziPkg + "\n"}, nil
 				}
 				return runner.CommandResult{Stdout: ""}, nil
@@ -93,7 +95,7 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 		t.Fatalf("unexpected checkOnly output:\n%s", out.String())
 	}
 
-	// JSON + quiet mode filters skipped tools and reports check mode.
+	// JSON + quiet mode filters skipped and generated tools, keeping only failures.
 	out.Reset()
 	if err := RunCompletions(t.Context(), newCompletionState(home, r, &out), CompletionsOptions{Check: true, AsJSON: true, Quiet: true}); err != nil {
 		t.Fatalf("checkOnly json quiet failed: %v\n%s", err, out.String())
@@ -103,8 +105,14 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 		Passed  bool               `json:"passed"`
 		Results []CompletionResult `json:"results"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &payload); err != nil || payload.Mode != "check" || !payload.Passed || len(payload.Results) != 3 {
+	if err := json.Unmarshal(out.Bytes(), &payload); err != nil || payload.Mode != "check" || !payload.Passed || payload.Results == nil || len(payload.Results) != 0 {
 		t.Fatalf("unexpected json payload: err=%v payload=%+v raw=%q", err, payload, out.String())
+	}
+
+	// Text + quiet mode emits 0 bytes on a clean pass.
+	out.Reset()
+	if err := RunCompletions(t.Context(), newCompletionState(home, r, &out), CompletionsOptions{Check: true, Quiet: true}); err != nil || out.Len() != 0 {
+		t.Fatalf("checkOnly text quiet = (err=%v, out=%q), want nil/empty", err, out.String())
 	}
 
 	out.Reset()
@@ -113,15 +121,22 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 	}
 	for _, pruned := range []string{stale, staleUninstalled, staleHF} {
 		if _, err := os.Stat(pruned); err == nil {
-			t.Fatalf("stale regular .fish file should be pruned: %s", pruned)
+			t.Fatalf("stale managed .fish file should be pruned: %s", pruned)
 		}
+	}
+	if _, err := os.Stat(userFile); err != nil {
+		t.Fatalf("unmanaged user completion should be preserved: %v", err)
 	}
 	if _, err := os.Lstat(link); err != nil {
 		t.Fatalf("symlink completion should be preserved: %v", err)
 	}
 	for _, tool := range []string{"bat", "ya", "yazi"} {
-		if _, err := os.Stat(filepath.Join(outDir, tool+".fish")); err != nil {
+		data, err := os.ReadFile(filepath.Join(outDir, tool+".fish"))
+		if err != nil {
 			t.Fatalf("missing generated completion for %s: %v", tool, err)
+		}
+		if !strings.HasPrefix(string(data), managedCompletionHeader) {
+			t.Fatalf("generated completion for %s missing managed header: %q", tool, string(data))
 		}
 	}
 
@@ -148,8 +163,7 @@ func TestRunCompletionsGeneratorsPruneAndCheckOnly(t *testing.T) {
 	// JSON failure returns SilentExitError with passed=false payload on stdout.
 	out.Reset()
 	err := RunCompletions(t.Context(), newCompletionState(home, rBad, &out), CompletionsOptions{Check: true, AsJSON: true})
-	var silent *errs.SilentExitError
-	if !errors.As(err, &silent) || silent.Code != 1 || !strings.Contains(out.String(), `"passed":false`) {
+	if silent, ok := errors.AsType[*errs.SilentExitError](err); !ok || silent.Code != 1 || !strings.Contains(out.String(), `"passed":false`) {
 		t.Fatalf("json failure = (%v, %q), want SilentExitError(1) and passed:false", err, out.String())
 	}
 
@@ -323,5 +337,57 @@ func TestRunCompletionsSkipsNonLocalDotBinary(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "dot is not installed or active, skipping") {
 		t.Fatalf("expected dot skipped when ~/.local/bin/dot missing:\n%s", out.String())
+	}
+}
+
+func TestRunCompletionsTwoPhaseAndShellStrictValidation(t *testing.T) {
+	home := t.TempDir()
+	binDir := filepath.Join(t.TempDir(), "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"bat", "fd"} {
+		writeCompletionFixture(t, filepath.Join(binDir, name), "#!/bin/sh\n")
+		if err := os.Chmod(filepath.Join(binDir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", binDir)
+	outDir := filepath.Join(home, ".config", "fish", "completions")
+	stale := filepath.Join(outDir, "stale.fish")
+	writeCompletionFixture(t, stale, "# keep on partial failure\n")
+	r := &testkit.FakeRunner{
+		WhichFn: func(cmd string) (string, bool) { return "/usr/bin/" + cmd, cmd == "fish" },
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			switch filepath.Base(args[0]) {
+			case "bat":
+				return runner.CommandResult{Stdout: "complete -c bat\n"}, nil
+			case "fd":
+				return runner.CommandResult{ReturnCode: 1, Stderr: "broken"}, nil
+			default:
+				return runner.CommandResult{}, nil
+			}
+		},
+	}
+	var out bytes.Buffer
+	if err := RunCompletions(t.Context(), newCompletionState(home, r, &out), CompletionsOptions{}); err == nil {
+		t.Fatal("expected failure when fd generator fails")
+	}
+	if _, err := os.Stat(filepath.Join(outDir, "bat.fish")); err == nil {
+		t.Fatal("two-phase apply must not write bat.fish when fd failed")
+	}
+	if _, err := os.Stat(stale); err != nil {
+		t.Fatalf("two-phase apply must not prune stale.fish when fd failed: %v", err)
+	}
+
+	// Shell YAML rejects non-string scalar mode and duplicate closed blocks.
+	spec := filepath.Join(t.TempDir(), "shell.yaml")
+	writeCompletionFixture(t, spec, "- target: .bashrc\n  mode: 0o644\n  blocks:\n    - name: b\n      position: bottom\n      body: export A=1\n")
+	if _, err := LoadShellSpecs(spec); err == nil || !strings.Contains(err.Error(), "mode must be a string") {
+		t.Fatalf("expected non-string mode error, got %v", err)
+	}
+	dup := "# chezmoi: b\nA=1\n# chezmoi: end b\n# chezmoi: b\nA=2\n# chezmoi: end b\n"
+	if _, err := applyManagedBlock(dup, "b", "A=3", "bottom"); err == nil || !strings.Contains(err.Error(), "duplicate managed shell block") {
+		t.Fatalf("expected duplicate managed block error, got %v", err)
 	}
 }

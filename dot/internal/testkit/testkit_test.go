@@ -1,7 +1,7 @@
 package testkit_test
 
 import (
-	"errors"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,6 +16,12 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	testkit.RunStubIfRequested(map[string]testkit.StubFunc{
+		"echo-name": func(invokedPath string, args []string) int {
+			_, _ = os.Stdout.WriteString(filepath.Base(invokedPath) + ":" + strings.Join(args, ","))
+			return 7
+		},
+	})
 	defer testkit.Cleanup()
 	m.Run()
 }
@@ -189,90 +195,60 @@ func TestFakeRunnerAndTTYHelpers(t *testing.T) {
 	}
 }
 
-func TestDotBinaryAndRunPropagateGOCOVERDIR(t *testing.T) {
-	coverDir := t.TempDir()
-	t.Setenv("DOT_TEST_GOCOVERDIR", coverDir)
-
+func TestDotBinaryBuildsAndRuns(t *testing.T) {
+	t.Parallel()
 	dot := testkit.DotBinary(t)
 	res := testkit.Run(t, testkit.RunOpts{Env: testkit.BaseEnv(t, t.TempDir())}, dot, "--version")
 	if res.ExitCode != 0 || res.Stderr != "" {
-		t.Fatalf("instrumented dot --version = (exit=%d, stdout=%q, stderr=%q), want 0/empty stderr", res.ExitCode, res.Stdout, res.Stderr)
-	}
-	entries, err := os.ReadDir(coverDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var hasMeta, hasCounters, hasRunDirs bool
-	for _, e := range entries {
-		switch {
-		case strings.HasPrefix(e.Name(), "covmeta."):
-			hasMeta = true
-		case strings.HasPrefix(e.Name(), "covcounters."):
-			hasCounters = true
-		case e.IsDir() && strings.HasPrefix(e.Name(), ".run-"):
-			hasRunDirs = true
-		}
-	}
-	if !hasMeta || !hasCounters || hasRunDirs {
-		t.Fatalf("expected covmeta and covcounters only in %s (meta=%v counters=%v runDirs=%v), got %v",
-			coverDir, hasMeta, hasCounters, hasRunDirs, entries)
-	}
-
-	t.Run("parallel", func(t *testing.T) {
-		for i := range 16 {
-			t.Run("p-"+strconv.Itoa(i), func(t *testing.T) {
-				t.Parallel()
-				r := testkit.Run(t, testkit.RunOpts{Env: testkit.BaseEnv(t, t.TempDir())}, dot, "--version")
-				if r.ExitCode != 0 || r.Stderr != "" {
-					t.Fatalf("parallel dot --version = (exit=%d, stdout=%q, stderr=%q), want 0/empty stderr", r.ExitCode, r.Stdout, r.Stderr)
-				}
-			})
-		}
-	})
-
-	afterEntries, err := os.ReadDir(coverDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range afterEntries {
-		if e.IsDir() && strings.HasPrefix(e.Name(), ".run-") {
-			t.Fatalf("leftover coverage run directory %s in %s", e.Name(), coverDir)
-		}
+		t.Fatalf("dot --version = (exit=%d, stdout=%q, stderr=%q), want 0/empty stderr", res.ExitCode, res.Stdout, res.Stderr)
 	}
 }
 
-func TestPrepareCoverDirIsolatesAndFlushes(t *testing.T) {
-	coverRoot := t.TempDir()
-	t.Setenv("DOT_TEST_GOCOVERDIR", coverRoot)
+func TestRunPTYAndStubs(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
 
-	subDir, flush := testkit.PrepareCoverDir()
-	if filepath.Dir(subDir) != coverRoot || !strings.HasPrefix(filepath.Base(subDir), ".run-") {
-		t.Fatalf("PrepareCoverDir() = %q, want .run-* subdir under %s", subDir, coverRoot)
+	// Custom stub preserves invoked symlink name, args, and exit code.
+	stub := testkit.WriteStub(t, filepath.Join(dir, "custom-tool"), "echo-name")
+	res := testkit.Run(t, testkit.RunOpts{}, stub, "a", "b c")
+	if res.ExitCode != 7 || res.Stdout != "custom-tool:a,b c" {
+		t.Fatalf("custom stub = %+v, want exit 7 / custom-tool:a,b c", res)
 	}
-	for name, content := range map[string]string{
-		"covmeta.abc":     "meta",
-		"covcounters.123": "counters",
-		"ignore.txt":      "noise",
-	} {
-		if err := os.WriteFile(filepath.Join(subDir, name), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	flush()
-	flush() // idempotent
 
-	if _, err := os.Stat(subDir); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("expected subdir %s removed after flush, err=%v", subDir, err)
+	// Argv recorder captures args and honors exit env var.
+	argvOut := filepath.Join(dir, "argv.json")
+	argvBin := testkit.WriteArgvRecorder(t, filepath.Join(dir, "rec-argv"), argvOut, "REC_EXIT")
+	if r := testkit.Run(t, testkit.RunOpts{Env: []string{"REC_EXIT=3"}}, argvBin, "one", "two words"); r.ExitCode != 3 {
+		t.Fatalf("argv recorder exit = %d, want 3 (stderr=%q)", r.ExitCode, r.Stderr)
 	}
-	entries, err := os.ReadDir(coverRoot)
+	rawArgv, err := os.ReadFile(argvOut)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := make([]string, 0, len(entries))
-	for _, e := range entries {
-		got = append(got, e.Name())
+	var gotArgv []string
+	if err := json.Unmarshal(rawArgv, &gotArgv); err != nil || len(gotArgv) != 2 || gotArgv[0] != "one" || gotArgv[1] != "two words" {
+		t.Fatalf("argv recorder = (err=%v, got=%v, raw=%q)", err, gotArgv, string(rawArgv))
 	}
-	if len(got) != 2 || got[0] != "covcounters.123" || got[1] != "covmeta.abc" {
-		t.Fatalf("coverRoot entries = %v, want [covcounters.123 covmeta.abc]", got)
+
+	// Argv+stdin recorder captures raw stdin verbatim.
+	inArgvOut := filepath.Join(dir, "in-argv.json")
+	inBytesOut := filepath.Join(dir, "in-bytes")
+	inBin := testkit.WriteArgvStdinRecorder(t, filepath.Join(dir, "rec-in"), inArgvOut, inBytesOut, "")
+	if r := testkit.Run(t, testkit.RunOpts{Stdin: "line1\nline2 "}, inBin, "flag"); r.ExitCode != 0 {
+		t.Fatalf("argv-stdin recorder = %+v", r)
+	}
+	gotIn, err := os.ReadFile(inBytesOut)
+	if err != nil || string(gotIn) != "line1\nline2 " {
+		t.Fatalf("stdin recorder = (err=%v, got=%q)", err, string(gotIn))
+	}
+
+	// RunPTY attaches a real terminal and normalizes CRLF to LF.
+	ptyRes := testkit.RunPTY(t, testkit.PTYOpts{Timeout: 10 * time.Second}, "sh", "-c", "test -t 0 && test -t 1 && printf 'pty\\nok\\n'")
+	if ptyRes.ExitCode != 0 || ptyRes.Stdout != "pty\nok\n" {
+		t.Fatalf("RunPTY tty probe = %+v, want exit 0 / pty\\nok\\n", ptyRes)
+	}
+	pipeRes := testkit.RunPTY(t, testkit.PTYOpts{Stdin: "hello", PipeIn: true, Timeout: 10 * time.Second}, "sh", "-c", "test ! -t 0 && test -t 1 && cat")
+	if pipeRes.ExitCode != 0 || pipeRes.Stdout != "hello" {
+		t.Fatalf("RunPTY piped stdin = %+v, want exit 0 / hello", pipeRes)
 	}
 }

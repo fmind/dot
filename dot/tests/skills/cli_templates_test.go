@@ -31,11 +31,11 @@ func invokeCLITemplate(tb testing.TB, scriptPath string, extraEnv []string, args
 func TestCLITemplateInformationWithoutInputs(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	initCLIBytes, err := os.ReadFile(filepath.Join(root, "skills/python/references/argparse/templates/init-cli.py"))
+	initCLIBytes, err := os.ReadFile(filepath.Join(root, "skills/python/templates/argparse/init-cli.py"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	scriptBytes, err := os.ReadFile(filepath.Join(root, "skills/python/references/script/templates/script.py"))
+	scriptBytes, err := os.ReadFile(filepath.Join(root, "skills/python/templates/script.py"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestCLITemplateInformationWithoutInputs(t *testing.T) {
 func TestPackagedTemplateNeedsNoThirdPartyImport(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	initCLIBytes, err := os.ReadFile(filepath.Join(root, "skills/python/references/argparse/templates/init-cli.py"))
+	initCLIBytes, err := os.ReadFile(filepath.Join(root, "skills/python/templates/argparse/init-cli.py"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,27 +100,11 @@ assert not extra, f'third-party imports: {extra}'
 	if jsonRej.ExitCode != 2 || jsonRej.Stdout != "" || !strings.HasPrefix(jsonRej.Stderr, "usage:") {
 		t.Fatalf("expected exit 2 usage error, got %+v", jsonRej)
 	}
-	forcedColor := invokeCLITemplate(t, script, extraEnv, "greet", "--color=always", "--name", "Ada")
-	if forcedColor.ExitCode != 0 || !strings.Contains(forcedColor.Stdout, "\x1b[1mAda\x1b[0m") {
-		t.Fatalf("expected --color=always ANSI output under NO_COLOR=1, got %+v", forcedColor)
-	}
-	lastWinsAlways := invokeCLITemplate(t, script, extraEnv, "--no-color", "greet", "--color=always", "--name", "Ada")
-	if lastWinsAlways.ExitCode != 0 || !strings.Contains(lastWinsAlways.Stdout, "\x1b[1mAda\x1b[0m") {
-		t.Fatalf("expected last flag --color=always to override --no-color, got %+v", lastWinsAlways)
-	}
-	lastWinsNever := invokeCLITemplate(t, script, extraEnv, "--color=always", "greet", "--no-color", "--name", "Ada")
-	if lastWinsNever.ExitCode != 0 || lastWinsNever.Stdout != "Hello, Ada!\n" || lastWinsNever.Stderr != "" {
-		t.Fatalf("expected last flag --no-color to override --color=always, got %+v", lastWinsNever)
-	}
-	badColor := invokeCLITemplate(t, script, extraEnv, "greet", "--json", "--color=bogus")
-	if badColor.ExitCode != 2 || badColor.Stdout != "" || !strings.HasPrefix(badColor.Stderr, "usage:") {
-		t.Fatalf("expected exit 2 usage error for --color=bogus, got %+v", badColor)
-	}
 }
 
 func TestScriptTemplateDeclaresNoDependencies(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/python/references/script/templates/script.py"))
+	data, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/python/templates/script.py"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +115,7 @@ func TestScriptTemplateDeclaresNoDependencies(t *testing.T) {
 
 func TestScriptPathsAreLiteral(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/python/references/script/templates/script.py"))
+	data, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/python/templates/script.py"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,8 +125,8 @@ func TestScriptPathsAreLiteral(t *testing.T) {
 			tmp := t.TempDir()
 			script := writeFile(t, tmp, "cli.py", string(data))
 			writeFile(t, tmp, name, "")
-			res := invokeCLITemplate(t, script, nil, name, "--verbose")
-			if res.ExitCode != 0 || !strings.Contains(res.Stdout, name) || !strings.Contains(res.Stderr, name) || strings.Contains(res.Stdout+res.Stderr, "\x1b[") {
+			res := invokeCLITemplate(t, script, nil, name)
+			if res.ExitCode != 0 || !strings.Contains(res.Stdout, name) || res.Stderr != "" || strings.Contains(res.Stdout, "\x1b[") {
 				t.Fatalf("literal path %q failed: %+v", name, res)
 			}
 		})
@@ -151,7 +135,7 @@ func TestScriptPathsAreLiteral(t *testing.T) {
 
 func TestScriptErrorsDoNotDiscloseExceptionValues(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/python/references/script/templates/script.py"))
+	data, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/python/templates/script.py"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,34 +144,24 @@ func TestScriptErrorsDoNotDiscloseExceptionValues(t *testing.T) {
 		t.Fatal("expected single placeholder in script.py")
 	}
 	for _, errType := range []string{"PermissionError", "RuntimeError"} {
-		for _, verbose := range []bool{false, true} {
-			name := errType
-			if verbose {
-				name += "-verbose"
+		t.Run(errType, func(t *testing.T) {
+			t.Parallel()
+			tmp := t.TempDir()
+			src := strings.Replace(string(data), placeholder, `raise `+errType+`("SYNTHETIC_CREDENTIAL_MARKER")`, 1)
+			script := writeFile(t, tmp, "cli.py", src)
+			writeFile(t, tmp, "input.txt", "")
+			res := invokeCLITemplate(t, script, nil, "input.txt")
+			if res.ExitCode != 1 || res.Stdout != "" || !strings.Contains(res.Stderr, "Error:") ||
+				strings.Contains(res.Stderr, "SYNTHETIC_CREDENTIAL_MARKER") || strings.Contains(res.Stderr, "Traceback") {
+				t.Fatalf("error boundary failed: %+v", res)
 			}
-			t.Run(name, func(t *testing.T) {
-				t.Parallel()
-				tmp := t.TempDir()
-				src := strings.Replace(string(data), placeholder, `raise `+errType+`("SYNTHETIC_CREDENTIAL_MARKER")`, 1)
-				script := writeFile(t, tmp, "cli.py", src)
-				writeFile(t, tmp, "input.txt", "")
-				args := []string{"input.txt"}
-				if verbose {
-					args = append(args, "--verbose")
-				}
-				res := invokeCLITemplate(t, script, nil, args...)
-				if res.ExitCode != 1 || res.Stdout != "" || !strings.Contains(res.Stderr, "Error:") ||
-					strings.Contains(res.Stderr, "SYNTHETIC_CREDENTIAL_MARKER") || strings.Contains(res.Stderr, "Traceback") {
-					t.Fatalf("error boundary failed: %+v", res)
-				}
-			})
-		}
+		})
 	}
 }
 
-func TestScriptTemplateRejectsBlankOutputAndReportsOSErrorType(t *testing.T) {
+func TestScriptTemplateRejectsMissingInputAndReportsOSErrorType(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/python/references/script/templates/script.py"))
+	data, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/python/templates/script.py"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,8 +169,8 @@ func TestScriptTemplateRejectsBlankOutputAndReportsOSErrorType(t *testing.T) {
 	src := strings.Replace(string(data), "# ... do the real work here ...", `raise PermissionError("SECRET")`, 1)
 	script := writeFile(t, tmp, "cli.py", src)
 	writeFile(t, tmp, "input.txt", "")
-	if blank := invokeCLITemplate(t, script, nil, "input.txt", "--output", "   "); blank.ExitCode != 2 {
-		t.Fatalf("expected blank output exit 2, got %+v", blank)
+	if missing := invokeCLITemplate(t, script, nil, "does-not-exist.txt"); missing.ExitCode != 2 {
+		t.Fatalf("expected missing input exit 2, got %+v", missing)
 	}
 	errRes := invokeCLITemplate(t, script, nil, "input.txt")
 	if errRes.ExitCode != 1 || !strings.Contains(errRes.Stderr, "PermissionError") || strings.Contains(errRes.Stderr, "SECRET") {

@@ -30,20 +30,22 @@ var (
 		".agent",
 		"_agents",
 		"_agent",
+		".gemini",
 	}
 	customizationEntries = []string{
 		"agents",
 		"agents.json",
+		"config.json",
 		"hooks.json",
 		"mcp_config.json",
 		"rules",
 		"rules.json",
+		"settings.json",
 		"skills.json",
 		"workflows",
 		"workflows.json",
 	}
 	otherSuspectRelativePaths = []string{
-		".gemini/config.json",
 		".github/agents",
 		".pi/agents",
 	}
@@ -186,8 +188,8 @@ func preflightCheck(start, repoRoot string, allowRepoMCP bool) error {
 	return nil
 }
 
-func checkContextBudget(repoRoot, home string) error {
-	rep, err := contextbudget.BuildReport(repoRoot, "", "", home)
+func checkContextBudget(ctx context.Context, repoRoot, home string) error {
+	rep, err := contextbudget.BuildReport(ctx, repoRoot, "", "", home)
 	if err != nil {
 		return errors.New("dot context --check failed: " + err.Error())
 	}
@@ -200,13 +202,13 @@ func checkContextBudget(repoRoot, home string) error {
 func readSafeExtract(rawPath string) ([]byte, error) {
 	data, err := fsx.ReadRegularSafe(rawPath, "--extract", maxExtractBytes)
 	if err != nil {
+		if errors.Is(err, fsx.ErrTooLarge) {
+			return nil, fmt.Errorf("--extract exceeds %d bytes limit", maxExtractBytes)
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("cannot inspect --extract %s: %w", rawPath, err)
 		}
 		return nil, err
-	}
-	if len(data) > maxExtractBytes {
-		return nil, fmt.Errorf("--extract exceeds %d bytes limit", maxExtractBytes)
 	}
 	return data, nil
 }

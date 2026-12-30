@@ -12,13 +12,13 @@ Pair executive incident updates with [humanize](../../humanize/SKILL.md) and tra
 ## Operational Runbooks (`docs/runbooks/<service>.md`)
 
 - **Service card**: List owner, escalation path, runtime, region, dependencies, and dashboard links with zero secrets.
-- **SLO triggers**: Alert on multi-window burn rates (availability, latency, freshness, queue lag) per [python/observability](../../python/references/observability.md) or [go/observability](../../go/references/observability.md).
-- **Read-only diagnostics first**: Pin `--project`, `--context`, time window, and `--limit` via [gcloud](../../gcloud/SKILL.md), [pup](../../cloud-ops/references/saas-ops.md#datadog), [kubernetes](../../infra/references/kubernetes.md), or [postgres](../../sql/references/postgres.md).
+- **SLO triggers**: Alert on multi-window burn rates (availability, latency, freshness, queue lag) per [gcloud/production-hardening](../../gcloud/references/production-hardening.md).
+- **Read-only diagnostics first**: Pin `--project`, time window, and `--limit` via [gcloud](../../gcloud/SKILL.md) or [postgres](../../sql/references/postgres.md).
 - **Minute-scale mitigations**: Lead with reversible rollback, traffic shift, flag flip, or scale-down, noting N-1 safety and verification checks.
 
 ## Solo Launch Readiness (PRR)
 
-- **Telemetry and caps**: Verify burn-rate alerts, trace-correlated JSON logs, and 50/80/100% billing alerts paired with hard quotas (`max-instances`) per [finops](../../estimate/references/finops.md).
+- **Telemetry and caps**: Verify burn-rate alerts, structured JSON logs, and 50/80/100% billing alerts paired with hard quotas (`max-instances`) per [finops](../../estimate/references/finops.md).
 - **Access and rollback**: Confirm private-by-default IAM, pinned secrets, `/health` and `/ready` on the candidate digest, backup restores, and a tested rollback.
 
 ## Cutover & Migration Plans

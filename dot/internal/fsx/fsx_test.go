@@ -113,13 +113,6 @@ func TestHelpersResolveEvalAndPathLookup(t *testing.T) {
 		t.Fatalf("EvalRealAncestor(%q) = %q, want %q", nested, got, wantNested)
 	}
 
-	if got := fsx.ParseMiseBinPaths("/usr/bin\n\n/opt/bin\n"); got != "/usr/bin"+string(os.PathListSeparator)+"/opt/bin" {
-		t.Fatalf("ParseMiseBinPaths valid = %q", got)
-	}
-	if got := fsx.ParseMiseBinPaths("/usr/bin\nrelative/bin\n"); got != "" {
-		t.Fatalf("ParseMiseBinPaths relative = %q, want empty", got)
-	}
-
 	binDir := filepath.Join(dir, "bin")
 	if err := os.Mkdir(binDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -291,20 +284,17 @@ func TestRejectSymlinkChainAndOutputPath(t *testing.T) {
 	}
 
 	outOK := filepath.Join(dir, "out.html")
-	if got, err := fsx.RejectSymlinkOutputPath(outOK, map[string]struct{}{resolved: {}}); err != nil || got != filepath.Join(fsx.EvalReal(dir), "out.html") {
+	if got, err := fsx.RejectSymlinkOutputPath(outOK); err != nil || got != filepath.Join(fsx.EvalReal(dir), "out.html") {
 		t.Fatalf("RejectSymlinkOutputPath(ok) = (%q, %v)", got, err)
 	}
-	if _, err := fsx.RejectSymlinkOutputPath(symFile, nil); err == nil {
+	if _, err := fsx.RejectSymlinkOutputPath(symFile); err == nil {
 		t.Fatal("expected symlink output rejection")
 	}
-	if _, err := fsx.RejectSymlinkOutputPath(filepath.Join(symDir, "out.html"), nil); err == nil {
+	if _, err := fsx.RejectSymlinkOutputPath(filepath.Join(symDir, "out.html")); err == nil {
 		t.Fatal("expected symlink parent dir output rejection")
 	}
-	if _, err := fsx.RejectSymlinkOutputPath(dir, nil); err == nil {
+	if _, err := fsx.RejectSymlinkOutputPath(dir); err == nil {
 		t.Fatal("expected directory output rejection")
-	}
-	if _, err := fsx.RejectSymlinkOutputPath(realFile, map[string]struct{}{resolved: {}}); err == nil || !strings.Contains(err.Error(), "differ") {
-		t.Fatalf("expected forbidden input rejection, got %v", err)
 	}
 }
 
@@ -320,8 +310,8 @@ func TestOpenRegularNoFollowAndReadRegularSafe(t *testing.T) {
 		t.Fatalf("ReadRegularSafe(ok) = (%q, %v)", data, err)
 	}
 	bounded, err := fsx.ReadRegularSafe(realFile, "input", 4)
-	if err != nil || string(bounded) != "abcde" {
-		t.Fatalf("ReadRegularSafe(bounded) = (%q, %v), want abcde (max+1)", bounded, err)
+	if !errors.Is(err, fsx.ErrTooLarge) || bounded != nil {
+		t.Fatalf("ReadRegularSafe(bounded) = (%q, %v), want ErrTooLarge", bounded, err)
 	}
 
 	symFile := filepath.Join(dir, "sym.txt")
@@ -522,8 +512,8 @@ func TestRelWithinRejectSymlinkPathHomeAliasAndReadFollowing(t *testing.T) {
 	if err := os.Symlink(realFile, symFile); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := fsx.ReadRegularFollowingSafe(symFile, "data", 5); err != nil || string(got) != "012345" {
-		t.Fatalf("ReadRegularFollowingSafe(sym, 5) = (%q, %v), want 012345", got, err)
+	if got, err := fsx.ReadRegularFollowingSafe(symFile, "data", 5); !errors.Is(err, fsx.ErrTooLarge) || got != nil {
+		t.Fatalf("ReadRegularFollowingSafe(sym, 5) = (%q, %v), want ErrTooLarge", got, err)
 	}
 	if _, err := fsx.ReadRegularFollowingSafe(realHome, "data", 5); !errors.Is(err, fsx.ErrNotRegular) {
 		t.Fatalf("ReadRegularFollowingSafe(dir) expected ErrNotRegular, got %v", err)
@@ -550,5 +540,108 @@ func TestRelWithinRejectSymlinkPathHomeAliasAndReadFollowing(t *testing.T) {
 	}
 	if err := fsx.RejectSymlinkPath(realHome, aliasHome, "home"); err != nil {
 		t.Fatalf("RejectSymlinkPath(rel==.) unexpected err: %v", err)
+	}
+}
+
+func TestReadRootFileBoundedAndMiseDataDirAndTraversal(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	okFile := filepath.Join(sub, "ok.txt")
+	if err := os.WriteFile(okFile, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	badUTF8 := filepath.Join(sub, "bad.bin")
+	if err := os.WriteFile(badUTF8, []byte{0xff, 0xfe}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(okFile, filepath.Join(dir, "leaf.link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(sub, filepath.Join(dir, "dir.link")); err != nil {
+		t.Fatal(err)
+	}
+
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+
+	if got, err := fsx.ReadRootFileBounded(root, "sub/ok.txt", 10); err != nil || string(got) != "hello" {
+		t.Fatalf("ReadRootFileBounded(ok) = (%q, %v)", got, err)
+	}
+	if _, err := fsx.ReadRootFileBounded(root, "sub/ok.txt", 3); !errors.Is(err, fsx.ErrTooLarge) {
+		t.Fatalf("ReadRootFileBounded(too large) = %v, want ErrTooLarge", err)
+	}
+	if _, err := fsx.ReadRootFileBounded(root, "sub/ok.txt", -1); err == nil {
+		t.Fatal("ReadRootFileBounded(negative maxBytes) must fail")
+	}
+	if _, err := fsx.ReadRootFileBounded(root, "leaf.link", 10); !errors.Is(err, fsx.ErrSymlink) {
+		t.Fatalf("ReadRootFileBounded(leaf symlink) = %v, want ErrSymlink", err)
+	}
+	if _, err := fsx.ReadRootFileBounded(root, "dir.link/ok.txt", 10); !errors.Is(err, fsx.ErrSymlink) {
+		t.Fatalf("ReadRootFileBounded(intermediate symlink dir) = %v, want ErrSymlink", err)
+	}
+	if _, err := fsx.ReadRootUTF8Bounded(root, "sub/ok.txt", 10); err != nil {
+		t.Fatalf("ReadRootUTF8Bounded(valid) = %v", err)
+	}
+	if _, err := fsx.ReadRootUTF8Bounded(root, "sub/bad.bin", 10); !errors.Is(err, fsx.ErrInvalidUTF8) {
+		t.Fatalf("ReadRootUTF8Bounded(invalid) = %v, want ErrInvalidUTF8", err)
+	}
+	if err := fsx.RejectSymlinkPath(filepath.Join(dir, "dir.link")+"/../sub/ok.txt", dir, "cfg"); !errors.Is(err, fsx.ErrSymlink) {
+		t.Fatalf("RejectSymlinkPath(symdir/..) = %v, want ErrSymlink", err)
+	}
+	if _, err := fsx.RejectSymlinkChain(filepath.Join(dir, "dir.link")+"/../sub/ok.txt", "cfg"); !errors.Is(err, fsx.ErrSymlink) {
+		t.Fatalf("RejectSymlinkChain(symdir/..) = %v, want ErrSymlink", err)
+	}
+	envMap := map[string]string{"HOME": dir, "OVERRIDE": "~/sub"}
+	lookup := func(k string) string { return envMap[k] }
+	if got := fsx.EnvPathWith("OVERRIDE", "/fallback", dir, lookup); got != filepath.Join(dir, "sub") {
+		t.Fatalf("EnvPathWith = %q, want %q", got, filepath.Join(dir, "sub"))
+	}
+	if got := fsx.EnvPathWith("MISSING", "/fallback", dir, lookup); got != "/fallback" {
+		t.Fatalf("EnvPathWith(missing) = %q, want /fallback", got)
+	}
+	if !fsx.IsRealHomeWith(dir, lookup) {
+		t.Fatalf("IsRealHomeWith(HOME) = false, want true")
+	}
+	if fsx.IsRealHomeWith(filepath.Join(dir, "other"), lookup) {
+		t.Fatalf("IsRealHomeWith(other) = true, want false")
+	}
+	if fsx.IsRealHomeWith(dir, func(string) string { return "" }) {
+		t.Fatalf("IsRealHomeWith(empty HOME) = true, want false")
+	}
+}
+
+func TestRelativeSymlinkTraversalAndDotDotFilename(t *testing.T) {
+	dir := t.TempDir()
+	realSub := filepath.Join(dir, "sub")
+	if err := os.MkdirAll(realSub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realSub, "ok.txt"), []byte("ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dotDotFile := filepath.Join(dir, "foo..bar")
+	if err := os.WriteFile(dotDotFile, []byte("ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realSub, filepath.Join(dir, "symdir")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+
+	if err := fsx.RejectSymlinkPath("symdir/../sub/ok.txt", dir, "cfg"); !errors.Is(err, fsx.ErrSymlink) {
+		t.Fatalf("relative RejectSymlinkPath(symdir/../sub/ok.txt) = %v, want ErrSymlink", err)
+	}
+	if _, err := fsx.RejectSymlinkChain("symdir/../sub/ok.txt", "cfg"); !errors.Is(err, fsx.ErrSymlink) {
+		t.Fatalf("relative RejectSymlinkChain(symdir/../sub/ok.txt) = %v, want ErrSymlink", err)
+	}
+	if err := fsx.RejectSymlinkPath(dotDotFile, dir, "cfg"); err != nil {
+		t.Fatalf("benign foo..bar rejected: %v", err)
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/fmind/dot/dot/internal/errs"
@@ -18,13 +17,15 @@ import (
 // derived directly from Default() so defaults have one owner.
 var StarterYAML = buildStarterYAML(Default())
 
-func formatYAMLList(items []string) string {
+func formatYAMLList(items []string, indent string) string {
 	if len(items) == 0 {
 		return " []"
 	}
 	var b strings.Builder
 	for _, item := range items {
-		b.WriteString("\n    - ")
+		b.WriteString("\n")
+		b.WriteString(indent)
+		b.WriteString("- ")
 		b.WriteString(item)
 	}
 	return b.String()
@@ -50,18 +51,24 @@ trust:
 
 privacy:
   allowed_tokens:%s
+  deny_tokens:%s
+  allowed_email_domains:%s
 
 review:
+  harness: %s
   model: %s
   effort: %s
   timeout: %s
 `,
-		formatYAMLList(cfg.Auth.Login),
-		formatYAMLList(cfg.Auth.Workspace.ExtraScopes),
-		formatYAMLList(cfg.Pull.Directories),
-		formatYAMLList(cfg.Trust.GitHubOwners),
-		formatYAMLList(cfg.Trust.AgyProjects),
-		formatYAMLList(cfg.Privacy.AllowedTokens),
+		formatYAMLList(cfg.Auth.Login, "    "),
+		formatYAMLList(cfg.Auth.Workspace.ExtraScopes, "      "),
+		formatYAMLList(cfg.Pull.Directories, "    "),
+		formatYAMLList(cfg.Trust.GitHubOwners, "    "),
+		formatYAMLList(cfg.Trust.AgyProjects, "    "),
+		formatYAMLList(cfg.Privacy.AllowedTokens, "    "),
+		formatYAMLList(cfg.Privacy.DenyTokens, "    "),
+		formatYAMLList(cfg.Privacy.AllowedEmailDomains, "    "),
+		cfg.Review.Harness,
 		cfg.Review.Model,
 		cfg.Review.Effort,
 		cfg.Review.Timeout,
@@ -109,12 +116,14 @@ func DiscoverProfilePaths(home string) ([]string, error) {
 	}
 	var out []string
 	for _, de := range entries {
+		if de.IsDir() {
+			continue
+		}
 		name := de.Name()
-		if strings.HasPrefix(name, "dot.") && strings.HasSuffix(name, ".yaml") && name != "dot.yaml" {
+		if strings.HasPrefix(name, "dot.") && strings.HasSuffix(name, ".yaml") && len(name) > len("dot..yaml") {
 			out = append(out, filepath.Join(cfgDir, name))
 		}
 	}
-	slices.Sort(out)
 	return out, nil
 }
 
@@ -182,11 +191,11 @@ func RunCheck(opts CheckOptions) error {
 func writeCheckText(w io.Writer, shown []CheckFileResult, home string, colorMode report.ColorMode) error {
 	color := report.UseColorMode(w, colorMode)
 	for _, r := range shown {
-		disp := report.DisplayPathInHome(r.Path, home)
+		disp := report.SanitizeText(report.DisplayPathInHome(r.Path, home))
 		var line string
 		switch r.Status {
 		case "error":
-			line = report.Style("✗", "fail", color) + " " + report.Style(disp, "bold", color) + ": " + r.Error + "\n"
+			line = report.Style("✗", "fail", color) + " " + report.Style(disp, "bold", color) + ": " + report.SanitizeText(r.Error) + "\n"
 		case "defaults":
 			line = report.Style("✓", "dim", color) + " built-in defaults (no " + disp + ")\n"
 		default:
@@ -205,18 +214,19 @@ func RunInit(opts InitOptions) error {
 	if err != nil {
 		return err
 	}
-	parent := filepath.Dir(target)
-	if _, err := fsx.RejectSymlinkOutputPath(target, nil); err != nil {
+	resolved, err := fsx.RejectSymlinkOutputPath(target)
+	if err != nil {
 		return err
 	}
-	_, statErr := os.Lstat(target)
+	parent := filepath.Dir(resolved)
+	_, statErr := os.Lstat(resolved)
 	existed := statErr == nil
 	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
-		return fmt.Errorf("inspect %s: %w", target, statErr)
+		return fmt.Errorf("inspect %s: %w", resolved, statErr)
 	}
 	if existed && !opts.Force {
 		return errs.NewConflict(
-			"config file already exists: "+report.DisplayPathInHome(target, opts.Home),
+			"config file already exists: "+report.DisplayPathInHome(resolved, opts.Home),
 			"Pass --force to overwrite or inspect with `dot config`.",
 		)
 	}
@@ -230,7 +240,7 @@ func RunInit(opts InitOptions) error {
 				Content     string `json:"content"`
 			}{
 				Mode:    "dry_run",
-				Path:    target,
+				Path:    resolved,
 				Content: StarterYAML,
 			})
 		}
@@ -241,17 +251,17 @@ func RunInit(opts InitOptions) error {
 		return fmt.Errorf("create %s: %w", parent, err)
 	}
 	if opts.Force {
-		if err := fsx.WriteAtomicFile(target, []byte(StarterYAML), 0o600); err != nil {
-			return fmt.Errorf("write %s: %w", target, err)
+		if err := fsx.WriteAtomicFile(resolved, []byte(StarterYAML), 0o600); err != nil {
+			return fmt.Errorf("write %s: %w", resolved, err)
 		}
-	} else if err := fsx.WriteAtomicFileExclusive(target, []byte(StarterYAML), 0o600); err != nil {
+	} else if err := fsx.WriteAtomicFileExclusive(resolved, []byte(StarterYAML), 0o600); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return errs.NewConflict(
-				"config file already exists: "+report.DisplayPathInHome(target, opts.Home),
+				"config file already exists: "+report.DisplayPathInHome(resolved, opts.Home),
 				"Pass --force to overwrite or inspect with `dot config`.",
 			)
 		}
-		return fmt.Errorf("write %s: %w", target, err)
+		return fmt.Errorf("write %s: %w", resolved, err)
 	}
 	if opts.AsJSON {
 		return report.WriteJSON(opts.Stdout, struct {
@@ -261,7 +271,7 @@ func RunInit(opts InitOptions) error {
 			Overwritten bool   `json:"overwritten"`
 		}{
 			Mode:        "apply",
-			Path:        target,
+			Path:        resolved,
 			Created:     !existed,
 			Overwritten: existed,
 		})
@@ -271,7 +281,7 @@ func RunInit(opts InitOptions) error {
 		verb = "overwritten"
 	}
 	color := report.UseColorMode(opts.Stdout, opts.ColorMode)
-	disp := report.DisplayPathInHome(target, opts.Home)
+	disp := report.SanitizeText(report.DisplayPathInHome(resolved, opts.Home))
 	_, err = fmt.Fprintf(opts.Stdout, "%s %s: %s\n", report.Style("+", "pass", color), report.Style(disp, "bold", color), verb)
 	return err
 }

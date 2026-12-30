@@ -72,17 +72,17 @@ func TestTrustDryRunCheckAndApply(t *testing.T) {
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
-	if _, ok := errors.AsType[*errs.UsageError](trust.Run(t.Context(), s, trust.Options{Targets: []string{"all"}, Check: true})); !ok {
+	if _, ok := errors.AsType[*errs.UsageError](trust.RunCheck(t.Context(), s, trust.CheckOptions{Targets: []string{"all"}})); !ok {
 		t.Fatal("expected usage error for --check all")
 	}
 
-	err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, Check: true})
+	err := trust.RunCheck(t.Context(), s, trust.CheckOptions{Targets: []string{folder}})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected SilentExitError(1), got %v", err)
 	}
 
 	out.Reset()
-	err = trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, Check: true, AsJSON: true})
+	err = trust.RunCheck(t.Context(), s, trust.CheckOptions{Targets: []string{folder}, AsJSON: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected SilentExitError(1) for check --json, got %v", err)
 	}
@@ -105,7 +105,7 @@ func TestTrustDryRunCheckAndApply(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, DryRun: true, AsJSON: true}); err != nil {
+	if err := trust.RunApply(t.Context(), s, trust.ApplyOptions{Targets: []string{folder}, DryRun: true, AsJSON: true}); err != nil {
 		t.Fatal(err)
 	}
 	if uerr := json.Unmarshal(out.Bytes(), &trustDoc); uerr != nil || trustDoc.Mode != "dry_run" || !trustDoc.Passed || len(trustDoc.Folders) != 1 || trustDoc.Folders[0].Status != "would_trust" {
@@ -113,7 +113,7 @@ func TestTrustDryRunCheckAndApply(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, DryRun: true}); err != nil {
+	if err := trust.RunApply(t.Context(), s, trust.ApplyOptions{Targets: []string{folder}, DryRun: true}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "would trust in ") {
@@ -121,14 +121,14 @@ func TestTrustDryRunCheckAndApply(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, AsJSON: true}); err != nil {
+	if err := trust.RunApply(t.Context(), s, trust.ApplyOptions{Targets: []string{folder}, AsJSON: true}); err != nil {
 		t.Fatal(err)
 	}
 	if uerr := json.Unmarshal(out.Bytes(), &trustDoc); uerr != nil || trustDoc.Mode != "apply" || !trustDoc.Passed || trustDoc.Folders[0].Status != "trusted" {
 		t.Fatalf("unexpected trust apply json: %v %+v", uerr, trustDoc)
 	}
 	out.Reset()
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, AsJSON: true, Quiet: true}); err != nil {
+	if err := trust.RunApply(t.Context(), s, trust.ApplyOptions{Targets: []string{folder}, AsJSON: true, Quiet: true}); err != nil {
 		t.Fatal(err)
 	}
 	if uerr := json.Unmarshal(out.Bytes(), &trustDoc); uerr != nil || len(trustDoc.Folders) != 0 {
@@ -138,16 +138,16 @@ func TestTrustDryRunCheckAndApply(t *testing.T) {
 	if !strings.HasPrefix(string(copilotData), "// header\n") {
 		t.Fatalf("copilot header comment lost:\n%s", copilotData)
 	}
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, Check: true}); err != nil {
+	if err := trust.RunCheck(t.Context(), s, trust.CheckOptions{Targets: []string{folder}}); err != nil {
 		t.Fatalf("expected check pass after trust apply, got %v", err)
 	}
 
 	// Empty `all` mode succeeds cleanly, and trusting $HOME itself is refused.
 	out.Reset()
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{"all"}, DryRun: true}); err != nil {
+	if err := trust.RunApply(t.Context(), s, trust.ApplyOptions{Targets: []string{"all"}, DryRun: true}); err != nil {
 		t.Fatalf("dry-run all failed: %v", err)
 	}
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{home}}); err == nil || !strings.Contains(err.Error(), "home directory") {
+	if err := trust.RunApply(t.Context(), s, trust.ApplyOptions{Targets: []string{home}}); err == nil || !strings.Contains(err.Error(), "home directory") {
 		t.Fatalf("expected runtime refusal trusting $HOME, got %v", err)
 	}
 }
@@ -164,18 +164,18 @@ func TestTrustNoHarnessesAndAgyProjects(t *testing.T) {
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}}); err != nil {
+	if err := trust.RunApply(t.Context(), s, trust.ApplyOptions{Targets: []string{folder}}); err != nil {
 		t.Fatalf("apply with no harnesses failed: %v", err)
 	}
 	if !strings.Contains(out.String(), "No agent harness state found") {
 		t.Fatalf("expected no-harness message, got %q", out.String())
 	}
-	err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, Check: true})
+	err := trust.RunCheck(t.Context(), s, trust.CheckOptions{Targets: []string{folder}})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected check exit 1 with no harnesses, got %v", err)
 	}
 	out.Reset()
-	err = trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, Check: true, AsJSON: true})
+	err = trust.RunCheck(t.Context(), s, trust.CheckOptions{Targets: []string{folder}, AsJSON: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected check --json exit 1 with no harnesses, got %v", err)
 	}
@@ -189,7 +189,7 @@ func TestTrustNoHarnessesAndAgyProjects(t *testing.T) {
 		t.Fatalf("unexpected no-harness check json: %v %+v (%s)", uerr, noHarnessDoc, out.String())
 	}
 	out.Reset()
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, AsJSON: true}); err != nil {
+	if err := trust.RunApply(t.Context(), s, trust.ApplyOptions{Targets: []string{folder}, AsJSON: true}); err != nil {
 		t.Fatalf("apply --json with no harnesses failed: %v", err)
 	}
 	if uerr := json.Unmarshal(out.Bytes(), &noHarnessDoc); uerr != nil || !noHarnessDoc.Passed || noHarnessDoc.Mode != "apply" {
@@ -223,7 +223,7 @@ func TestTrustNoHarnessesAndAgyProjects(t *testing.T) {
 			return runner.CommandResult{Stdout: "https://github.com/fmind/demo.git\n", ReturnCode: 0}, nil
 		},
 	}
-	if err := trust.Run(t.Context(), s2, trust.Options{Targets: []string{"all"}}); err != nil {
+	if err := trust.RunApply(t.Context(), s2, trust.ApplyOptions{Targets: []string{"all"}}); err != nil {
 		t.Fatalf("trust all failed: %v", err)
 	}
 	entries, err := os.ReadDir(registry)
@@ -254,11 +254,11 @@ func TestPiTrustSymlinkSymmetry(t *testing.T) {
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{linkRepo}, Check: true}); err != nil {
+	if err := trust.RunCheck(t.Context(), s, trust.CheckOptions{Targets: []string{linkRepo}}); err != nil {
 		t.Fatalf("check failed for trusted symlink path: %v", err)
 	}
 	out.Reset()
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{linkRepo}, DryRun: true}); err != nil {
+	if err := trust.RunApply(t.Context(), s, trust.ApplyOptions{Targets: []string{linkRepo}, DryRun: true}); err != nil {
 		t.Fatalf("dry-run apply failed: %v", err)
 	}
 	if strings.Contains(out.String(), "would trust in ") {
@@ -290,14 +290,14 @@ func TestTrustHandlesNullTrustedLists(t *testing.T) {
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
-	err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, Check: true})
+	err := trust.RunCheck(t.Context(), s, trust.CheckOptions{Targets: []string{folder}})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected untrusted exit 1 on null lists, got %v", err)
 	}
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}}); err != nil {
+	if err := trust.RunApply(t.Context(), s, trust.ApplyOptions{Targets: []string{folder}}); err != nil {
 		t.Fatalf("expected trust apply to repair null lists, got %v", err)
 	}
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{folder}, Check: true}); err != nil {
+	if err := trust.RunCheck(t.Context(), s, trust.CheckOptions{Targets: []string{folder}}); err != nil {
 		t.Fatalf("expected check pass after repairing null lists, got %v", err)
 	}
 }
@@ -355,7 +355,7 @@ func TestTrustAgyRegistryOriginsAndRefusals(t *testing.T) {
 		},
 	}
 
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{"all"}}); err != nil {
+	if err := trust.RunApply(t.Context(), s, trust.ApplyOptions{Targets: []string{"all"}}); err != nil {
 		t.Fatalf("trust all failed: %v", err)
 	}
 	if !strings.Contains(out.String(), "skipped (origin is not a github.com repository of trust.github_owners)") {
@@ -379,17 +379,12 @@ func TestTrustAgyRegistryOriginsAndRefusals(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(registry, "broken.json"), []byte("{bad"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{"all"}}); err == nil {
+	if err := trust.RunApply(t.Context(), s, trust.ApplyOptions{Targets: []string{"all"}}); err == nil {
 		t.Fatal("expected error for malformed registry JSON")
 	}
 
-	// --check combined with --dry-run returns UsageError.
-	if _, ok := errors.AsType[*errs.UsageError](trust.Run(t.Context(), s, trust.Options{Check: true, DryRun: true})); !ok {
-		t.Fatal("expected UsageError for --check --dry-run")
-	}
-
 	// Trusting parent of $HOME fails closed.
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{filepath.Dir(home)}}); err == nil || !strings.Contains(err.Error(), "home directory") {
+	if err := trust.RunApply(t.Context(), s, trust.ApplyOptions{Targets: []string{filepath.Dir(home)}}); err == nil || !strings.Contains(err.Error(), "home directory") {
 		t.Fatalf("expected refusal trusting parent of HOME, got %v", err)
 	}
 
@@ -402,7 +397,7 @@ func TestTrustAgyRegistryOriginsAndRefusals(t *testing.T) {
 			return runner.CommandResult{}, context.Canceled
 		},
 	}
-	if err := trust.Run(ctx, s, trust.Options{Targets: []string{"all"}}); !errors.Is(err, context.Canceled) {
+	if err := trust.RunApply(ctx, s, trust.ApplyOptions{Targets: []string{"all"}}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }
@@ -430,7 +425,7 @@ func TestTrustCheckReportsMissingAgyProjects(t *testing.T) {
 	var out bytes.Buffer
 	s := app.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
-	err := trust.Run(t.Context(), s, trust.Options{Targets: []string{repoDir}, Check: true, AsJSON: true})
+	err := trust.RunCheck(t.Context(), s, trust.CheckOptions{Targets: []string{repoDir}, AsJSON: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected check exit 1 for unregistered agy project, got %v (out=%s)", err, out.String())
 	}
@@ -439,11 +434,64 @@ func TestTrustCheckReportsMissingAgyProjects(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{repoDir}}); err != nil {
+	if err := trust.RunApply(t.Context(), s, trust.ApplyOptions{Targets: []string{repoDir}}); err != nil {
 		t.Fatalf("trust apply failed: %v", err)
 	}
 	out.Reset()
-	if err := trust.Run(t.Context(), s, trust.Options{Targets: []string{repoDir}, Check: true, AsJSON: true}); err != nil {
+	if err := trust.RunCheck(t.Context(), s, trust.CheckOptions{Targets: []string{repoDir}, AsJSON: true}); err != nil {
 		t.Fatalf("expected check pass after apply, got %v (out=%s)", err, out.String())
+	}
+}
+
+func TestTrustTwoPhaseSecondaryGitFolderAndNonBoolPi(t *testing.T) {
+	t.Parallel()
+	home := fsx.EvalReal(t.TempDir())
+	folder := filepath.Join(home, "proj")
+	gitFolder := filepath.Join(home, "proj-git")
+	registry := filepath.Join(home, ".gemini", "config", "projects")
+	for _, d := range []string{
+		folder,
+		gitFolder,
+		registry,
+		filepath.Join(home, ".gemini", "antigravity-cli"),
+		filepath.Join(home, ".pi", "agent"),
+	} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agyFile := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+	if err := os.WriteFile(agyFile, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Non-boolean Pi entry must fail two-phase apply before mutating agy settings.json.
+	if err := os.WriteFile(filepath.Join(home, ".pi", "agent", "trust.json"), []byte(`{"/x":"yes"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	if err := trust.RunApply(t.Context(), s, trust.ApplyOptions{Targets: []string{folder}}); err == nil {
+		t.Fatal("expected error for non-bool Pi trust entry")
+	}
+	afterAgy, err := os.ReadFile(agyFile)
+	if err != nil || string(afterAgy) != "{}\n" {
+		t.Fatalf("two-phase apply mutated agy settings.json on Pi error: %q (%v)", afterAgy, err)
+	}
+
+	// Both entry.folderUri and entry.gitFolder.folderUri must be audited, and forbidden secondary path returned as primary.
+	bothJSON := `{"id":"local-both","name":"both","projectResources":{"resources":[{"folderUri":"file://` + folder + `","gitFolder":{"folderUri":"file://` + home + `"}}]}}` + "\n"
+	if err := os.WriteFile(filepath.Join(registry, "local-both.json"), []byte(bothJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".pi", "agent", "trust.json"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	audit, err := trust.Audit(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(audit.Projects) != 1 || audit.Projects[0].Status != "forbidden" || audit.Projects[0].Path != home {
+		t.Fatalf("expected forbidden secondary gitFolder returned as primary, got %+v", audit.Projects)
 	}
 }

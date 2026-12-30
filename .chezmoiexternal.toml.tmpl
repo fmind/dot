@@ -1,6 +1,6 @@
 # Docs: https://www.chezmoi.io/reference/special-files/chezmoiexternal-format/
-# Pin fmind/theme to one release commit with SHA-256 checksums (`mise run upgrade` advances to the latest vX.Y.Z tag via .mise/tasks/_pin-theme.py,
-# and verifies inline copies in configs that cannot include external files).
+# Pin fmind/theme to one release commit with SHA-256 checksums (`mise run upgrade` advances to the latest vX.Y.Z tag,
+# and `TestOnlineThemeBlocks` verifies inline copies in configs that cannot include external files).
 {{ $rev := "f82f404e62f1962774f6062536b0fa459624774b" }}
 
 # Single fmind/theme tarball supplies DESIGN.md, renderer files, and symlinked tool themes.

@@ -125,23 +125,35 @@ func TestGitIdentityAndPersonalOverridePrecedence(t *testing.T) {
 		if res := testkit.Run(t, testkit.RunOpts{Env: env}, git, "init", "-q", repo); res.ExitCode != 0 {
 			t.Fatalf("git init %s failed: %s", repo, res.Stderr)
 		}
+		res := testkit.Run(t, testkit.RunOpts{Env: env}, git, "-C", repo, "config", "--list", "-z")
+		if res.ExitCode != 0 {
+			t.Fatalf("%s git config --list -z failed (%d): %s", tc.dir, res.ExitCode, res.Stderr)
+		}
+		got := make(map[string]string)
+		for entry := range strings.SplitSeq(res.Stdout, "\x00") {
+			if k, v, ok := strings.Cut(entry, "\n"); ok {
+				got[strings.ToLower(k)] = v
+			}
+		}
 		for _, kv := range []struct {
 			k, want string
-			isPath  bool
 		}{
-			{"user.email", tc.email, false},
-			{"user.name", tc.name, false},
-			{"user.signingkey", tc.key, true},
-			{"gpg.ssh.allowedSignersFile", tc.signers, true},
+			{"user.email", tc.email},
+			{"user.name", tc.name},
 		} {
-			args := []string{"-C", repo, "config"}
-			if kv.isPath {
-				args = append(args, "--type=path")
+			if val := got[strings.ToLower(kv.k)]; val != kv.want {
+				t.Fatalf("%s %s = %q, want %q", tc.dir, kv.k, val, kv.want)
 			}
-			args = append(args, kv.k)
-			res := testkit.Run(t, testkit.RunOpts{Env: env}, git, args...)
-			if res.ExitCode != 0 || strings.TrimSpace(res.Stdout) != kv.want {
-				t.Fatalf("%s %s = %q (exit %d), want %q", tc.dir, kv.k, strings.TrimSpace(res.Stdout), res.ExitCode, kv.want)
+		}
+		for _, kv := range []struct {
+			k, want string
+		}{
+			{"user.signingkey", tc.key},
+			{"gpg.ssh.allowedSignersFile", tc.signers},
+		} {
+			pathRes := testkit.Run(t, testkit.RunOpts{Env: env}, git, "-C", repo, "config", "--type=path", kv.k)
+			if pathRes.ExitCode != 0 || strings.TrimSpace(pathRes.Stdout) != kv.want {
+				t.Fatalf("%s %s = %q (exit %d), want %q", tc.dir, kv.k, strings.TrimSpace(pathRes.Stdout), pathRes.ExitCode, kv.want)
 			}
 		}
 	}
@@ -213,16 +225,78 @@ func TestGitConfigDefaultsAndTooling(t *testing.T) {
 	}
 }
 
+func TestGlobalGitIgnoreLocalAgentFiles(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	git := testkit.RequireNativeBinary(t, "git")
+	tmp := t.TempDir()
+	home := filepath.Join(tmp, "home")
+	repo := filepath.Join(tmp, "repo")
+	ignorePath := filepath.Join(home, ".config", "git", "ignore")
+	testkit.CopyFile(t, filepath.Join(root, "dot_config/git/ignore"), ignorePath)
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := testkit.BaseEnv(t, home, "GIT_CONFIG_GLOBAL="+filepath.Join(home, ".gitconfig"), "GIT_CONFIG_NOSYSTEM=1")
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res := testkit.Run(t, testkit.RunOpts{Env: env, Timeout: 10 * time.Second}, git, "init", "-q", repo); res.ExitCode != 0 {
+		t.Fatalf("git init failed: %s", res.Stderr)
+	}
+	for _, rel := range []string{
+		"AGENTS.md",
+		".agents/LOCAL.md",
+		".agents/skills/local-demo/SKILL.md",
+		".agents/skills/shared/SKILL.md",
+	} {
+		p := filepath.Join(repo, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("test\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	extSkill := filepath.Join(tmp, "ext-skill")
+	if err := os.MkdirAll(extSkill, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(extSkill, filepath.Join(repo, ".agents/skills/local-link")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, wantIgnored := range []string{
+		".agents/LOCAL.md",
+		".agents/skills/local-demo/SKILL.md",
+		".agents/skills/local-link",
+	} {
+		res := testkit.Run(t, testkit.RunOpts{Dir: repo, Env: env, Timeout: 10 * time.Second}, git, "check-ignore", "-q", wantIgnored)
+		if res.ExitCode != 0 {
+			t.Fatalf("expected %s to be globally gitignored (exit %d): %s", wantIgnored, res.ExitCode, res.Stderr)
+		}
+	}
+	for _, wantTracked := range []string{
+		"AGENTS.md",
+		".agents/skills/shared/SKILL.md",
+	} {
+		res := testkit.Run(t, testkit.RunOpts{Dir: repo, Env: env, Timeout: 10 * time.Second}, git, "check-ignore", "-q", wantTracked)
+		if res.ExitCode != 1 {
+			t.Fatalf("expected %s not to be gitignored (exit %d): %s", wantTracked, res.ExitCode, res.Stderr)
+		}
+	}
+}
+
 func TestChezmoiTOMLPreservesHostLocalDataOverrides(t *testing.T) {
 	t.Parallel()
 	h := newHarnessEnv(t)
-	copyFile(t, filepath.Join(testkit.RepoRoot(t), ".chezmoi.toml.tmpl"), filepath.Join(h.source, ".chezmoi.toml.tmpl"))
+	testkit.CopyFile(t, filepath.Join(testkit.RepoRoot(t), ".chezmoi.toml.tmpl"), filepath.Join(h.source, ".chezmoi.toml.tmpl"))
 	if err := os.WriteFile(h.config, []byte("[data]\ngit_name = \"Ada\"\ngit_email = \"ada@work.example\"\ngit_personal_email = \"ada@personal.example\"\ngit_personal_name = \"Ada (Personal)\"\ngit_personal_signing_key = \"~/.ssh/id_ed25519_signing_fmind\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	env := []string{"HOME=" + h.home, "PATH=" + os.Getenv("PATH")}
 	testkit.RunChezmoi(t, h.source, h.config, "", env, "init", "--promptDefaults", "--config-path", h.config, "--persistent-state", filepath.Join(h.home, "state.boltdb"))
-	parsed := readTOMLMap(t, h.config)
+	parsed := testkit.ReadTOMLMap(t, h.config)
 	data, _ := parsed["data"].(map[string]any)
 	if data["git_personal_name"] != "Ada (Personal)" || data["git_personal_signing_key"] != "~/.ssh/id_ed25519_signing_fmind" {
 		t.Fatalf("unexpected data map: %v", data)
@@ -239,7 +313,7 @@ func TestDotHooksPassSourcePathLiterallyDuringApply(t *testing.T) {
 		if err := os.MkdirAll(source, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		copyFile(t, filepath.Join(testkit.RepoRoot(t), "run_after_dot-sync.sh"), filepath.Join(source, "run_after_dot-sync.sh"))
+		testkit.CopyFile(t, filepath.Join(testkit.RepoRoot(t), "run_after_dot-sync.sh"), filepath.Join(source, "run_after_dot-sync.sh"))
 		if err := os.Chmod(filepath.Join(source, "run_after_dot-sync.sh"), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -338,7 +412,7 @@ func TestAgentPTYPagerAndSearchHygiene(t *testing.T) {
 		}
 	}
 
-	copyFile(t, filepath.Join(root, ".chezmoi.toml.tmpl"), filepath.Join(h.source, ".chezmoi.toml.tmpl"))
+	testkit.CopyFile(t, filepath.Join(root, ".chezmoi.toml.tmpl"), filepath.Join(h.source, ".chezmoi.toml.tmpl"))
 	testkit.RunChezmoi(t, h.source, h.config, "", testkit.BaseEnv(t, h.home), "init", "--promptDefaults", "--config-path", h.config, "--persistent-state", filepath.Join(h.home, "state.boltdb"))
 	cfgBytes, err := os.ReadFile(h.config)
 	if err != nil {
@@ -350,21 +424,65 @@ func TestAgentPTYPagerAndSearchHygiene(t *testing.T) {
 	}
 
 	nvimTTY := filepath.Join(root, "dot_local/bin/executable_nvim-tty")
-	nvimRes := testkit.Run(t, testkit.RunOpts{Env: []string{"HOME=" + h.home, "PATH=/usr/bin:/bin", "TERM=dumb"}}, "sh", nvimTTY, "file.txt")
+	deltaTTY := filepath.Join(root, "dot_local/bin/executable_delta-tty")
+	stubs := filepath.Join(h.home, "stubs")
+	testkit.WriteExecutable(t, filepath.Join(stubs, "nvim"), "#!/bin/sh\nprintf 'NVIM:%s\\n' \"$*\"\n", 0o755)
+	testkit.WriteExecutable(t, filepath.Join(stubs, "delta"), "#!/bin/sh\nprintf 'DELTA:%s|' \"$*\"\ncat\n", 0o755)
+
+	// Non-TTY execution must bail out for nvim-tty and fall back to cat for delta-tty even with stubs on PATH.
+	pipePath := stubs + string(os.PathListSeparator) + "/usr/bin:/bin"
+	nvimRes := testkit.Run(t, testkit.RunOpts{Env: []string{"HOME=" + h.home, "PATH=" + pipePath, "TERM=xterm-256color"}}, "sh", nvimTTY, "file.txt")
 	if nvimRes.ExitCode != 1 || !strings.Contains(nvimRes.Stderr, "no interactive terminal") {
-		t.Fatalf("nvim-tty with TERM=dumb = %+v, want exit 1", nvimRes)
+		t.Fatalf("nvim-tty without PTY = %+v, want exit 1", nvimRes)
+	}
+	sampleDiff := "--- a/f\n+++ b/f\n@@ -1 +1 @@\n-old\n+new\n"
+	pipeDelta := testkit.Run(t, testkit.RunOpts{Env: []string{"HOME=" + h.home, "PATH=" + pipePath, "TERM=xterm-256color"}, Stdin: sampleDiff}, "sh", deltaTTY)
+	if pipeDelta.ExitCode != 0 || pipeDelta.Stdout != sampleDiff {
+		t.Fatalf("delta-tty without PTY = (exit=%d out=%q err=%q), want verbatim stdin", pipeDelta.ExitCode, pipeDelta.Stdout, pipeDelta.Stderr)
 	}
 
-	deltaTTY := filepath.Join(root, "dot_local/bin/executable_delta-tty")
-	sampleDiff := "--- a/f\n+++ b/f\n@@ -1 +1 @@\n-old\n+new\n"
-	for _, extraEnv := range [][]string{
-		{"TERM=dumb"},
-		{"TERM=xterm-256color", "PAGER=cat"},
+	// Real PTY helper verifies interactive exec paths and every TERM/PAGER/missing-delta bailout gate.
+	runPTY := func(mode string, extraEnv []string, args ...string) testkit.Result {
+		t.Helper()
+		env := append([]string{"HOME=" + h.home}, extraEnv...)
+		opts := testkit.PTYOpts{Env: env, Timeout: 10 * time.Second}
+		if mode != "nvim" {
+			opts.Stdin = sampleDiff
+			opts.PipeIn = true
+		}
+		return testkit.RunPTY(t, opts, args[0], args[1:]...)
+	}
+
+	if r := runPTY("nvim", []string{"PATH=" + pipePath, "TERM=xterm-256color"}, "/bin/sh", nvimTTY, "a.txt", "b.txt"); r.ExitCode != 0 || strings.TrimSpace(r.Stdout) != "NVIM:a.txt b.txt" {
+		t.Fatalf("nvim-tty on real PTY failed: %+v", r)
+	}
+	if r := runPTY("nvim", []string{"PATH=" + pipePath, "TERM=dumb"}, "/bin/sh", nvimTTY, "a.txt"); r.ExitCode != 1 || !strings.Contains(r.Stdout, "no interactive terminal") {
+		t.Fatalf("nvim-tty on TERM=dumb PTY should exit 1: %+v", r)
+	}
+
+	noDeltaBin := filepath.Join(h.home, "no-delta")
+	if err := os.MkdirAll(noDeltaBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	catBin := testkit.RequireNativeBinary(t, "cat")
+	if err := os.Symlink(catBin, filepath.Join(noDeltaBin, "cat")); err != nil {
+		t.Fatal(err)
+	}
+	if r := runPTY("delta", []string{"PATH=" + pipePath, "TERM=xterm-256color"}, "/bin/sh", deltaTTY, "--dark"); r.ExitCode != 0 || r.Stdout != "DELTA:--paging=never --dark|"+sampleDiff {
+		t.Fatalf("delta-tty on real PTY failed: %+v", r)
+	}
+	for _, tc := range []struct {
+		name string
+		env  []string
+	}{
+		{"term-dumb", []string{"PATH=" + pipePath, "TERM=dumb"}},
+		{"pager-cat", []string{"PATH=" + pipePath, "TERM=xterm-256color", "PAGER=cat"}},
+		{"git-pager-cat", []string{"PATH=" + pipePath, "TERM=xterm-256color", "GIT_PAGER=cat"}},
+		{"missing-delta", []string{"PATH=" + noDeltaBin, "TERM=xterm-256color"}},
 	} {
-		env := append([]string{"HOME=" + h.home, "PATH=/usr/bin:/bin"}, extraEnv...)
-		res := testkit.Run(t, testkit.RunOpts{Env: env, Stdin: sampleDiff}, "sh", deltaTTY)
-		if res.ExitCode != 0 || res.Stdout != sampleDiff {
-			t.Fatalf("delta-tty %v = (exit=%d out=%q err=%q), want verbatim stdin", extraEnv, res.ExitCode, res.Stdout, res.Stderr)
+		r := runPTY("delta", tc.env, "/bin/sh", deltaTTY, "--dark")
+		if r.ExitCode != 0 || r.Stdout != sampleDiff {
+			t.Fatalf("delta-tty PTY bailout %s = (exit=%d out=%q err=%q), want verbatim stdin", tc.name, r.ExitCode, r.Stdout, r.Stderr)
 		}
 	}
 }

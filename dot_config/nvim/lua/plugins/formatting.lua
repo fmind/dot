@@ -33,6 +33,8 @@ return {
       for _, filetype in ipairs(tofu_filetypes) do
         opts.formatters_by_ft[filetype] = { "tofu_fmt" }
       end
+      -- Match repo and lefthook shfmt simplify mode (-s) while keeping upstream indentation logic.
+      opts.formatters.shfmt = { prepend_args = { "-s" } }
       return opts
     end,
   },

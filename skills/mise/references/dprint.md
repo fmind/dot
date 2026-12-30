@@ -9,28 +9,23 @@ Format JSON, Markdown, TOML, and YAML with `dprint`. Go uses [golangci-lint fmt]
 
 ## Configuration & Commands
 
-Copy [dprint.jsonc](../templates/dprint.jsonc) to the repo root (or `.config/dprint.jsonc`) and never rely on global fallback config in gates.
+Copy [dprint.jsonc.template](../templates/dprint.jsonc.template) to `dprint.jsonc` at the repo root (or `.config/dprint.jsonc`).
 
-```toml
-[tasks.format]
-run = ["dprint fmt --allow-no-files"]
+Populate checksum-pinned plugins on bootstrap, and never rely on global fallback config in gates.
 
-[tasks.check]
-run = ["dprint check"]
-```
+Task wiring lives in [repo-core.toml](../templates/repo-core.toml), and staged hooks live in [lefthook.yml](../../git-delivery/templates/lefthook.yml).
 
-```yaml
-# lefthook.yml pre-commit format group job (with glob_matcher: doublestar)
-- name: docs and configs
-  glob: "**/*.{json,jsonc,md,toml,yaml,yml}"
-  run: dprint fmt --allow-no-files -- {staged_files}
-  stage_fixed: true
+```bash
+dprint config add --checksum --minimum-dependency-age P2D \
+  npm:dprint-plugin-yaml npm:@dprint/json npm:@dprint/markdown npm:@dprint/toml
+dprint fmt --allow-no-files
+dprint check
 ```
 
 ## Gotchas
 
-- **Pin `npm:` plugin checksums**: Prefer `npm:@dprint/markdown@<version>@<sha256>` over unhashed specifiers or `.wasm` URLs.
-- **Update safely**: Preview updates via `dprint config update --dry-run` with `--minimum-dependency-age`.
+- **Pin `npm:` plugin checksums**: Always pass `--checksum` so `dprint.jsonc` records `@<version>@<sha256>` instead of unhashed specifiers or `.wasm` URLs.
+- **Update safely**: Preview updates via `dprint config update --dry-run` with `--minimum-dependency-age P2D`.
 - **Bound remote plugins**: Restrict downloads using `DPRINT_AUTO_INSTALL` and `DPRINT_ALLOWED_HOSTS`.
-- **Markdown wrapping**: Set `markdown.textWrap: "never"` so scannable lines stay intact, and set `"list.indentKind": "pythonMarkdown"` on Zensical sites.
-- **Excludes**: Ignore generated locks and `claims/` in `excludes` (`DPRINT_GLOBAL_GITIGNORE=1` handles global ignores), and pass `--allow-no-files` in hooks.
+- **Markdown wrapping**: Keep `markdown.textWrap: "never"` from [dprint.jsonc.template](../templates/dprint.jsonc.template) so diffs stay line-scoped.
+- **Excludes and hooks**: Keep generated locks in `excludes` (adding `"claims/"` if used) and pass `--allow-no-files` in hooks.

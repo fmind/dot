@@ -5,7 +5,7 @@ description: "Reconcile configured provider logins, OAuth scopes, one-off grants
 
 # Workstation Authentication
 
-`README.md` lists commands, `dot login --help` owns flags, [auth-status](auth-status/GUIDE.md) owns probes and expiry, and [isolation](isolation.md) owns account isolation.
+`README.md` lists commands, `dot login --help` owns flags, [auth-status](auth-status.md) owns probes and expiry, and [isolation](isolation.md) owns account isolation.
 
 ## Login Order and Bootstrap
 
@@ -26,22 +26,21 @@ gcloud services enable drive.googleapis.com docs.googleapis.com sheets.googleapi
 - **50-scope hard limit**: Google's consent screen hangs above 50 scopes, so `dot login workspace` bundles [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) scopes and rejects >50 total.
 - **Extra scopes**: Set `auth.workspace.extra_scopes` for persistent additions.
 - **Temporary grants**: Pass `--grant <scope>` once, then revert via `dot login workspace --force` or `dot login github`.
-- **Forbidden scopes**: [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) blocks enterprise-admin GitHub scopes, `https://mail.google.com/`, `cloud-platform`, and `gmail.settings.sharing`.
+- **Forbidden scopes**: [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) blocks high-risk enterprise-admin GitHub and over-broad Workspace scopes.
 
 ## GCP ADC
 
-- `dot login gcp` requests `GCPADCScopes` from [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go) to keep BigQuery, Cloud SQL, and logging scopes bundled.
+- `dot login gcp` requests the bundled ADC scopes from [`policy.go`](https://github.com/fmind/dot/blob/main/dot/internal/policy/policy.go).
 - Unset `GOOGLE_APPLICATION_CREDENTIALS` before updating ADC, and rerun `dot login gcp --force` if `gcloud auth login --update-adc` overwrites scopes.
 
 ## Scoped Credentials
 
-Use `dot secret` for scoped runtime secrets:
+Standardize scoped runtime secrets on [fnox](../../mise/references/fnox.md):
 
-- **Isolated injection**: `dot secret exec NAME [NAME...] -- COMMAND` (or `NAME COMMAND`) reads env first, then non-symlink files under `~/.config/dot/secrets/`.
-- **File rules**: Secret files require `0600` or `0400` mode inside `0700` `~/.config/dot/secrets/` (`<= 64 KiB`).
-- **Child-only scope**: Secret values are passed only to the child process.
-- **Subcommands and codes**: See [daily-workflows](daily-workflows.md) for `secret` (`check`, `delete`, `exec`, `list`, `set`) and exit codes (`dot secret` rejects `UV_PUBLISH_TOKEN`).
-- **Vault and Bitwarden**: Pass `vault login -` and `bw` secrets via stdin or `dot secret`, never `argv`.
+- **Isolated injection**: Use `fnox exec --non-interactive --only KEY -- COMMAND` so unrelated secrets never resolve and values pass only to the child process.
+- **No raw exports**: Never run `fnox get`, `fnox env`, `fnox export`, or `fnox edit` in agent runs, and keep `~/.config/fnox/` and `fnox.local.toml` human-only.
+- **Legacy `dot secret` (retiring)**: Keep `dot secret exec NAME -- COMMAND` (`~/.config/dot/secrets/`, `0600`/`0400` in `0700`, `<= 64 KiB`) only for unmigrated keys until retirement.
+- **Vault and Bitwarden**: Pass `vault login -` and `bw` secrets via stdin or `fnox exec`, never `argv`.
 - **Brain credentials**: Store [bf](../../bf/SKILL.md) credentials in `0600` files under `0700` `~/.config/bf/credentials/`.
 
 ## Commit Signing

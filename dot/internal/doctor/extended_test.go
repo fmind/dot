@@ -19,13 +19,11 @@ import (
 )
 
 func TestDoctorExtendedChecksAndOnlyFilter(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	if resolved, err := filepath.EvalSymlinks(home); err == nil {
 		home = resolved
 	}
-	t.Setenv("HOME", home)
-	t.Setenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "")
-	t.Setenv("SONARQUBE_CLI_KEYCHAIN_FILE", "")
 
 	// Expanded optional secret file with insecure permissions.
 	writeFileMode(t, filepath.Join(home, ".config/gh/hosts.yml"), "github.com: {}\n", 0o644)
@@ -34,9 +32,9 @@ func TestDoctorExtendedChecksAndOnlyFilter(t *testing.T) {
 	writeFileMode(t, sigKey, "key\n", 0o600)
 	writeFileMode(t, sigKey+".pub", "pub\n", 0o600)
 
-	// Fake chezmoi source with drifted Antigravity security floor.
+	// Fake chezmoi source with drifted Antigravity security floor (custom filename proves metadata-driven detection).
 	src := filepath.Join(home, "chezmoi-src")
-	writeFileMode(t, filepath.Join(src, "configs/antigravity-settings.json"), `{"target":"~/.gemini/antigravity-cli/settings.json","mode":"0600","managed":{"permissions":{"deny":["read_file(.env)"]}}}`, 0o600)
+	writeFileMode(t, filepath.Join(src, "configs/custom-floor.json"), `{"target":"~/.gemini/antigravity-cli/settings.json","mode":"0600","managed":{"permissions":{"deny":"${builtin:antigravity-deny}"}}}`, 0o600)
 	writeFileMode(t, filepath.Join(home, ".gemini/antigravity-cli/settings.json"), `{"trustedWorkspaces":["`+home+`"]}`, 0o600)
 
 	// Global context budget exceeded.
@@ -45,6 +43,7 @@ func TestDoctorExtendedChecksAndOnlyFilter(t *testing.T) {
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
+	s.Env = []string{"HOME=" + home}
 	s.Runner = &testkit.FakeRunner{
 		WhichFn: func(name string) (string, bool) {
 			return "/usr/bin/" + name, name == "chezmoi" || name == "git"
@@ -112,11 +111,11 @@ func TestDoctorExtendedChecksAndOnlyFilter(t *testing.T) {
 }
 
 func TestDoctorTrustHygieneNonLocalForbiddenProjectHint(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	if resolved, err := filepath.EvalSymlinks(home); err == nil {
 		home = resolved
 	}
-	t.Setenv("HOME", home)
 	writeFileMode(t, filepath.Join(home, ".gemini/antigravity-cli/settings.json"), `{"trustedWorkspaces":[]}`, 0o600)
 	cloudProj := `{"id":"cloud-bad","name":"Cloud","projectResources":{"resources":[{"folderUri":"file://` + home + `"}]}}`
 	writeFileMode(t, filepath.Join(home, ".gemini/config/projects/cloud-bad.json"), cloudProj, 0o600)
@@ -124,6 +123,7 @@ func TestDoctorTrustHygieneNonLocalForbiddenProjectHint(t *testing.T) {
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
+	s.Env = []string{"HOME=" + home}
 	err := doctor.Run(t.Context(), s, doctor.Options{Only: []string{"agents"}, AsJSON: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected SilentExitError(1), got %v", err)
@@ -140,31 +140,23 @@ func TestDoctorTrustHygieneNonLocalForbiddenProjectHint(t *testing.T) {
 	}
 }
 
-func TestDoctorGitSigningMissingAndNonSecuritySyncWarnAndHeadroomDetails(t *testing.T) {
+func TestDoctorGitSigningMissingAndNonSecuritySyncWarn(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	if resolved, err := filepath.EvalSymlinks(home); err == nil {
 		home = resolved
 	}
-	t.Setenv("HOME", home)
-	t.Setenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "")
-	t.Setenv("SONARQUBE_CLI_KEYCHAIN_FILE", "")
-	t.Setenv("MISE_DATA_DIR", filepath.Join(home, ".local/share/mise"))
-	t.Setenv("UV_CACHE_DIR", filepath.Join(home, ".cache/uv"))
-	t.Setenv("GOMODCACHE", filepath.Join(home, "go/pkg/mod"))
-	t.Setenv("GOCACHE", filepath.Join(home, ".cache/go-build"))
 
 	src := filepath.Join(home, "chezmoi-src")
 	writeFileMode(t, filepath.Join(src, "configs/pi-settings.json"), `{"target":"~/.pi/agent/settings.json","mode":"0600","managed":{"theme":"fmind"}}`, 0o600)
-	writeFileMode(t, filepath.Join(home, ".local/share/mise/installs/node/20.0.0/bin/node"), "bin", 0o700)
-	writeFileMode(t, filepath.Join(home, ".gemini/antigravity-cli/brain/s1/note.md"), "hi", 0o600)
-	writeFileMode(t, filepath.Join(home, ".gemini/antigravity-cli/brain/s2/note.md"), "hi", 0o600)
 
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
+	s.Env = []string{"HOME=" + home}
 	s.Runner = &testkit.FakeRunner{
 		WhichFn: func(name string) (string, bool) {
-			return "/usr/bin/" + name, name == "chezmoi" || name == "git" || name == "mise"
+			return "/usr/bin/" + name, name == "chezmoi" || name == "git"
 		},
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			switch filepath.Base(args[0]) {
@@ -173,11 +165,6 @@ func TestDoctorGitSigningMissingAndNonSecuritySyncWarnAndHeadroomDetails(t *test
 			case "git":
 				if slices.Contains(args, "--get-regexp") {
 					return runner.CommandResult{Stdout: "gpg.format ssh\ncommit.gpgsign true\nuser.signingkey ~/.ssh/missing_key\n"}, nil
-				}
-				return runner.CommandResult{}, nil
-			case "mise":
-				if slices.Contains(args, "--prunable") {
-					return runner.CommandResult{Stdout: "node 20.0.0\npython 3.13.0\n"}, nil
 				}
 				return runner.CommandResult{}, nil
 			default:
@@ -199,37 +186,14 @@ func TestDoctorGitSigningMissingAndNonSecuritySyncWarnAndHeadroomDetails(t *test
 	if c, ok := findCheck(doc.Checks, "sync", "config-sync"); !ok || c.Status != "warn" || c.Condition != "drifted" {
 		t.Fatalf("expected non-security config-sync warn/drifted, got %+v (%v)", c, ok)
 	}
-
-	out.Reset()
-	_ = doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Details: true, AsJSON: true})
-	var hd struct {
-		Caches []doctor.CacheUsage `json:"caches"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &hd); err != nil {
-		t.Fatal(err)
-	}
-	var sawPrunable, sawSessions bool
-	for _, c := range hd.Caches {
-		if c.Name == "mise-installs" && c.Details == "2 prunable" {
-			sawPrunable = true
-		}
-		if c.Name == "agy-data" && c.Details == "2 sessions" {
-			sawSessions = true
-		}
-	}
-	if !sawPrunable || !sawSessions {
-		t.Fatalf("expected mise-installs prunable and agy-data sessions details in %+v", hd.Caches)
-	}
 }
 
 func TestDoctorBFCredentialsDir(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	if resolved, err := filepath.EvalSymlinks(home); err == nil {
 		home = resolved
 	}
-	t.Setenv("HOME", home)
-	t.Setenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "")
-	t.Setenv("SONARQUBE_CLI_KEYCHAIN_FILE", "")
 
 	bfDir := filepath.Join(home, ".config/bf/credentials")
 	if err := os.MkdirAll(filepath.Join(bfDir, "nested"), 0o700); err != nil {
@@ -243,6 +207,7 @@ func TestDoctorBFCredentialsDir(t *testing.T) {
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
+	s.Env = []string{"HOME=" + home}
 
 	// 0700 directory with 0600 file and nested subdir passes.
 	_ = doctor.Run(t.Context(), s, doctor.Options{Only: []string{"secrets"}, AsJSON: true})
@@ -278,14 +243,12 @@ func TestDoctorBFCredentialsDir(t *testing.T) {
 }
 
 func TestDoctorOnlyAuthProbesWithoutDeep(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
-	t.Setenv("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", "")
-	t.Setenv("CLOUDSDK_AUTH_ACCESS_TOKEN", "")
 	var out, errBuf bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &errBuf)
 	s.Home = home
+	s.Env = []string{"HOME=" + home}
 	var mu sync.Mutex
 	var probed []string
 	s.Runner = &testkit.FakeRunner{
@@ -338,6 +301,7 @@ func TestDoctorOnlyAuthProbesWithoutDeep(t *testing.T) {
 }
 
 func TestDoctorChezmoiSourceSingleProbeAndEnvOverride(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	if resolved, err := filepath.EvalSymlinks(home); err == nil {
 		home = resolved
@@ -347,11 +311,11 @@ func TestDoctorChezmoiSourceSingleProbeAndEnvOverride(t *testing.T) {
 	writeFileMode(t, filepath.Join(home, ".pi/agent/settings.json"), `{"theme":"fmind"}`, 0o600)
 
 	// Unset CHEZMOI_SOURCE_DIR: sync + install together invoke `chezmoi source-path` exactly once.
-	t.Setenv("CHEZMOI_SOURCE_DIR", "")
 	probes := 0
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
+	s.Env = []string{"HOME=" + home}
 	s.Runner = &testkit.FakeRunner{
 		WhichFn: func(name string) (string, bool) { return "/usr/bin/" + name, name == "chezmoi" },
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
@@ -372,7 +336,7 @@ func TestDoctorChezmoiSourceSingleProbeAndEnvOverride(t *testing.T) {
 	// CHEZMOI_SOURCE_DIR overrides chezmoi source-path without invoking chezmoi.
 	envSrc := filepath.Join(home, "env-src")
 	writeFileMode(t, filepath.Join(envSrc, "configs/pi-settings.json"), `{"target":"~/.pi/agent/settings.json","mode":"0600","managed":{"theme":"other"}}`, 0o600)
-	t.Setenv("CHEZMOI_SOURCE_DIR", envSrc)
+	s.Env = []string{"HOME=" + home, "CHEZMOI_SOURCE_DIR=" + envSrc}
 	probes = 0
 	out.Reset()
 	if err := doctor.Run(t.Context(), s, doctor.Options{Only: []string{"sync", "install"}, AsJSON: true}); err != nil {
@@ -389,5 +353,35 @@ func TestDoctorChezmoiSourceSingleProbeAndEnvOverride(t *testing.T) {
 	}
 	if c, ok := findCheck(doc.Checks, "sync", "config-sync"); !ok || c.Status != "warn" || c.Condition != "drifted" {
 		t.Fatalf("expected config-sync warn/drifted from CHEZMOI_SOURCE_DIR, got %+v (%v)", c, ok)
+	}
+}
+
+func TestDoctorGitSigningLiteralOpenSSHKey(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	var out bytes.Buffer
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	s.Env = []string{"HOME=" + home}
+	s.Runner = &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) { return "/usr/bin/" + name, name == "git" },
+		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
+			if args[0] == "git" && slices.Contains(args, "--get-regexp") {
+				return runner.CommandResult{Stdout: "gpg.format ssh\ncommit.gpgsign true\nuser.signingkey ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey user@example.com\n"}, nil
+			}
+			return runner.CommandResult{}, nil
+		},
+	}
+	if err := doctor.Run(t.Context(), s, doctor.Options{Only: []string{"secrets"}, AsJSON: true}); err != nil {
+		t.Fatalf("doctor literal ssh signing key failed: %v\n%s", err, out.String())
+	}
+	var doc struct {
+		Checks []doctor.CheckResult `json:"checks"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := findCheck(doc.Checks, "secrets", "git-signing"); !ok || c.Status != "pass" || c.Condition != "healthy" {
+		t.Fatalf("expected literal OpenSSH git-signing pass/healthy, got %+v (%v)", c, ok)
 	}
 }

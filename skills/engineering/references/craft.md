@@ -1,9 +1,9 @@
 ---
 name: craft
-description: "Apply readable, token-efficient code and docs, Tier A/B library adoption floors, flat domain structure, and library maintenance."
+description: "Apply readable code craft, ast-grep invariants, Tier A/B library floors, library maintenance, and proof ladder."
 ---
 
-# Craft, Token Efficiency & Library Floors
+# Craft, Library Floors & Proof Ladder
 
 Write simple, fast code that humans and agents navigate cheaply.
 
@@ -12,22 +12,14 @@ Prefer stdlib when `<= 50-80` tested lines suffice, adopting maintained librarie
 ## Structure and Readability
 
 - **Flat domain structure**: Target `~500` LOC per module (`~750` in Go) with small branch and argument counts, mirroring production files cleanly in tests.
-- **Modern idioms first**: Use current language and stdlib features on the pinned toolchain instead of legacy packages or compatibility shims.
 - **Functional core, imperative shell**: Keep pure logic on immutable values and push HTTP, SQL, env, filesystem, and clocks behind narrow I/O interfaces.
 - **Skip speculative layering**: Avoid empty `services/`, `repositories/`, `interfaces/`, and hidden DI containers until real consumers earn them.
-- **Subtract before adding**: Fix root causes and delete dead branches or workarounds before layering new code that future agents will copy.
-
-## Token-Efficient Code and Docs
-
-Follow crisp prose rules (see [No AI Slop](https://gist.github.com/dexhorthy/4cc96f01be5b1208519e75dad250a948)).
-
-- **One-line doc contracts**: Put a single-line docstring or Godoc on public symbols, expanding only for non-obvious invariants, units, concurrency, or edge cases.
-- **Why-only comments**: Explain non-obvious rationale in short plain sentences without semicolons, and never narrate what the next line already says.
-- **Direct errors and compact tests**: Return or raise errors directly without ceremonial wrappers, using compact table-driven tests.
+- **One-line doc contracts**: Document public symbols in one line, expanding only for invariants or edge cases.
+- **Why-only comments**: Explain non-obvious rationale without narrating code.
 
 ## Library Adoption Floor
 
-Require every third-party dependency to clear its tier bar below unless justified in the manifest (`pyproject.toml` or `go.mod`). Reject heavy SDKs for 1 to 2 calls.
+Require every third-party dependency to clear its tier bar below unless justified in the manifest (`go.mod` or `pyproject.toml`). Reject heavy SDKs for 1 to 2 calls.
 
 | Criterion                | Tier A: Production Runtime                             | Tier B: Dev / Test Only                                        |
 | :----------------------- | :----------------------------------------------------- | :------------------------------------------------------------- |
@@ -40,5 +32,27 @@ Require every third-party dependency to clear its tier bar below unless justifie
 
 - **Zero import or init side effects**: Never read config, hit the network, create files, install signal handlers, or configure global loggers on import or `init()`.
 - **Zero process-wide I/O**: Never write to stdout, stderr, or process-wide default loggers inside reusable library packages.
-- **Minimal deps**: Prefer stdlib in libraries, isolate optional extras, and use stdlib assertions to keep downstream graphs clean.
-- **SemVer and releases**: Evolve additively in minors, mark deprecations statically (`@warnings.deprecated` or `// Deprecated:`), and publish notes on GitHub Releases.
+- **Minimal deps**: Prefer stdlib in libraries and keep SemVer changes additive.
+- **Deprecations and releases**: Mark deprecations statically (`// Deprecated:` or `@warnings.deprecated`) and publish notes on GitHub Releases.
+
+## Testing Discipline & Proof Ladder
+
+- **Real collaborators and literal expectations**: Prefer real parsers, temp dirs, embedded DBs, and local HTTP servers with hand-checked literals and shuffled runs.
+- **No wall-clock gates**: Synchronize concurrency with barriers or virtual clocks and prove complexity with counters or benchmarks.
+
+### Structural search and invariants (`ast-grep`)
+
+- **Always call `ast-grep`, never `sg`**: On Linux `/usr/bin/sg` is `newgrp`'s group launcher, so portable commands and scripts must invoke `ast-grep`.
+- **Match mode to task**: Use `ast-grep run -p '<pattern>' -l <lang>` for ad-hoc AST queries, `ast-grep outline` for symbol maps, and `ast-grep scan` plus `ast-grep test` with `sgconfig.yml` for repo invariant gates.
+- **Hold the custom-language boundary**: Keep `--custom-languages` at its default `ignore` on untrusted repos because `allow` or `trust` loads native shared libraries.
+- **Preview before rewriting**: Inspect matches with `--json` before passing `-U`/`--update-all`.
+
+```bash
+ast-grep run -p '$A && $A' -l go --json .
+ast-grep scan --config sgconfig.yml && ast-grep test --config sgconfig.yml
+```
+
+### Proof ladder
+
+- Claim only the highest proven rung with artifact ID, environment, command, and timestamp.
+- Rungs: `source-ready` -> `local-green` -> `exact-head-CI` -> `runtime-proven` -> `deployed` -> `release-published`.

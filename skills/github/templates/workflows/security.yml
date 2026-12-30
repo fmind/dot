@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
+# Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
+# Run `arbitre update --apply` during repo bootstrap to pin actions to commit SHAs.
+name: Security
+# Full-history secret scan plus weekly online dependency, workflow, and link audits.
+on:
+  schedule:
+    # Stagger Monday cron minutes across repos so online audits do not spike rate limits together.
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+permissions: {}
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: security
+  cancel-in-progress: true
+env:
+  GOTOOLCHAIN: local
+  MISE_LOCKED: "1"
+  MISE_LOCKED_VERIFY_PROVENANCE: "1"
+  UV_LOCKED: "1"
+jobs:
+  scan:
+    name: Full-history scan
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout complete history
+        id: checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install toolchain
+        id: setup
+        uses: jdx/mise-action@v5
+        with:
+          minimum_release_age: 2d
+          # Narrow to `--locked -- <subset>` if your repo installs heavy dev tools not needed here.
+          install_args: --locked
+          cache: false
+      - name: Scan complete Git history
+        run: betterleaks git --config .betterleaks.toml --include=history,merges,commit-messages,tag-messages --redact=100 --no-banner
+      - name: Run online security audit
+        # Run even if history scan fails so one finding never masks other weekly audits.
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mise run secure

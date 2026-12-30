@@ -1,0 +1,292 @@
+// Command <slug> provides <description>.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"runtime/debug"
+	"strings"
+	"syscall"
+	"unicode"
+
+	"github.com/urfave/cli/v3"
+	"golang.org/x/term"
+
+	"<import_path>"
+)
+
+const fallbackVersion = "dev"
+
+var (
+	// version is overridden at release build time via -X main.version={{.Version}}.
+	version    string
+	errSIGINT  = errors.New("interrupted by SIGINT")
+	errSIGTERM = errors.New("terminated by SIGTERM")
+)
+
+type errorEnvelope struct {
+	ErrorCode string `json:"error_code"`
+	Message   string `json:"message"`
+	Hint      string `json:"hint,omitempty"`
+}
+
+func effectiveVersion() string {
+	if version != "" {
+		return strings.TrimPrefix(version, "v")
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return strings.TrimPrefix(info.Main.Version, "v")
+	}
+	return fallbackVersion
+}
+
+func isTTY(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	return term.IsTerminal(int(f.Fd()))
+}
+
+func validateColorMode(v string) error {
+	switch v {
+	case "", "auto", "always", "never":
+		return nil
+	default:
+		return cli.Exit(fmt.Errorf("invalid --color value %q (expected auto, always, or never)", v), 2)
+	}
+}
+
+func useColor(w io.Writer, colorMode string, noColor bool) bool {
+	if noColor || colorMode == "never" {
+		return false
+	}
+	if colorMode == "always" {
+		return true
+	}
+	if os.Getenv("NO_COLOR") != "" {
+		return false
+	}
+	if v := os.Getenv("FORCE_COLOR"); v != "" && v != "0" {
+		return true
+	}
+	if v := os.Getenv("CLICOLOR_FORCE"); v != "" && v != "0" {
+		return true
+	}
+	if os.Getenv("CLICOLOR") == "0" || os.Getenv("TERM") == "dumb" {
+		return false
+	}
+	return isTTY(w)
+}
+
+func style(text, code string, enabled bool) string {
+	if !enabled || text == "" || code == "" {
+		return text
+	}
+	return "\x1b[" + code + "m" + text + "\x1b[0m"
+}
+
+func sanitizeTTY(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		switch {
+		case r == '\t' || r == '\n':
+			b.WriteRune(r)
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || unicode.Is(unicode.Cf, r):
+			continue
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func writeJSON(w io.Writer, v any) error {
+	var buf bytes.Buffer
+	var err error
+	if isTTY(w) && os.Getenv("TERM") != "dumb" {
+		err = json.MarshalWrite(&buf, v, json.Deterministic(true), jsontext.WithIndent("  "))
+	} else {
+		err = json.MarshalWrite(&buf, v, json.Deterministic(true))
+	}
+	if err != nil {
+		return fmt.Errorf("marshal json: %w", err)
+	}
+	buf.WriteByte('\n')
+	_, err = w.Write(buf.Bytes())
+	return err
+}
+
+func lineageString(c *cli.Command, name string) string {
+	for _, cmd := range c.Lineage() {
+		if cmd.IsSet(name) {
+			return cmd.String(name)
+		}
+	}
+	return c.Root().String(name)
+}
+
+func lineageBool(c *cli.Command, name string) bool {
+	for _, cmd := range c.Lineage() {
+		if cmd.IsSet(name) {
+			return cmd.Bool(name)
+		}
+	}
+	return c.Root().Bool(name)
+}
+
+func signalContext() (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		select {
+		case sig := <-sigCh:
+			// Restore default handling so a second signal terminates immediately.
+			signal.Stop(sigCh)
+			if sig == syscall.SIGTERM {
+				cancel(errSIGTERM)
+			} else {
+				cancel(errSIGINT)
+			}
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() {
+		signal.Stop(sigCh)
+		cancel(nil)
+	}
+}
+
+type runState struct {
+	asJSON    bool
+	colorMode string
+	noColor   bool
+}
+
+func newCommand(stdout, stderr io.Writer, st *runState) *cli.Command {
+	capture := func(c *cli.Command) {
+		st.colorMode = lineageString(c, "color")
+		st.noColor = lineageBool(c, "no-color")
+		st.asJSON = st.asJSON || c.Bool("json")
+	}
+	onUsage := func(_ context.Context, c *cli.Command, err error, _ bool) error {
+		if c != nil {
+			capture(c)
+		}
+		return cli.Exit(err, 2)
+	}
+	return &cli.Command{
+		Name:                  "<slug>",
+		Usage:                 "<description>",
+		Version:               effectiveVersion(),
+		HideVersion:           true,
+		Writer:                stdout,
+		ErrWriter:             stderr,
+		EnableShellCompletion: true,
+		ExitErrHandler:        func(_ context.Context, _ *cli.Command, _ error) {},
+		OnUsageError:          onUsage,
+		Flags: []cli.Flag{
+			&cli.StringFlag{Name: "color", Value: "auto", Usage: "control ANSI color output (auto, always, never)", Validator: validateColorMode},
+			&cli.BoolFlag{Name: "no-color", Usage: "disable ANSI color output"},
+			&cli.BoolFlag{Name: "version", Aliases: []string{"V"}, Local: true, Usage: "print the version"},
+		},
+		Action: func(_ context.Context, c *cli.Command) error {
+			capture(c)
+			if c.Bool("version") {
+				if c.Args().Len() > 0 {
+					return cli.Exit(fmt.Errorf("unexpected argument: %s", c.Args().First()), 2)
+				}
+				_, err := fmt.Fprintf(c.Root().Writer, "%s version %s\n", c.Root().Name, c.Root().Version)
+				return err
+			}
+			if c.Args().Len() > 0 {
+				return cli.Exit(fmt.Errorf("unknown command: %s", c.Args().First()), 2)
+			}
+			return cli.ShowAppHelp(c)
+		},
+		Commands: []*cli.Command{
+			{
+				Name:         "greet",
+				Usage:        "Print a greeting",
+				OnUsageError: onUsage,
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "name", Value: "world", Sources: cli.EnvVars("GREET_NAME"), Usage: "name to greet"},
+					&cli.BoolFlag{Name: "json", Usage: "output JSON"},
+					&cli.StringFlag{Name: "color", Usage: "control ANSI color output (auto, always, never)", Validator: validateColorMode},
+					&cli.BoolFlag{Name: "no-color", Usage: "disable ANSI color output"},
+				},
+				Action: func(_ context.Context, c *cli.Command) error {
+					capture(c)
+					if c.Args().Len() > 0 {
+						return cli.Exit(fmt.Errorf("unexpected argument: %s", c.Args().First()), 2)
+					}
+					msg, err := <package>.Greet(c.String("name"))
+					if err != nil {
+						return err
+					}
+					w := c.Root().Writer
+					if c.Bool("json") {
+						return writeJSON(w, struct {
+							Message string `json:"message"`
+						}{Message: msg})
+					}
+					_, err = fmt.Fprintln(w, style(sanitizeTTY(msg), "1", useColor(w, st.colorMode, st.noColor)))
+					return err
+				},
+			},
+		},
+	}
+}
+
+func exitCode(ctx context.Context, err error, st runState, stderr io.Writer) int {
+	if err == nil || errors.Is(err, syscall.EPIPE) {
+		return 0
+	}
+	if errors.Is(err, context.Canceled) {
+		switch cause := context.Cause(ctx); {
+		case errors.Is(cause, errSIGTERM):
+			return 143
+		case errors.Is(cause, errSIGINT):
+			return 130
+		}
+	}
+	code, errCode, hint := 1, "runtime_error", ""
+	if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
+		code = exitErr.ExitCode()
+		if code == 2 {
+			errCode, hint = "usage_error", "Run with --help for usage."
+		}
+	} else if errors.Is(err, context.DeadlineExceeded) {
+		errCode = "timeout"
+	}
+	if st.asJSON {
+		_ = writeJSON(stderr, errorEnvelope{ErrorCode: errCode, Message: err.Error(), Hint: hint})
+		return code
+	}
+	_, _ = fmt.Fprintf(stderr, "%s %s\n", style("error:", "1;31", useColor(stderr, st.colorMode, st.noColor)), sanitizeTTY(err.Error()))
+	return code
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	ctx, stop := signalContext()
+	defer stop()
+
+	st := runState{colorMode: "auto"}
+	err := newCommand(stdout, stderr, &st).Run(ctx, args)
+	return exitCode(ctx, err, st, stderr)
+}
+
+func main() {
+	// Handle SIGPIPE in Go so broken stdout pipes return EPIPE without leaking SIG_IGN to children.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	os.Exit(run(os.Args, os.Stdout, os.Stderr))
+}

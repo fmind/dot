@@ -12,9 +12,9 @@ Read this piece cold as a due-diligence researcher and financial/technical analy
 
 1. **Atomic Claim Verification**: Decompose compound statements into testable facts (versions, dates, capabilities, limits, prices, rules) and verify each against workspace files first and live canonical `https://` primary sources second. Catch deprecated, EOL, or superseded claims stated as current.
 2. **Source Authority & Context Fidelity**: Refuse secondary echoes when primary truth exists. Challenge claims backed only by blogs, aggregators, or undated summaries instead of official docs, specs, laws, or papers, and catch citations that contradict the claim or strip decisive caveats.
-3. **Provenance & Estimation Honesty**: Verify external quantitative, benchmark, or regulatory claims carry version, date, or scope provenance (inline or in a header, notes, or `Sources`), and catch estimates, projections, or unstated sample sizes presented as measured facts.
+3. **Provenance & Estimation Honesty**: Verify external quantitative, benchmark, or regulatory claims carry version, date, or scope provenance (inline or in a header, footnotes, or `Sources`), and catch estimates, projections, or unstated sample sizes presented as measured facts.
 4. **Independent Math & Comparison Audit**: Recompute totals, percentages, multipliers, units, periods, denominators, and ROI/TCO rollups from scratch rather than checking by eye. Catch arithmetic mistakes, omitted cost components, hidden model assumptions, self-contradictory figures, and invalid comparisons.
-5. **Verbatim Citation Integrity**: Check every URL, identifier, legal or spec clause, and quoted passage against available primary-source results, treating any fabricated reference or quote as a hard blocker.
+5. **Verbatim Citation Integrity**: Check every URL, identifier, legal or spec clause, and quoted passage against available primary-source results, treating any fabricated reference or quote as a hard blocker. Add inline links, footnotes, or a `Sources` section to reference the sources on the document.
 
 ## Do Not Flag
 

@@ -2,6 +2,7 @@ package configsync
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -45,11 +46,7 @@ func splitLinesKeepNewline(s string) []string {
 	if s == "" {
 		return nil
 	}
-	lines := strings.SplitAfter(s, "\n")
-	if len(lines) > 0 && lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
-	}
-	return lines
+	return slices.Collect(strings.Lines(s))
 }
 
 func computeEditOps(a, b []string) []diffOp {

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/runner"
@@ -23,61 +25,58 @@ import (
 var defaultSchema []byte
 
 const (
-	maxManifestLines    = 2000
-	maxAgySettingsBytes = 1024 * 1024
-	largeDiffWarnBytes  = 512 * 1024
-	gitTimeout          = 30 * time.Second
+	maxManifestLines     = 2000
+	maxAgySettingsBytes  = 1024 * 1024
+	maxLockfileDiffBytes = 256 * 1024
+	largeDiffWarnBytes   = 512 * 1024
+	gitTimeout           = 30 * time.Second
 )
 
 var (
 	rootDocCandidates = []string{"AGENTS.md", "DESIGN.md", "SECURITY.md"}
-	// Exclude lockfiles from diff bodies while keeping files.txt unfiltered for awareness.
-	reviewDiffPathspecs = []string{
-		".",
-		":(exclude,glob)**/Cargo.lock",
-		":(exclude,glob)**/aube-lock.yaml",
-		":(exclude,glob)**/bun.lock",
-		":(exclude,glob)**/flake.lock",
-		":(exclude,glob)**/go.sum",
-		":(exclude,glob)**/lazy-lock.json",
-		":(exclude,glob)**/mise.lock",
-		":(exclude,glob)**/package-lock.json",
-		":(exclude,glob)**/pnpm-lock.yaml",
-		":(exclude,glob)**/uv.lock",
-		":(exclude,glob)**/yarn.lock",
+	lockfileGlobs     = []string{
+		"**/Cargo.lock",
+		"**/aube-lock.yaml",
+		"**/bun.lock",
+		"**/flake.lock",
+		"**/go.sum",
+		"**/lazy-lock.json",
+		"**/mise.lock",
+		"**/package-lock.json",
+		"**/pnpm-lock.yaml",
+		"**/uv.lock",
+		"**/yarn.lock",
 	}
-	factcheckDenyRules = []string{
-		"read_url(localhost)",
-		"execute_url(localhost)",
-		"read_url(127.0.0.1)",
-		"execute_url(127.0.0.1)",
-		"read_url([::1])",
-		"execute_url([::1])",
-		"read_url(0.0.0.0)",
-		"execute_url(0.0.0.0)",
-		"read_url(169.254.169.254)",
-		"execute_url(169.254.169.254)",
-		"read_url(metadata.google.internal)",
-		"execute_url(metadata.google.internal)",
-	}
+	// Exclude lockfiles from main working.diff while capturing them separately in lockfiles.diff.
+	reviewDiffPathspecs = func() []string {
+		out := make([]string, 0, 1+len(lockfileGlobs))
+		out = append(out, ".")
+		for _, g := range lockfileGlobs {
+			out = append(out, ":(exclude,glob)"+g)
+		}
+		return out
+	}()
+	lockfileDiffPathspecs = func() []string {
+		out := make([]string, 0, len(lockfileGlobs))
+		for _, g := range lockfileGlobs {
+			out = append(out, ":(glob)"+g)
+		}
+		return out
+	}()
 )
 
-func runGit(ctx context.Context, r runner.Runner, cwd string, args ...string) (runner.CommandResult, error) {
+func runGit(ctx context.Context, r runner.Runner, cwd string, timeout time.Duration, args ...string) (runner.CommandResult, error) {
 	return runner.RunGit(ctx, r, cwd, runner.RunOptions{
-		Timeout: gitTimeout,
+		Timeout: timeout,
 		Check:   false,
 	}, args...)
 }
 
 func gitErrorDetail(res runner.CommandResult) string {
-	detail := runner.DiagnosticLine(res.Stderr, 160)
-	if detail == "" {
-		detail = runner.DiagnosticLine(res.Stdout, 160)
+	if detail := res.Diagnostic(160); detail != "" {
+		return detail
 	}
-	if detail == "" {
-		return fmt.Sprintf("exit %d", res.ReturnCode)
-	}
-	return detail
+	return fmt.Sprintf("exit %d", res.ReturnCode)
 }
 
 func truncateManifest(raw string) string {
@@ -90,6 +89,17 @@ func truncateManifest(raw string) string {
 		return strings.Join(lines, "\n") + "\n"
 	}
 	return fmt.Sprintf("%s\n# ... truncated after %d tracked files\n", strings.Join(lines[:maxManifestLines], "\n"), maxManifestLines)
+}
+
+func truncateLockfileDiff(raw string) string {
+	if len(raw) <= maxLockfileDiffBytes {
+		return raw
+	}
+	cut := raw[:maxLockfileDiffBytes]
+	if nl := strings.LastIndexByte(cut, '\n'); nl > 0 {
+		cut = cut[:nl+1]
+	}
+	return cut + fmt.Sprintf("\n# ... truncated lockfile diff after %d KiB\n", maxLockfileDiffBytes/1024)
 }
 
 func presentRootDocs(repoRoot string) string {
@@ -111,8 +121,8 @@ func presentRootDocs(repoRoot string) string {
 	return strings.Join(found, ", ")
 }
 
-func resolveBaseDiffRef(ctx context.Context, r runner.Runner, repoRoot, base string) (string, error) {
-	mb, err := runGit(ctx, r, repoRoot, "merge-base", base, "HEAD")
+func resolveBaseDiffRef(ctx context.Context, r runner.Runner, repoRoot, base string, timeout time.Duration) (string, error) {
+	mb, err := runGit(ctx, r, repoRoot, timeout, "merge-base", base, "HEAD")
 	if err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
 			return "", cerr
@@ -127,31 +137,74 @@ func resolveBaseDiffRef(ctx context.Context, r runner.Runner, repoRoot, base str
 	return base, nil
 }
 
-func captureBaseDiff(ctx context.Context, r runner.Runner, repoRoot, base string) (diff, status runner.CommandResult, resolvedBase string, err error) {
-	resolvedBase, err = resolveBaseDiffRef(ctx, r, repoRoot, base)
+func captureBaseDiff(ctx context.Context, r runner.Runner, repoRoot, base string, timeout time.Duration) (diff, lockDiff, status runner.CommandResult, resolvedBase string, err error) {
+	resolvedBase, err = resolveBaseDiffRef(ctx, r, repoRoot, base, timeout)
 	if err != nil {
-		return diff, status, "", err
+		return diff, lockDiff, status, "", err
 	}
-	diffArgs := append([]string{"-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", resolvedBase, "--"}, reviewDiffPathspecs...)
-	diff, err = runGit(ctx, r, repoRoot, diffArgs...)
-	if err != nil {
-		return diff, status, "", fmt.Errorf("git diff failed: %w", err)
+	var untracked runner.CommandResult
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		diffArgs := append([]string{"-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", resolvedBase, "--"}, reviewDiffPathspecs...)
+		var derr error
+		diff, derr = runGit(gctx, r, repoRoot, timeout, diffArgs...)
+		if derr != nil {
+			return fmt.Errorf("git diff failed: %w", derr)
+		}
+		if diff.ReturnCode != 0 {
+			return errors.New("git diff failed: " + gitErrorDetail(diff))
+		}
+		return nil
+	})
+	g.Go(func() error {
+		lockArgs := append([]string{"-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", resolvedBase, "--"}, lockfileDiffPathspecs...)
+		var lerr error
+		lockDiff, lerr = runGit(gctx, r, repoRoot, timeout, lockArgs...)
+		if lerr != nil {
+			return runner.CanceledErr(gctx, lerr)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		var serr error
+		status, serr = runGit(gctx, r, repoRoot, timeout, "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "--name-status", resolvedBase)
+		if serr != nil {
+			return fmt.Errorf("git diff --name-status failed: %w", serr)
+		}
+		if status.ReturnCode != 0 {
+			return errors.New("git diff --name-status failed: " + gitErrorDetail(status))
+		}
+		return nil
+	})
+	g.Go(func() error {
+		var uerr error
+		untracked, uerr = runGit(gctx, r, repoRoot, timeout, "-c", "core.quotepath=false", "ls-files", "--others", "--exclude-standard")
+		if uerr != nil {
+			return runner.CanceledErr(gctx, uerr)
+		}
+		return nil
+	})
+	if err := g.Wait(); err != nil {
+		return diff, lockDiff, status, "", err
 	}
-	if diff.ReturnCode != 0 {
-		return diff, status, "", errors.New("git diff failed: " + gitErrorDetail(diff))
+	if untracked.ReturnCode == 0 && strings.TrimSpace(untracked.Stdout) != "" {
+		var b strings.Builder
+		b.WriteString(status.Stdout)
+		if status.Stdout != "" && !strings.HasSuffix(status.Stdout, "\n") {
+			b.WriteByte('\n')
+		}
+		for line := range strings.SplitSeq(strings.TrimRight(untracked.Stdout, "\n"), "\n") {
+			if line != "" {
+				b.WriteString("??\t" + line + "\n")
+			}
+		}
+		status.Stdout = b.String()
 	}
-	status, err = runGit(ctx, r, repoRoot, "-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "--name-status", resolvedBase)
-	if err != nil {
-		return diff, status, "", fmt.Errorf("git diff --name-status failed: %w", err)
-	}
-	if status.ReturnCode != 0 {
-		return diff, status, "", errors.New("git diff --name-status failed: " + gitErrorDetail(status))
-	}
-	return diff, status, resolvedBase, nil
+	return diff, lockDiff, status, resolvedBase, nil
 }
 
-func isUnbornHead(ctx context.Context, r runner.Runner, repoRoot string) (bool, error) {
-	headCheck, cerr := runGit(ctx, r, repoRoot, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+func isUnbornHead(ctx context.Context, r runner.Runner, repoRoot string, timeout time.Duration) (bool, error) {
+	headCheck, cerr := runGit(ctx, r, repoRoot, timeout, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	if cerr != nil {
 		if cancelErr := runner.CanceledErr(ctx, cerr); cancelErr != nil {
 			return false, cancelErr
@@ -161,69 +214,104 @@ func isUnbornHead(ctx context.Context, r runner.Runner, repoRoot string) (bool, 
 	return headCheck.ReturnCode == 1, nil
 }
 
-func captureHeadDiff(ctx context.Context, r runner.Runner, repoRoot string) (diff, status runner.CommandResult, err error) {
-	headArgs := append([]string{"-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "HEAD", "--"}, reviewDiffPathspecs...)
-	diff, err = runGit(ctx, r, repoRoot, headArgs...)
-	if err != nil {
-		return diff, status, fmt.Errorf("git diff failed: %w", err)
-	}
-	if diff.ReturnCode != 0 {
-		// Only fall back to --cached when HEAD is genuinely unborn (no commits yet).
-		unborn, uerr := isUnbornHead(ctx, r, repoRoot)
-		if uerr != nil {
-			return diff, status, uerr
+func captureHeadDiff(ctx context.Context, r runner.Runner, repoRoot string, timeout time.Duration) (diff, lockDiff, status runner.CommandResult, err error) {
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		headArgs := append([]string{"-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "HEAD", "--"}, reviewDiffPathspecs...)
+		var derr error
+		diff, derr = runGit(gctx, r, repoRoot, timeout, headArgs...)
+		if derr != nil {
+			return fmt.Errorf("git diff failed: %w", derr)
 		}
-		if !unborn {
-			return diff, status, errors.New("git diff failed: " + gitErrorDetail(diff))
+		lockRef := "HEAD"
+		if diff.ReturnCode != 0 {
+			// Only fall back to --cached when HEAD is genuinely unborn (no commits yet).
+			unborn, uerr := isUnbornHead(gctx, r, repoRoot, timeout)
+			if uerr != nil {
+				return uerr
+			}
+			if !unborn {
+				return errors.New("git diff failed: " + gitErrorDetail(diff))
+			}
+			lockRef = "--cached"
+			cachedArgs := append([]string{"-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "--cached", "--"}, reviewDiffPathspecs...)
+			diff, derr = runGit(gctx, r, repoRoot, timeout, cachedArgs...)
+			if derr != nil {
+				return fmt.Errorf("git diff --cached failed: %w", derr)
+			}
 		}
-		cachedArgs := append([]string{"-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "--cached", "--"}, reviewDiffPathspecs...)
-		diff, err = runGit(ctx, r, repoRoot, cachedArgs...)
-		if err != nil {
-			return diff, status, fmt.Errorf("git diff --cached failed: %w", err)
+		if diff.ReturnCode != 0 {
+			return errors.New("git diff failed: " + gitErrorDetail(diff))
 		}
+		lockArgs := append([]string{"-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", lockRef, "--"}, lockfileDiffPathspecs...)
+		if ld, lerr := runGit(gctx, r, repoRoot, timeout, lockArgs...); lerr != nil {
+			if cerr := runner.CanceledErr(gctx, lerr); cerr != nil {
+				return cerr
+			}
+		} else if ld.ReturnCode == 0 {
+			lockDiff = ld
+		}
+		return nil
+	})
+	g.Go(func() error {
+		var serr error
+		status, serr = runGit(gctx, r, repoRoot, timeout, "-c", "core.quotepath=false", "status", "--short")
+		if serr != nil {
+			return fmt.Errorf("git status failed: %w", serr)
+		}
+		if status.ReturnCode != 0 {
+			return errors.New("git status failed: " + gitErrorDetail(status))
+		}
+		return nil
+	})
+	if err := g.Wait(); err != nil {
+		return diff, lockDiff, status, err
 	}
-	if diff.ReturnCode != 0 {
-		return diff, status, errors.New("git diff failed: " + gitErrorDetail(diff))
-	}
-	status, err = runGit(ctx, r, repoRoot, "-c", "core.quotepath=false", "status", "--short")
-	if err != nil {
-		return diff, status, fmt.Errorf("git status failed: %w", err)
-	}
-	if status.ReturnCode != 0 {
-		return diff, status, errors.New("git status failed: " + gitErrorDetail(status))
-	}
-	return diff, status, nil
+	return diff, lockDiff, status, nil
 }
 
-func captureEvidence(ctx context.Context, r runner.Runner, repoRoot, workDir, base string) (string, error) {
-	var diff, status runner.CommandResult
-	var resolvedBase string
-	var err error
-	if base != "" {
-		diff, status, resolvedBase, err = captureBaseDiff(ctx, r, repoRoot, base)
-	} else {
-		diff, status, err = captureHeadDiff(ctx, r, repoRoot)
-	}
-	if err != nil {
-		return "", err
-	}
-	manifest, err := runGit(ctx, r, repoRoot, "-c", "core.quotepath=false", "ls-files")
-	if err != nil {
-		return "", fmt.Errorf("git ls-files failed: %w", err)
-	}
-	if manifest.ReturnCode != 0 {
-		return "", errors.New("git ls-files failed: " + gitErrorDetail(manifest))
+func captureEvidence(ctx context.Context, r runner.Runner, repoRoot, workDir, base string, timeout time.Duration) (resolvedBase string, hasLockfiles bool, err error) {
+	var diff, lockDiff, status, manifest runner.CommandResult
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		var err error
+		if base != "" {
+			diff, lockDiff, status, resolvedBase, err = captureBaseDiff(gctx, r, repoRoot, base, timeout)
+		} else {
+			diff, lockDiff, status, err = captureHeadDiff(gctx, r, repoRoot, timeout)
+		}
+		return err
+	})
+	g.Go(func() error {
+		var err error
+		manifest, err = runGit(gctx, r, repoRoot, timeout, "-c", "core.quotepath=false", "ls-files")
+		if err != nil {
+			return fmt.Errorf("git ls-files failed: %w", err)
+		}
+		if manifest.ReturnCode != 0 {
+			return errors.New("git ls-files failed: " + gitErrorDetail(manifest))
+		}
+		return nil
+	})
+	if err := g.Wait(); err != nil {
+		return "", false, err
 	}
 	if err := os.WriteFile(filepath.Join(workDir, "working.diff"), []byte(diff.Stdout), 0o600); err != nil {
-		return "", err
+		return "", false, err
+	}
+	if lockDiff.ReturnCode == 0 && strings.TrimSpace(lockDiff.Stdout) != "" {
+		hasLockfiles = true
+		if err := os.WriteFile(filepath.Join(workDir, "lockfiles.diff"), []byte(truncateLockfileDiff(lockDiff.Stdout)), 0o600); err != nil {
+			return "", false, err
+		}
 	}
 	if err := os.WriteFile(filepath.Join(workDir, "files.txt"), []byte(status.Stdout), 0o600); err != nil {
-		return "", err
+		return "", false, err
 	}
 	if err := os.WriteFile(filepath.Join(workDir, "manifest.txt"), []byte(truncateManifest(manifest.Stdout)), 0o600); err != nil {
-		return "", err
+		return "", false, err
 	}
-	return resolvedBase, nil
+	return resolvedBase, hasLockfiles, nil
 }
 
 func extractSettingsDeny(data []byte, settingsPath string) ([]string, error) {
@@ -275,12 +363,12 @@ func readAgySettingsDeny(home string) ([]string, error) {
 	return extractSettingsDeny(data, settingsPath)
 }
 
-func buildSettingsWithDeny(home string, extraDeny []string) (string, error) {
+func buildSettingsWithDeny(home string, extraDeny []string, getenv func(string) string) (string, error) {
 	baseDeny, err := readAgySettingsDeny(home)
 	if err != nil {
 		return "", err
 	}
-	floor := policy.ExpandAntigravityDenyRules(home)
+	floor := policy.ExpandAntigravityDenyRules(home, getenv)
 	merged := make([]string, 0, len(floor)+len(baseDeny)+len(extraDeny))
 	merged = append(merged, floor...)
 	merged = append(merged, baseDeny...)
@@ -304,10 +392,6 @@ func buildSettingsWithDeny(home string, extraDeny []string) (string, error) {
 	return string(out), nil
 }
 
-func buildFactcheckSettings(home string) (string, error) {
-	return buildSettingsWithDeny(home, factcheckDenyRules)
-}
-
 func resolveSchemaPath(customSchema, workDir string) (string, error) {
 	if strings.TrimSpace(customSchema) == "" {
 		path := filepath.Join(workDir, "review.schema.json")
@@ -318,13 +402,13 @@ func resolveSchemaPath(customSchema, workDir string) (string, error) {
 	}
 	data, err := fsx.ReadRegularSafe(customSchema, "schema file", maxAgySettingsBytes)
 	if err != nil {
+		if errors.Is(err, fsx.ErrTooLarge) {
+			return "", fmt.Errorf("schema file exceeds 1 MiB limit: %s", customSchema)
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			return "", errors.New("schema file not found: " + customSchema)
 		}
 		return "", fmt.Errorf("invalid schema file %s: %w", customSchema, err)
-	}
-	if len(data) > maxAgySettingsBytes {
-		return "", fmt.Errorf("schema file exceeds 1 MiB limit: %s", customSchema)
 	}
 	var obj jsontext.Value
 	if err := json.Unmarshal(data, &obj); err != nil || obj.Kind() != '{' {
@@ -346,10 +430,6 @@ func makeWorkDir(mode string) (string, error) {
 	}
 	raw, err := os.MkdirTemp(base, "agy-"+mode+"-*")
 	if err != nil {
-		return "", err
-	}
-	if err := os.Chmod(raw, 0o700); err != nil { //nolint:gosec // G302: directory requires owner execute bit for traversal
-		_ = os.RemoveAll(raw)
 		return "", err
 	}
 	resolved, err := filepath.EvalSymlinks(raw)

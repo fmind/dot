@@ -9,7 +9,7 @@ Write [MADR](https://adr.github.io/madr/)-style ADRs at `docs/decisions/NNNN-<sl
 
 Escalate to full RFCs only for multi-service, stateful, or high-risk designs.
 
-Pair prose with [humanize](../../humanize/SKILL.md), visuals with [diagrams-as-code](../../diagrams-as-code/SKILL.md), and styled PDFs with [write/draft](../../write/references/draft.md) and [write/doc](../../write/references/doc/GUIDE.md).
+Pair prose with [humanize](../../humanize/SKILL.md), visuals with [diagrams-as-code](../../diagrams-as-code/SKILL.md), and styled PDFs with [write/doc](../../write/references/doc/GUIDE.md).
 
 ## Default Lightweight ADR (~1 to 4 Pages)
 
@@ -17,7 +17,7 @@ Pair prose with [humanize](../../humanize/SKILL.md), visuals with [diagrams-as-c
 
 - Open with 2 short plain paragraphs on what changes and why, keeping flags out of sentence 1, then list concrete pain and non-goals.
 - Compare 2 to 3 options against **Do nothing** or a single-process baseline, highlighting `(Recommended)` on the 2 to 3 dimensions that matter most.
-- Add one compact theme-safe [Mermaid](../../diagrams-as-code/references/mermaid.md) diagram (avoid `C4Context` or `architecture-beta` unless dark mode is checked).
+- Add one compact theme-safe [Mermaid](../../diagrams-as-code/references/mermaid.md) diagram (verify dark-mode contrast per the Mermaid guide).
 
 ### 2. Risks and technical details
 
@@ -38,5 +38,4 @@ Add these deltas only for distributed, stateful, or high-risk platform designs.
 
 - **Avoid premature splits**: Justify every new service, broker, or custom queue against its Day-2 operational tax.
 - **Name reversal thresholds plainly**: State the load, cost, compliance, or vendor limit that reverses the choice instead of calling it a flip condition.
-- **Model-check distributed protocols first**: Check multi-step sagas, consensus, or locking invariants in [Quint](https://quint.sh/) (TLA+) during the RFC phase.
-- **Right-size code verification**: Stay on Python's [2-tier verification ladder](../../python/references/testing/GUIDE.md#layers--verification-ladder) and skip Lean 4 outside crypto or prover-compiled policy kernels.
+- **Right-size verification**: Pair high-risk state machines with fuzz or property tests per [Go testing](../../go/references/testing.md) or [Python testing](../../python/references/testing.md).

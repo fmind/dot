@@ -21,10 +21,13 @@ func runLua(tb testing.TB, tmp, script string, timeout time.Duration, extraEnv .
 	probe := filepath.Join(tb.TempDir(), "probe.lua")
 	body := fmt.Sprintf(
 		"package.path = %q .. \"/?.lua;\" .. package.path\n"+
-			"local release = vim.env.TEST_KERNEL\n"+
-			"if release then\n"+
-			"  local uname = vim.uv.os_uname\n"+
-			"  vim.uv.os_uname = function() local info = uname(); info.release = release; return info end\n"+
+			"local uname = vim.uv.os_uname\n"+
+			"vim.uv.os_uname = function()\n"+
+			"  local info = uname()\n"+
+			"  if vim.env.TEST_KERNEL and vim.env.TEST_KERNEL ~= \"\" then\n"+
+			"    info.release = vim.env.TEST_KERNEL\n"+
+			"  end\n"+
+			"  return info\n"+
 			"end\n"+
 			"local ok, err = pcall(function()\n%s\nend)\n"+
 			"if not ok then io.stderr:write(tostring(err) .. \"\\n\"); vim.cmd.cquit() end\n"+

@@ -1,6 +1,6 @@
 ---
 name: dot-development
-description: "Develop Go dot CLI, internal packages, mise file tasks, and contract tests."
+description: "Develop Go dot CLI, internal packages, and contract tests."
 ---
 
 # Develop Dot
@@ -12,11 +12,10 @@ Modify Go `dot` and repo contract tests while preserving [CLI contracts](../../.
 ### 1. Respect layout and package boundaries
 
 - Locate the owning binary or package in [Layout and seams](#layout-and-seams) and inspect its Go tests before editing.
-- Route config, streams, subprocesses, and fan-out through `app.State`, `runner.Runner`, and `runner.RunParallel`.
+- Route config, streams, subprocesses, and fan-out through `app.State`, `runctx.State`, `runner.Runner`, and `runner.RunParallel`.
 - Keep `dot/go.mod` lean, `CGO_ENABLED=0`, [CLI contracts](../../../skills/engineering/references/cli-contracts.md), and native Fish completions intact.
-- Avoid `map[K]any`, `map[K]interface{}`, and aliases. Mark schema-less maps `//allow:dynamic-map <reason>` (`mise run test`).
-- Prefer typed structs (`jsontext.Value`, `yaml.Node`) over `[]any`, `any`, and `reflect` on known schemas.
-- Admit a new `dot tool` subcommand only for deterministic cross-project helpers using stdlib or lean pure-Go deps. Keep heavy or client-specific tools standalone.
+- Prefer typed structs (`jsontext.Value`, `yaml.Node`) over `map[K]any`, `[]any`, `any`, and `reflect` on known schemas.
+- Admit a new `dot tool` subcommand only for deterministic cross-project helpers. Keep heavy or client-specific tools standalone.
 
 ### 2. Test with isolated state
 
@@ -44,14 +43,14 @@ dot --version
 
 ## Layout and seams
 
-| Path or seam           | Owns                                                                                                                           |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `dot/cmd/dot/`         | Runtime `dot` CLI (`dot --help` owns commands, flags, and exit codes).                                                         |
-| `dot/internal/secret/` | Secret `exec`, `check`, `delete`, `list`, and `set` behind `dot secret` (`dot secret --help` owns subcommands and exit codes). |
-| `dot/internal/<pkg>/`  | Core runtime and domain packages (shared seams in `app`, `runner`, and `report`).                                              |
-| `dot/internal/tool/`   | Standalone `dot.yaml`-free helper packages behind `dot tool <domain>`.                                                         |
-| `dot/tests/`           | Chezmoi, Fish, starter, pin, and skill contract tests (`workstation/`, `skills/`).                                             |
-| `.mise/tasks/`         | Native mise file tasks (`.sh` and `.py`) for build, deploy, lock, upgrade, and online audits.                                  |
+| Path or seam           | Owns                                                                                               |
+| ---------------------- | -------------------------------------------------------------------------------------------------- |
+| `dot/cmd/dot/`         | Runtime `dot` CLI (`dot --help` owns commands, flags, and exit codes).                             |
+| `dot/cmd/dot-ops/`     | Repo-only maintenance mutators (`sync-guides`, `sync-pins`, `sync-global-lock`, `sync-theme-pin`). |
+| `dot/internal/secret/` | Secret operations behind `dot secret` (`dot secret --help` owns subcommands and exit codes).       |
+| `dot/internal/<pkg>/`  | Core runtime and domain packages (shared seams in `app`, `runctx`, `runner`, and `report`).        |
+| `dot/internal/tool/`   | Standalone `dot.yaml`-free helper packages behind `dot tool <domain>`.                             |
+| `dot/tests/`           | Read-only chezmoi, Fish, starter, pin, and skill contract tests (`workstation/`, `skills/`).       |
 
 ## Gotchas
 

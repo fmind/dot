@@ -16,8 +16,8 @@ import (
 )
 
 func TestWriteReportDefaultsAndFile(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 
 	res, err := config.LoadInHome("", home)
 	if err != nil {
@@ -87,7 +87,7 @@ func TestWriteReportDefaultsAndFile(t *testing.T) {
 	if diff := cmp.Diff([]string{"~/fmind"}, doc.Config.Pull.Directories); diff != "" {
 		t.Fatalf("config.pull.directories diff:\n%s", diff)
 	}
-	if diff := cmp.Diff(config.ReviewConfig{Model: "gemini-helium", Effort: "medium", Timeout: "20m"}, doc.Config.Review); diff != "" {
+	if diff := cmp.Diff(config.ReviewConfig{Harness: "agy", Model: "gemini-helium", Effort: "medium", Timeout: "20m"}, doc.Config.Review); diff != "" {
 		t.Fatalf("config.review diff:\n%s", diff)
 	}
 	if doc.Policy.Auth.GitHub.Host != policy.GitHubHost || len(doc.Policy.Auth.GitHub.Scopes) != len(policy.GitHubScopes) {

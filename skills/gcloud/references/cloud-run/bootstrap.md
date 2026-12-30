@@ -8,25 +8,23 @@ Pin numeric GitHub `repository_owner_id` and `repository_id` in federation condi
 
 ### 1. Choose the management tier
 
-- Use `gcloud run deploy` for single services, [service.yaml](templates/service.yaml) (`gcloud run services replace`) once settings grow, and [opentofu](../../../infra/references/opentofu/GUIDE.md) for fleets.
+- Use `gcloud run deploy` for single services, [service.yaml](../../templates/cloud-run/service.yaml) (`gcloud run services replace`) once settings grow, and [opentofu](../../../infra/references/opentofu.md) for app `infra/` or fleets.
 
 ### 2. Bootstrap APIs, registry, and runtime SA
 
 - Never use the default compute service account, and grant Secret Manager access only to secrets the app reads.
-- Set a cleanup policy JSON pruning untagged or `candidate-*` images older than `7d` while retaining the latest tagged release digests.
+- Attach an Artifact Registry cleanup policy pruning untagged or `candidate-*` images older than `7d` while keeping recent tagged digests.
 
 ```bash
 gcloud services enable --project=<project> run.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com \
   iam.googleapis.com iamcredentials.googleapis.com cloudresourcemanager.googleapis.com sts.googleapis.com
 gcloud artifacts repositories create <slug> --project=<project> --repository-format=docker --location=<region>
-gcloud artifacts repositories set-cleanup-policies <slug> --project=<project> --location=<region> --policy=<cleanup-policy.json>
 gcloud iam service-accounts create <slug>-runtime --project=<project>
 ```
 
 ### 3. Configure keyless GitHub Actions WIF
 
-- Never export static service-account keys.
-- Protect `refs/tags/v*` with `Protect release tags` via [repository](../../../github/references/repository.md) (or a manual GitHub [tag ruleset](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) before the first release).
+- Never export static service-account keys, and protect `refs/tags/v*` with a GitHub tag ruleset before the first release.
 
 ```bash
 gcloud iam workload-identity-pools create github --project=<project> --location=global
@@ -43,14 +41,12 @@ gcloud iam service-accounts add-iam-policy-binding "<slug>-deployer@<project>.ia
 
 ### 4. Grant least-privilege deployer IAM
 
-| Role or permission                      | Purpose                               |
-| --------------------------------------- | ------------------------------------- |
-| `roles/run.developer`                   | Deploy and manage Cloud Run revisions |
-| `roles/artifactregistry.writer`         | Push images to the target repo only   |
-| `roles/iam.serviceAccountUser`          | Attach `<slug>-runtime` only          |
-| `run.routes.invoke`                     | Probe private candidate revisions     |
-| `run.services.getIamPolicy`             | Reject broad service IAM bindings     |
-| `resourcemanager.projects.getIamPolicy` | Reject broad project IAM bindings     |
+| Role or permission              | Purpose                               |
+| ------------------------------- | ------------------------------------- |
+| `roles/run.developer`           | Deploy and manage Cloud Run revisions |
+| `roles/artifactregistry.writer` | Push images to the target repo only   |
+| `roles/iam.serviceAccountUser`  | Attach `<slug>-runtime` only          |
+| `run.routes.invoke`             | Probe private candidate revisions     |
+| `run.services.getIamPolicy`     | Reject broad service IAM bindings     |
 
-- Keep `run.services.setIamPolicy` and org or folder public-access cleanup in authorized bootstrap rather than routine CD.
-- Reject any `allUsers` or `allAuthenticatedUsers` binding, including conditional or custom-role bindings.
+- Keep `run.services.setIamPolicy` and org/project public-access audits in authorized bootstrap rather than routine CD.

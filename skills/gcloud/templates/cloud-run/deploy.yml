@@ -1,0 +1,156 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
+# Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
+# Run `arbitre update --apply` during repo bootstrap to pin actions to commit SHAs.
+name: CD
+on:
+  push:
+    tags:
+      - "v[0-9]*.[0-9]*.[0-9]*"
+permissions: {}
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  MISE_LOCKED: "1"
+  MISE_LOCKED_VERIFY_PROVENANCE: "1"
+jobs:
+  ci:
+    name: Gate release commit
+    uses: $/.github/workflows/ci.yml
+    permissions:
+      contents: read
+  deploy-cloud-run:
+    name: Build, scan, attest, and deploy private Cloud Run service
+    needs: ci
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      id-token: write # WIF federation + GitHub artifact provenance attestation
+      attestations: write # publish build provenance attestations for container digests
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+      GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+      GCP_DEPLOY_SA: ${{ vars.GCP_DEPLOY_SA }}
+      GCP_RUNTIME_SA: ${{ vars.GCP_RUNTIME_SA }}
+      CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+      IMAGE_REPOSITORY: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.CLOUD_RUN_SERVICE }}/${{ vars.CLOUD_RUN_SERVICE }}
+    steps:
+      - name: Validate deployment inputs
+        run: |
+          set -euo pipefail
+          for name in GCP_PROJECT_ID GCP_REGION GCP_WIF_PROVIDER GCP_DEPLOY_SA GCP_RUNTIME_SA CLOUD_RUN_SERVICE; do
+            if [ -z "${!name:-}" ]; then
+              echo "missing required deployment variable: $name" >&2
+              exit 1
+            fi
+          done
+      - name: Checkout tag
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        uses: jdx/mise-action@v5
+        with:
+          minimum_release_age: 2d
+          install_args: --locked -- trivy
+          cache: false
+      - name: Authenticate to Google Cloud via WIF
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v3
+      - name: Configure Artifact Registry auth
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+        with:
+          cache-binary: false
+      - name: Build and push candidate image
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE_REPOSITORY }}:candidate-${{ github.sha }}
+          provenance: false
+          sbom: false
+      - name: Verify digest receipt
+        id: image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "invalid image digest: $DIGEST" >&2
+            exit 1
+          fi
+          ref="${IMAGE_REPOSITORY}@${DIGEST}"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "IMAGE=$ref" >> "$GITHUB_ENV"
+          echo "SBOM=${RUNNER_TEMP}/sbom.cdx.json" >> "$GITHUB_ENV"
+      - name: Scan image and generate SBOM
+        run: |
+          set -euo pipefail
+          trivy --config trivy.yaml image --skip-dirs '' --ignorefile /dev/null --scanners vuln,secret "$IMAGE"
+          trivy --config trivy.yaml image --skip-dirs '' --ignorefile /dev/null --scanners '' --format cyclonedx --output "$SBOM" "$IMAGE"
+      - name: Attest image provenance
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ env.IMAGE_REPOSITORY }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+      - name: Deploy private candidate revision
+        run: |
+          set -euo pipefail
+          gcloud run deploy "$CLOUD_RUN_SERVICE" \
+            --project="$GCP_PROJECT_ID" \
+            --region="$GCP_REGION" \
+            --image="$IMAGE" \
+            --service-account="$GCP_RUNTIME_SA" \
+            --set-env-vars="HOST=0.0.0.0,ENVIRONMENT=production" \
+            --no-traffic --tag=candidate \
+            --invoker-iam-check --no-allow-unauthenticated --quiet
+      - name: Verify private IAM and probe candidate
+        id: candidate
+        run: |
+          set -euo pipefail
+          svc="$(gcloud run services describe "$CLOUD_RUN_SERVICE" --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --format=json)"
+          iam="$(gcloud run services get-iam-policy "$CLOUD_RUN_SERVICE" --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --format=json)"
+          jq -en --argjson svc "$svc" --argjson iam "$iam" '
+            (($svc.metadata.annotations["run.googleapis.com/invoker-iam-disabled"] // "false") == "false")
+            and (($svc.invokerIamDisabled // false) == false)
+            and ([$iam.bindings[]?.members[]? | select(. == "allUsers" or . == "allAuthenticatedUsers")] | length == 0)
+          ' >/dev/null
+          revision="$(jq -er '.status.traffic[] | select(.tag == "candidate") | .revisionName' <<<"$svc")"
+          cand_url="$(jq -er '.status.traffic[] | select(.tag == "candidate") | .url' <<<"$svc")"
+          svc_url="$(jq -er '.status.url' <<<"$svc")"
+          token="$(gcloud auth print-identity-token --quiet --audiences="$svc_url")"
+          unauth="$(curl -q -sS --max-time 10 -o /dev/null -w '%{http_code}' "${cand_url}/health")"
+          if [ "$unauth" != "401" ] && [ "$unauth" != "403" ]; then
+            echo "unexpected unauthenticated /health status: $unauth" >&2
+            exit 1
+          fi
+          auth="$(printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -q -sS --max-time 10 -K - -o /dev/null -w '%{http_code}' "${cand_url}/health")"
+          if [ "$auth" != "200" ]; then
+            echo "unexpected authenticated /health status: $auth" >&2
+            exit 1
+          fi
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+      - name: Promote verified revision
+        env:
+          REVISION: ${{ steps.candidate.outputs.revision }}
+        run: |
+          set -euo pipefail
+          gcloud run services update-traffic "$CLOUD_RUN_SERVICE" \
+            --project="$GCP_PROJECT_ID" \
+            --region="$GCP_REGION" \
+            --to-revisions="${REVISION}=100" \
+            --remove-tags=candidate --quiet

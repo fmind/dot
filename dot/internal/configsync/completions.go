@@ -10,20 +10,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
-
-	"golang.org/x/sys/unix"
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/miseutil"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
 const (
-	completionTimeout     = 30 * time.Second
-	completionConcurrency = 8
+	completionTimeout       = 30 * time.Second
+	completionConcurrency   = 8
+	managedCompletionHeader = "# managed-by: dot\n"
 )
 
 // CompletionsOptions configures `dot sync completions`.
@@ -46,12 +47,6 @@ type completionSpec struct {
 	pkg  string
 }
 
-var miseConfigUnsetEnv = []string{
-	"MISE_IGNORED_CONFIG_PATHS",
-	"MISE_GLOBAL_CONFIG_FILE",
-	"MISE_SYSTEM_CONFIG_FILE",
-}
-
 var completionSpecs = []completionSpec{
 	{tool: "bf", args: []string{"completion", "fish"}},
 	{tool: "colima", args: []string{"completion", "fish"}},
@@ -59,6 +54,7 @@ var completionSpecs = []completionSpec{
 	{tool: "databricks", args: []string{"completion", "fish"}},
 	{tool: "dot", args: []string{"completion", "fish"}},
 	{tool: "fmind", args: []string{"completion", "fish"}},
+	{tool: "fnox", args: []string{"completion", "fish"}},
 	{tool: "genie", args: []string{"completion", "fish"}},
 	{tool: "golangci-lint", args: []string{"completion", "fish"}},
 	{tool: "limactl", args: []string{"completion", "fish"}},
@@ -81,14 +77,6 @@ var completionSpecs = []completionSpec{
 	{tool: "yazi", pkg: "yazi"},
 }
 
-func miseShimsDir(home string) string {
-	dataDir := strings.TrimSpace(os.Getenv("MISE_DATA_DIR"))
-	if dataDir == "" {
-		dataDir = filepath.Join(home, ".local", "share", "mise")
-	}
-	return filepath.Join(dataDir, "shims")
-}
-
 func stripDirFromPath(pathList, dropDir string) string {
 	if pathList == "" || dropDir == "" {
 		return pathList
@@ -104,29 +92,30 @@ func stripDirFromPath(pathList, dropDir string) string {
 	return strings.Join(kept, string(os.PathListSeparator))
 }
 
-func resolveCompletionPath(ctx context.Context, r runner.Runner, home string) (pathEnv, miseBin string, err error) {
-	cur := os.Getenv("PATH")
-	miseBin, ok := r.Which("mise")
+func resolveCompletionPath(ctx context.Context, s *app.State, home string, timeout time.Duration) (pathEnv, miseBin string, err error) {
+	cur := s.Getenv("PATH")
+	miseBin, ok := s.Runner.Which("mise")
 	if !ok {
 		return cur, "", nil
 	}
-	res, err := r.Run(ctx, []string{miseBin, "bin-paths"}, runner.RunOptions{
-		UnsetEnv: miseConfigUnsetEnv,
-		Timeout:  completionTimeout,
+	res, err := s.Runner.Run(ctx, []string{miseBin, "-C", home, "bin-paths"}, runner.RunOptions{
+		Dir:      home,
+		UnsetEnv: miseutil.ConfigUnsetEnv,
+		Timeout:  timeout,
 		Check:    false,
 	})
 	if err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
 			return "", "", cerr
 		}
-		return cur, miseBin, nil
+		return "", "", fmt.Errorf("mise bin-paths failed: %w", err)
 	}
 	if res.ReturnCode != 0 {
-		return cur, miseBin, nil
+		return "", "", errors.New(completionDetail("mise bin-paths", res))
 	}
 	// Active mise tools come from `mise bin-paths`. Exclude shims so inactive or retired shims are skipped.
-	base := stripDirFromPath(cur, miseShimsDir(home))
-	misePath := fsx.ParseMiseBinPaths(res.Stdout)
+	base := stripDirFromPath(cur, miseutil.ShimsDir(home, s.Getenv))
+	misePath := miseutil.ParseBinPaths(res.Stdout)
 	if misePath == "" {
 		return base, miseBin, nil
 	}
@@ -138,8 +127,11 @@ func resolveCompletionPath(ctx context.Context, r runner.Runner, home string) (p
 
 func lookupCompletionTool(tool, home, pathEnv, miseBin string) (string, bool) {
 	if tool == "dot" {
+		if exe, err := os.Executable(); err == nil && filepath.Base(exe) == "dot" && fsx.IsExecutableRegular(exe) {
+			return exe, true
+		}
 		localDot := filepath.Join(home, ".local", "bin", "dot")
-		if info, err := os.Stat(localDot); err == nil && info.Mode().IsRegular() && unix.Access(localDot, unix.X_OK) == nil {
+		if fsx.IsExecutableRegular(localDot) {
 			return localDot, true
 		}
 		return "", false
@@ -175,15 +167,41 @@ func completionDetail(label string, res runner.CommandResult) string {
 	return fmt.Sprintf("%s exited %d: %s", label, res.ReturnCode, strings.ReplaceAll(detail, "\n", " | "))
 }
 
-func readPkgCompletion(ctx context.Context, r runner.Runner, spec completionSpec, pathEnv string) ([]byte, string, error) {
+type pkgFishLoader struct {
+	once   sync.Once
+	files  map[string][]byte
+	errMsg string
+	err    error
+}
+
+func (l *pkgFishLoader) read(ctx context.Context, r runner.Runner, pkg, tool, home, pathEnv string, timeout time.Duration) ([]byte, string, error) {
+	l.once.Do(func() {
+		l.files, l.errMsg, l.err = loadPkgFishFiles(ctx, r, pkg, home, pathEnv, timeout)
+	})
+	if l.err != nil {
+		return nil, "", l.err
+	}
+	if l.errMsg != "" {
+		return nil, l.errMsg, nil
+	}
+	want := tool + ".fish"
+	data, ok := l.files[want]
+	if !ok {
+		return nil, "missing " + want + " in package " + pkg, nil
+	}
+	return data, "", nil
+}
+
+func loadPkgFishFiles(ctx context.Context, r runner.Runner, pkg, home, pathEnv string, timeout time.Duration) (map[string][]byte, string, error) {
 	miseBin, ok := r.Which("mise")
 	if !ok {
 		return nil, "mise not found on PATH", nil
 	}
-	res, err := r.Run(ctx, []string{miseBin, "where", spec.pkg}, runner.RunOptions{
+	res, err := r.Run(ctx, []string{miseBin, "-C", home, "where", pkg}, runner.RunOptions{
+		Dir:      home,
 		Env:      map[string]string{"PATH": pathEnv},
-		UnsetEnv: miseConfigUnsetEnv,
-		Timeout:  completionTimeout,
+		UnsetEnv: miseutil.ConfigUnsetEnv,
+		Timeout:  timeout,
 		Check:    false,
 	})
 	if err != nil {
@@ -193,47 +211,41 @@ func readPkgCompletion(ctx context.Context, r runner.Runner, spec completionSpec
 		return nil, err.Error(), nil
 	}
 	if res.ReturnCode != 0 {
-		return nil, completionDetail("mise where "+spec.pkg, res), nil
+		return nil, completionDetail("mise where "+pkg, res), nil
 	}
 	pkgDir := strings.TrimSpace(res.Stdout)
 	if pkgDir == "" {
-		return nil, "empty mise where output for " + spec.pkg, nil
+		return nil, "empty mise where output for " + pkg, nil
 	}
 	pkgRoot, err := os.OpenRoot(pkgDir)
 	if err != nil {
 		return nil, err.Error(), nil
 	}
 	defer func() { _ = pkgRoot.Close() }()
-	want := spec.tool + ".fish"
-	var foundRel string
+	files := make(map[string][]byte)
 	_ = fs.WalkDir(pkgRoot.FS(), ".", func(p string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil || foundRel != "" || d.IsDir() {
+		if walkErr != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".fish") {
 			return nil //nolint:nilerr // continue searching package tree
 		}
-		if d.Name() == want {
-			foundRel = p
-			return fs.SkipAll
+		if _, exists := files[d.Name()]; exists {
+			return nil
+		}
+		if data, rerr := fsx.ReadRootFileBounded(pkgRoot, filepath.FromSlash(p), 4<<20); rerr == nil {
+			files[d.Name()] = data
 		}
 		return nil
 	})
-	if foundRel == "" {
-		return nil, "missing " + want + " in package " + spec.pkg, nil
-	}
-	data, err := pkgRoot.ReadFile(filepath.FromSlash(foundRel))
-	if err != nil {
-		return nil, err.Error(), nil
-	}
-	return data, "", nil
+	return files, "", nil
 }
 
-func generateCompletionBytes(ctx context.Context, r runner.Runner, spec completionSpec, bin, pathEnv string) ([]byte, string, error) {
+func generateCompletionBytes(ctx context.Context, r runner.Runner, yaziPkg *pkgFishLoader, spec completionSpec, home, bin, pathEnv string, timeout time.Duration) ([]byte, string, error) {
 	if spec.pkg != "" {
-		return readPkgCompletion(ctx, r, spec, pathEnv)
+		return yaziPkg.read(ctx, r, spec.pkg, spec.tool, home, pathEnv, timeout)
 	}
 	cmd := append([]string{bin}, spec.args...)
 	res, err := r.Run(ctx, cmd, runner.RunOptions{
 		Env:     map[string]string{"PATH": pathEnv},
-		Timeout: completionTimeout,
+		Timeout: timeout,
 		Check:   false,
 	})
 	if err != nil {
@@ -248,6 +260,16 @@ func generateCompletionBytes(ctx context.Context, r runner.Runner, spec completi
 	return []byte(res.Stdout), "", nil
 }
 
+func stampManagedCompletion(data []byte) []byte {
+	if bytes.HasPrefix(data, []byte(managedCompletionHeader)) {
+		return data
+	}
+	out := make([]byte, 0, len(managedCompletionHeader)+len(data))
+	out = append(out, managedCompletionHeader...)
+	out = append(out, data...)
+	return out
+}
+
 type completionOutcome struct {
 	tool    string
 	skipped bool
@@ -256,12 +278,12 @@ type completionOutcome struct {
 	data    []byte
 }
 
-func runOneCompletion(ctx context.Context, r runner.Runner, spec completionSpec, home, pathEnv, miseBin, fishBin, tmpDir string) (completionOutcome, error) {
+func runOneCompletion(ctx context.Context, r runner.Runner, yaziPkg *pkgFishLoader, spec completionSpec, home, pathEnv, miseBin, fishBin, tmpDir string, timeout time.Duration) (completionOutcome, error) {
 	bin, ok := lookupCompletionTool(spec.tool, home, pathEnv, miseBin)
 	if !ok {
 		return completionOutcome{tool: spec.tool, skipped: true}, nil
 	}
-	data, genErr, err := generateCompletionBytes(ctx, r, spec, bin, pathEnv)
+	data, genErr, err := generateCompletionBytes(ctx, r, yaziPkg, spec, home, bin, pathEnv, timeout)
 	if err != nil {
 		return completionOutcome{}, err
 	}
@@ -271,12 +293,13 @@ func runOneCompletion(ctx context.Context, r runner.Runner, spec completionSpec,
 	if len(bytes.TrimSpace(data)) == 0 {
 		return completionOutcome{tool: spec.tool, failed: true, detail: "empty completion output"}, nil
 	}
+	stamped := stampManagedCompletion(data)
 	stage := filepath.Join(tmpDir, spec.tool+".fish")
-	if err := os.WriteFile(stage, data, 0o644); err != nil { //nolint:gosec // G306: public completion script
+	if err := os.WriteFile(stage, stamped, 0o644); err != nil { //nolint:gosec // G306: public completion script
 		return completionOutcome{}, err
 	}
 	chk, err := r.Run(ctx, []string{fishBin, "--no-config", "--no-execute", "--", stage}, runner.RunOptions{
-		Timeout: completionTimeout,
+		Timeout: timeout,
 		Check:   false,
 	})
 	if err != nil {
@@ -288,13 +311,34 @@ func runOneCompletion(ctx context.Context, r runner.Runner, spec completionSpec,
 	if chk.ReturnCode != 0 {
 		return completionOutcome{tool: spec.tool, failed: true, detail: completionDetail("fish syntax check", chk)}, nil
 	}
-	return completionOutcome{tool: spec.tool, data: data}, nil
+	return completionOutcome{tool: spec.tool, data: stamped}, nil
 }
 
-func pruneStaleCompletions(outDir string, keep map[string]struct{}) {
-	entries, err := os.ReadDir(outDir)
+func isManagedCompletionFile(root *os.Root, name string) bool {
+	f, err := root.Open(name)
 	if err != nil {
-		return
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	head := make([]byte, len(managedCompletionHeader))
+	n, _ := io.ReadFull(f, head)
+	return string(head[:n]) == managedCompletionHeader
+}
+
+func pruneStaleCompletions(outDir string, keep map[string]struct{}) error {
+	root, err := os.OpenRoot(outDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	dir, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	entries, err := dir.ReadDir(-1)
+	_ = dir.Close()
+	if err != nil {
+		return err
 	}
 	for _, e := range entries {
 		name := e.Name()
@@ -304,19 +348,27 @@ func pruneStaleCompletions(outDir string, keep map[string]struct{}) {
 		if _, ok := keep[name]; ok {
 			continue
 		}
-		full := filepath.Join(outDir, name)
-		info, err := os.Lstat(full)
-		if err == nil && info.Mode().IsRegular() {
-			_ = os.Remove(full)
+		info, lerr := root.Lstat(name)
+		if lerr != nil {
+			if errors.Is(lerr, os.ErrNotExist) {
+				continue
+			}
+			return lerr
+		}
+		if info.Mode().IsRegular() && isManagedCompletionFile(root, name) {
+			if rerr := root.Remove(name); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+				return rerr
+			}
 		}
 	}
+	return nil
 }
 
 func writeCompletionsOutput(s *app.State, results []CompletionResult, opts CompletionsOptions, failed bool) error {
 	if opts.AsJSON {
 		shown := make([]CompletionResult, 0, len(results))
 		for _, r := range results {
-			if opts.Quiet && r.Status == "skipped" {
+			if opts.Quiet && (r.Status == "skipped" || r.Status == "generated") {
 				continue
 			}
 			shown = append(shown, r)
@@ -337,7 +389,7 @@ func writeCompletionsOutput(s *app.State, results []CompletionResult, opts Compl
 	}
 	color := s.UseColor(s.Stdout)
 	for _, r := range results {
-		if opts.Quiet && r.Status == "skipped" {
+		if opts.Quiet && (r.Status == "skipped" || r.Status == "generated") {
 			continue
 		}
 		var line string
@@ -360,6 +412,42 @@ func writeCompletionsOutput(s *app.State, results []CompletionResult, opts Compl
 	return nil
 }
 
+func partitionCompletionOutcomes(outcomes []completionOutcome) (results []CompletionResult, pending []completionOutcome, keep map[string]struct{}, failed bool) {
+	keep = make(map[string]struct{}, len(outcomes))
+	results = make([]CompletionResult, 0, len(outcomes))
+	for _, res := range outcomes {
+		if res.skipped {
+			results = append(results, CompletionResult{Tool: res.tool, Status: "skipped"})
+			continue
+		}
+		keep[res.tool+".fish"] = struct{}{}
+		if res.failed {
+			results = append(results, CompletionResult{Tool: res.tool, Status: "failed", Detail: res.detail})
+			failed = true
+			continue
+		}
+		pending = append(pending, res)
+		results = append(results, CompletionResult{Tool: res.tool, Status: "generated"})
+	}
+	return results, pending, keep, failed
+}
+
+func applyCompletionWrites(outDir, resolvedHome string, pending []completionOutcome, keep map[string]struct{}) error {
+	if err := fsx.RejectSymlinkPath(outDir, resolvedHome, "fish completions directory"); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil { //nolint:gosec // G301: user Fish completions dir
+		return err
+	}
+	for _, res := range pending {
+		dest := filepath.Join(outDir, res.tool+".fish")
+		if err := fsx.WriteAtomicFile(dest, res.data, 0o644); err != nil {
+			return err
+		}
+	}
+	return pruneStaleCompletions(outDir, keep)
+}
+
 // RunCompletions generates and syntax-checks Fish completion files for installed CLI tools.
 func RunCompletions(ctx context.Context, s *app.State, opts CompletionsOptions) error {
 	resolvedHome, err := s.ResolveHome()
@@ -377,44 +465,24 @@ func RunCompletions(ctx context.Context, s *app.State, opts CompletionsOptions) 
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	outDir := filepath.Join(resolvedHome, ".config", "fish", "completions")
-	if opts.Check {
-		outDir = filepath.Join(tmpDir, "completions")
-	}
-	if err := os.MkdirAll(outDir, 0o755); err != nil { //nolint:gosec // G301: user Fish completions dir
-		return err
-	}
-
-	pathEnv, miseBin, err := resolveCompletionPath(ctx, s.Runner, resolvedHome)
+	timeout := s.TimeoutOr(completionTimeout)
+	pathEnv, miseBin, err := resolveCompletionPath(ctx, s, resolvedHome, timeout)
 	if err != nil {
 		return err
 	}
+	var yaziPkg pkgFishLoader
 	outcomes, err := runner.RunParallel(ctx, completionConcurrency, completionSpecs, func(c context.Context, spec completionSpec) (completionOutcome, error) {
-		return runOneCompletion(c, s.Runner, spec, resolvedHome, pathEnv, miseBin, fishBin, tmpDir)
+		return runOneCompletion(c, s.Runner, &yaziPkg, spec, resolvedHome, pathEnv, miseBin, fishBin, tmpDir, timeout)
 	})
 	if err != nil {
 		return err
 	}
-	keep := make(map[string]struct{}, len(completionSpecs))
-	results := make([]CompletionResult, 0, len(outcomes))
-	failed := false
-	for _, res := range outcomes {
-		if res.skipped {
-			results = append(results, CompletionResult{Tool: res.tool, Status: "skipped"})
-			continue
-		}
-		keep[res.tool+".fish"] = struct{}{}
-		if res.failed {
-			results = append(results, CompletionResult{Tool: res.tool, Status: "failed", Detail: res.detail})
-			failed = true
-			continue
-		}
-		dest := filepath.Join(outDir, res.tool+".fish")
-		if err := fsx.WriteAtomicFile(dest, res.data, 0o644); err != nil {
+	results, pending, keep, failed := partitionCompletionOutcomes(outcomes)
+	if !opts.Check && !failed {
+		if err := applyCompletionWrites(outDir, resolvedHome, pending, keep); err != nil {
 			return err
 		}
-		results = append(results, CompletionResult{Tool: res.tool, Status: "generated"})
 	}
-	pruneStaleCompletions(outDir, keep)
 	if err := writeCompletionsOutput(s, results, opts, failed); err != nil {
 		return err
 	}

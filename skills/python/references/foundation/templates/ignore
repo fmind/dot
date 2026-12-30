@@ -1,7 +1,0 @@
-# Docs: https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md#automatic-filtering
-
-# Low-value search targets for Neovim search (ripgrep/fd). Ruff and ty skip these
-# paths too, so never list Python sources such as test fixture modules.
-*.lock
-tests/**/__snapshots__/
-*.min.*

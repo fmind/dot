@@ -10,7 +10,7 @@ Experience this interface cold as a first-time user trying to finish one task on
 
 ## Audit Rubric
 
-1. **Task Focus & Restraint (`DELETIONS`)**: Run a 5-second squint test to confirm one clear primary task owns the screen. Cut decorative structure, filler visuals, competing calls to action, and secondary controls that belong behind progressive disclosure.
+1. **Task Focus & Restraint (`DELETIONS`)**: Run a 5-second squint test to confirm one clear primary task owns the screen. Cut decorative structure, filler visuals and texts, competing calls to action, and secondary controls that belong behind progressive disclosure.
 2. **End-to-End Flows & State Resilience**: Walk first-run, happy-path, error-recovery, and destructive journeys from start to finish. Ensure every state (empty, loading, error, confirmation, post-action) guides the user clearly and prevents lost input, double-submits, or accidental damage.
 3. **Keyboard, Semantics & WCAG 2.2 AA**: Navigate without a mouse and verify structure against rendered legibility. Catch non-semantic controls, broken focus or keyboard flows, color-only signals, and WCAG 2.2 AA contrast (`< 4.5:1` text, `< 3:1` controls) or target-size (`< 24x24px`) failures.
 4. **Responsive Layout, Affordances & Craft**: Inspect desktop and mobile (`390px`) captures for layout stability, unmistakable interactive affordances, clear typographic hierarchy, balanced rhythm, readable line lengths, and consistent sibling controls.

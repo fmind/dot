@@ -13,7 +13,7 @@ Use [docs.md](docs.md) for ownership boundaries, README structure, and Stage 2 p
 
 - **Stage 1 (`README.md` only)**: Default for simple projects, small CLIs (`--help` owns flags), Go libraries (`pkg.go.dev` owns APIs), and private repos.
 - **Stage 2 (`README.md` + plain `docs/*.md`)**: Default past ~250 lines using flat GitHub-flavored Markdown with native Mermaid ([docs.md](docs.md)).
-- **Stage 3 (Opt-in Zensical site)**: Reserve [site](../site/GUIDE.md) for flagship multi-page sites, Python `mkdocstrings` APIs, or courses. Avoid Python/`uv` in Go repos solely for docs.
+- **Stage 3 (Opt-in Zensical site)**: Reserve [site](../site.md) for flagship multi-page sites or Python `mkdocstrings` APIs. Avoid Python/`uv` in Go repos solely for docs.
 
 ## Workflow
 
@@ -43,17 +43,16 @@ Lead rules with `**<2-6 word rule>**: <detail>`.
 - **Keep cross-cutting standards**: Hold communication, autonomy, security, taste, and done criteria globally while leaving tool manuals in skills.
 - **Dry-run scenarios**: Verify dirty-tree fixes, read-only reviews, authorized releases, blocked gates, and stop requests each yield one clear action.
 
-### Project `AGENTS.md` (`< 1,000T`, smell `> 1,200T`)
+### Project `AGENTS.md`
 
-Keep one shared file (never duplicated into host-specific files) with four parts:
+Keep one shared `AGENTS.md` at 50 lines max within the local token budget in [context](../../../dot-cli/references/context.md#budget-limits--rules), never duplicated into host files or referencing workstation-only `dot` commands:
 
-1. **Intro paragraph**: 1 to 2 sentences stating purpose, audience, north star, and subtree scope if nested.
-1. **`## Principles`**: Durable architecture, UX, and safety invariants (no library lists, versions, counts, or symbols). Reference tenet trade-offs per [balancing](../../../subagent/references/balancing.md).
-1. **`## Commands`**: Verified safe local `mise` tasks, routing multi-step deploys and releases to `.agents/skills/`.
+1. **Intro (2 sentences)**: Two single-sentence paragraphs stating what the project does and its vision or scope boundary.
+1. **`## Principles`**: Flat bold-led bullets by default for durable architecture, UX, safety, and authority invariants (optional `###` only under 50 lines, no versions or symbols). Reference tenet trade-offs per [balancing](../../../subagent/references/balancing.md).
+1. **`## Commands`**: Verified safe local `mise` tasks and focused test commands, routing multi-step deploys and releases to `.agents/skills/`.
 1. **`## Layout`**: Route directories, test and privacy boundaries, `README.md`, `SECURITY.md`, `docs/`, `docs/decisions/`, `claims/`, and `.agents/skills/`.
    - Group more than 8 repo skills under one collection skill.
-
-Delete copied global rules or dead tasks, and add `## Gotchas` only for sharp repo footguns.
+1. **`## Gotchas` (optional)**: Add after `## Layout` only for sharp repo-specific footguns that do not fit as principles, and delete copied global rules or dead tasks.
 
 ## Gotchas
 

@@ -1,6 +1,7 @@
 package jsonc_test
 
 import (
+	"encoding/json/jsontext"
 	"strings"
 	"testing"
 
@@ -12,153 +13,179 @@ import (
 func TestJSONCPreserves64BitIntegersAndStripsComments(t *testing.T) {
 	t.Parallel()
 
-	raw := "// header comment\n{\n  /* block */\n  \"big\": 9007199254740993,\n  \"flag\": true,\n  \"url\": \"https://example.com//keep/*keep*/\",\n}\n"
-	obj, err := jsonc.ParseObject(raw, "spec.jsonc", "jsonc")
+	raw := "// header comment\n{\n  /* block */\n  \"big\": 9007199254740993,\n  \"flag\": true,\n  \"url\": \"https://example.com//keep/*keep*/\",\n  \"z\": {\"b\": 2, \"a\": 1},\n}\n"
+	obj, err := jsonc.ParseObject(raw, "spec.jsonc", jsonc.FormatJSONC)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if obj["big"] != jsonc.Number("9007199254740993") {
-		t.Fatalf("big = %#v, want exact Number", obj["big"])
+	if string(obj["big"]) != "9007199254740993" {
+		t.Fatalf("big = %s, want 9007199254740993", obj["big"])
 	}
-	if obj["url"] != "https://example.com//keep/*keep*/" {
-		t.Fatalf("url corrupted: %q", obj["url"])
+	if string(obj["url"]) != `"https://example.com//keep/*keep*/"` {
+		t.Fatalf("url corrupted: %s", obj["url"])
 	}
 	rendered, err := jsonc.FormatObject(obj)
 	if err != nil {
 		t.Fatalf("FormatObject failed: %v", err)
 	}
-	if !strings.Contains(rendered, "9007199254740993") {
-		t.Fatalf("rendered lost precision:\n%s", rendered)
+	wantRendered := "{\n  \"big\": 9007199254740993,\n  \"flag\": true,\n  \"url\": \"https://example.com//keep/*keep*/\",\n  \"z\": {\n    \"a\": 1,\n    \"b\": 2\n  }\n}\n"
+	if diff := cmp.Diff(wantRendered, rendered); diff != "" {
+		t.Fatalf("FormatObject mismatch (-want +got):\n%s", diff)
 	}
-	if _, err := jsonc.ParseObject(`{"bad": /* unclosed`, "bad.jsonc", "jsonc"); err == nil {
-		t.Fatal("expected unterminated block comment error")
+	for _, tc := range []struct {
+		name   string
+		input  string
+		format jsonc.Format
+	}{
+		{"unclosed_comment", `{"bad": /* unclosed`, jsonc.FormatJSONC},
+		{"dup_key", `{"a": 1, "a": 2}`, jsonc.FormatJSON},
+		{"nested_dup_key", `{"outer": {"a": 1, "a": 2}}`, jsonc.FormatJSON},
+		{"token_paste", `{"a": 1/*comment*/2}`, jsonc.FormatJSONC},
+		{"non_object", `[1, 2]`, jsonc.FormatJSON},
+		{"trailing", `{"a": 1} {"b": 2}`, jsonc.FormatJSON},
+		{"bad_format", `{"a": 1}`, jsonc.Format("yaml")},
+		{"empty_format", `{"a": 1}`, jsonc.Format("")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := jsonc.ParseObject(tc.input, tc.name, tc.format); err == nil {
+				t.Fatalf("expected error for %s (%q)", tc.name, tc.input)
+			}
+		})
 	}
-	if _, err := jsonc.ParseObject(`{"a": 1, "a": 2}`, "dup.json", "json"); err == nil {
-		t.Fatal("expected duplicate JSON key error")
-	}
-	if _, err := jsonc.ParseObject(`{"a": 1/*comment*/2}`, "paste.jsonc", "jsonc"); err == nil {
-		t.Fatal("expected block-comment token pasting syntax error")
-	}
+
 	nested := "{\n  // outer\n  /* line1\n   * line2\n   */\n  \"items\": [\n    \"x\", // trailing item\n  ],\n  \"obj\": {\n    \"k\": \"v\", // trailing prop\n  },\n}\n"
-	parsedNested, err := jsonc.ParseObject(nested, "nested.jsonc", "jsonc")
+	parsedNested, err := jsonc.ParseObject(nested, "nested.jsonc", jsonc.FormatJSONC)
 	if err != nil {
 		t.Fatalf("nested JSONC failed: %v", err)
 	}
-	if _, ok := parsedNested["items"].([]any); !ok {
-		t.Fatalf("nested items type = %T", parsedNested["items"])
+	if parsedNested["items"].Kind() != '[' {
+		t.Fatalf("nested items kind = %q, want '['", parsedNested["items"].Kind())
 	}
-	emptyComments, err := jsonc.ParseObject("// just a comment\n/* block */\n", "empty.jsonc", "jsonc")
+	emptyComments, err := jsonc.ParseObject("// just a comment\n/* block */\n", "empty.jsonc", jsonc.FormatJSONC)
 	if err != nil || len(emptyComments) != 0 {
-		t.Fatalf("comments-only JSONC = (%v, %v), want empty map", emptyComments, err)
+		t.Fatalf("comments-only JSONC = (%v, %v), want empty object", emptyComments, err)
+	}
+	nilFmt, err := jsonc.FormatObject(nil)
+	if err != nil || nilFmt != "{}\n" {
+		t.Fatalf("FormatObject(nil) = (%q, %v), want ({}\\n, nil)", nilFmt, err)
 	}
 }
 
 func FuzzJSONC(f *testing.F) {
 	f.Add(`{"a": 1, "b": "/*"}`)
 	f.Add("// c\n{\"x\": [1, 2,],}")
-	f.Fuzz(func(_ *testing.T, input string) {
-		_, _ = jsonc.ParseObject(input, "fuzz.jsonc", "jsonc")
+	f.Fuzz(func(t *testing.T, input string) {
+		obj, err := jsonc.ParseObject(input, "fuzz.jsonc", jsonc.FormatJSONC)
+		if err != nil {
+			return
+		}
+		formatted, ferr := jsonc.FormatObject(obj)
+		if ferr != nil {
+			t.Fatalf("FormatObject failed on valid parsed input %q: %v", input, ferr)
+		}
+		reparsed, rerr := jsonc.ParseObject(formatted, "roundtrip.json", jsonc.FormatJSON)
+		if rerr != nil {
+			t.Fatalf("reparse failed on formatted output %q: %v", formatted, rerr)
+		}
+		if !jsonc.Equal(obj, reparsed) {
+			t.Fatalf("round-trip mismatch:\norig=%v\nreparsed=%v", obj, reparsed)
+		}
 	})
 }
 
-func TestCloneValue(t *testing.T) {
+func TestDeepMergeAndEqual(t *testing.T) {
 	t.Parallel()
 
-	var nilMap map[string]any
-	if got := jsonc.CloneValue(nilMap); got != nil {
-		t.Fatalf("CloneValue(nil map) = %#v, want nil", got)
+	base, err := jsonc.ParseObject(`{"keep":"base","nested":{"b":"2","a":"1","list":["x"]},"scalar":{"old":true}}`, "base", jsonc.FormatJSON)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	orig := map[string]any{
-		"nested": map[string]any{"k": "v"},
-		"list":   []any{map[string]any{"n": jsonc.Number("1")}, "two"},
+	override, err := jsonc.ParseObject(`{"nested":{"c":"3","b":"override"},"scalar":"replaced","added":["y"]}`, "override", jsonc.FormatJSON)
+	if err != nil {
+		t.Fatal(err)
 	}
-	cloned, ok := jsonc.CloneValue(orig).(map[string]any)
-	if !ok {
-		t.Fatalf("CloneValue returned unexpected type %T", orig)
+	got, err := jsonc.DeepMerge(base, override)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if diff := cmp.Diff(orig, cloned); diff != "" {
-		t.Fatalf("CloneValue mismatch (-want +got):\n%s", diff)
+	want, err := jsonc.ParseObject(`{"added":["y"],"keep":"base","nested":{"a":"1","b":"override","c":"3","list":["x"]},"scalar":"replaced"}`, "want", jsonc.FormatJSON)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	// Mutating nested map and slice in clone must not affect orig.
-	clonedNested, ok := cloned["nested"].(map[string]any)
-	if !ok {
-		t.Fatalf("cloned.nested type = %T", cloned["nested"])
-	}
-	clonedNested["k"] = "mutated"
-	clonedList, ok := cloned["list"].([]any)
-	if !ok {
-		t.Fatalf("cloned.list type = %T", cloned["list"])
-	}
-	clonedItem, ok := clonedList[0].(map[string]any)
-	if !ok {
-		t.Fatalf("cloned.list[0] type = %T", clonedList[0])
-	}
-	clonedItem["n"] = jsonc.Number("2")
-	origNested, ok := orig["nested"].(map[string]any)
-	if !ok || origNested["k"] != "v" {
-		t.Fatalf("CloneValue aliased nested map: %#v", orig)
-	}
-	origList, ok := orig["list"].([]any)
-	if !ok {
-		t.Fatalf("orig.list type = %T", orig["list"])
-	}
-	origItem, ok := origList[0].(map[string]any)
-	if !ok || origItem["n"] != jsonc.Number("1") {
-		t.Fatalf("CloneValue aliased nested slice item: %#v", orig)
-	}
-}
-
-func TestDeepMerge(t *testing.T) {
-	t.Parallel()
-
-	base := map[string]any{
-		"keep":   "base",
-		"nested": map[string]any{"a": "1", "b": "2", "list": []any{"x"}},
-		"scalar": map[string]any{"old": true},
-	}
-	override := map[string]any{
-		"nested": map[string]any{"b": "override", "c": "3"},
-		"scalar": "replaced",
-		"added":  []any{"y"},
-	}
-	got := jsonc.DeepMerge(base, override)
-	want := map[string]any{
-		"keep":   "base",
-		"nested": map[string]any{"a": "1", "b": "override", "c": "3", "list": []any{"x"}},
-		"scalar": "replaced",
-		"added":  []any{"y"},
-	}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Fatalf("DeepMerge mismatch (-want +got):\n%s", diff)
+	if !jsonc.Equal(want, got) {
+		wantStr, _ := jsonc.FormatObject(want)
+		gotStr, _ := jsonc.FormatObject(got)
+		t.Fatalf("DeepMerge mismatch (-want +got):\n%s", cmp.Diff(wantStr, gotStr))
 	}
 
 	// Mutating merged output must not mutate base or override.
-	gotNested, ok := got["nested"].(map[string]any)
-	if !ok {
-		t.Fatalf("got.nested type = %T", got["nested"])
+	got["added"] = jsontext.Value(`["changed"]`)
+	if !strings.Contains(string(override["added"]), `"y"`) {
+		t.Fatalf("DeepMerge mutated override: %s", override["added"])
 	}
-	gotList, ok := gotNested["list"].([]any)
-	if !ok {
-		t.Fatalf("got.nested.list type = %T", gotNested["list"])
+	got["nested"] = jsontext.Value(`{}`)
+	if !strings.Contains(string(base["nested"]), `"x"`) {
+		t.Fatalf("DeepMerge mutated base: %s", base["nested"])
 	}
-	gotList[0] = "changed"
-	gotAdded, ok := got["added"].([]any)
-	if !ok {
-		t.Fatalf("got.added type = %T", got["added"])
+}
+
+func TestJSONCEdgeCasesAndErrorPaths(t *testing.T) {
+	t.Parallel()
+
+	wsObj, err := jsonc.ParseObject("   \n\t  ", "ws.jsonc", jsonc.FormatJSONC)
+	if err != nil || len(wsObj) != 0 {
+		t.Fatalf("whitespace-only JSONC = (%v, %v), want empty object", wsObj, err)
 	}
-	gotAdded[0] = "changed"
-	baseNested, ok := base["nested"].(map[string]any)
-	if !ok {
-		t.Fatalf("base.nested type = %T", base["nested"])
+
+	for _, tc := range []struct {
+		name  string
+		input string
+	}{
+		{"invalid_open", "not-json"},
+		{"bad_member_key", "{123: 1}"},
+		{"truncated_value", `{"a": }`},
+		{"truncated_brace", `{"a": 1`},
+		{"nested_array_dup_key", `{"arr": [{"a": 1, "a": 2}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := jsonc.ParseObject(tc.input, tc.name, jsonc.FormatJSON); err == nil {
+				t.Fatalf("ParseObject(%q) expected error", tc.input)
+			}
+		})
 	}
-	baseList, ok := baseNested["list"].([]any)
-	if !ok || baseList[0] != "x" {
-		t.Fatalf("DeepMerge mutated base slice: %#v", base)
+
+	for _, tc := range []struct {
+		name     string
+		base     jsonc.Object
+		override jsonc.Object
+	}{
+		{"invalid_scalar", jsonc.Object{}, jsonc.Object{"a": jsontext.Value("not-json")}},
+		{"trailing_tokens", jsonc.Object{}, jsonc.Object{"a": jsontext.Value("1 2")}},
+		{"invalid_base_obj", jsonc.Object{"a": jsontext.Value("{bad")}, jsonc.Object{"a": jsontext.Value("{}")}},
+		{"invalid_override_obj", jsonc.Object{"a": jsontext.Value("{}")}, jsonc.Object{"a": jsontext.Value("{bad")}},
+		{"nested_dup_key", jsonc.Object{"x": jsontext.Value(`{"a":1}`)}, jsonc.Object{"x": jsontext.Value(`{"a":1,"a":2}`)}},
+	} {
+		t.Run("merge_"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := jsonc.DeepMerge(tc.base, tc.override); err == nil {
+				t.Fatalf("DeepMerge(%s) expected error", tc.name)
+			}
+		})
 	}
-	overrideAdded, ok := override["added"].([]any)
-	if !ok || overrideAdded[0] != "y" {
-		t.Fatalf("DeepMerge mutated override slice: %#v", override)
+
+	if _, err := jsonc.FormatObject(jsonc.Object{"bad": jsontext.Value("{")}); err == nil {
+		t.Fatal("FormatObject expected error on malformed value")
+	}
+
+	if jsonc.Equal(jsonc.Object{"a": jsontext.Value("1")}, jsonc.Object{}) {
+		t.Fatal("Equal expected false for mismatched lengths")
+	}
+	if jsonc.Equal(jsonc.Object{"a": jsontext.Value("1")}, jsonc.Object{"a": jsontext.Value("2")}) {
+		t.Fatal("Equal expected false for mismatched values")
+	}
+	if jsonc.Equal(jsonc.Object{"a": jsontext.Value("{")}, jsonc.Object{"a": jsontext.Value("{")}) {
+		t.Fatal("Equal expected false for malformed values")
 	}
 }

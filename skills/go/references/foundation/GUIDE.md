@@ -1,11 +1,11 @@
 ---
 name: foundation
-description: "Configure Go module layout, mise tasks, golangci-lint v2, Lefthook, govulncheck, and project scaffolding."
+description: "Configure Go module layout, Lean/Standard mise tasks, golangci-lint, Lefthook, govulncheck, and bootstrap."
 ---
 
 # Go Stack Standard
 
-Shared Go module layout, `mise` pins, `golangci-lint` v2 config, and `gotestsum` testing defaults.
+Shared Go module layout, self-contained `mise` templates, `golangci-lint` config, and `go test` defaults.
 
 Preserve existing conventions on existing repos and route specialists to their dedicated guides.
 
@@ -13,42 +13,39 @@ Preserve existing conventions on existing repos and route specialists to their d
 
 ### Toolchain and cross-OS locks
 
-- **Pin toolchain**: Keep minor-only `go <major>.<minor>` in library `go.mod` (no patch or `toolchain` line).
-- **Lock local toolchain**: Pin exact versions with `GOTOOLCHAIN = "local"` in [mise.toml](templates/mise.toml).
-- **Cross-OS lockfiles**: Include `windows-x64` in `lockfile_platforms` for `go` and `gotestsum` CI matrices while scoping Unix-only linters to `["linux", "macos"]`.
+- **Latest Go release**: Use the latest stable Go minor in `go.mod` (`go <major>.<minor>`, minor-only with no `toolchain` line).
+- **Locked toolchain**: Lock exact Go versions in `mise.lock` with `GOTOOLCHAIN = "local"`.
+- **Self-contained `mise.toml`**: Copy [mise-lean.toml](../../templates/mise-lean.toml) for private solo repos or [mise.toml](../../templates/mise.toml) for Standard repos.
+- **Cross-OS lockfiles**: Add `"windows-x64"` to `lockfile_platforms` only when CI runs Windows tests, scoping Unix-only linters with `os = ["linux", "macos"]`.
 - **Precompiled linters**: Run `golangci-lint` from `mise` instead of `go tool golangci-lint` to keep `go.mod` clean and avoid cold recompiles.
-- **Online `govulncheck`**: Run the pinned version via `mise run vuln` (reused by weekly `security.yml` in [ci-cd](../../../github/references/ci-cd/GUIDE.md)).
 
 ### Module and task hygiene
 
-- **Honest core tasks**: `mise run install` downloads modules, `check` runs `go mod tidy -diff` and `go mod verify`, and `test` runs `-race -count=1 -shuffle=on`.
-- **Three-tier Go tool isolation**: Pin precompiled CLIs in `mise.toml`, heavy Go tools in `tools/<tool>.mod`, and root `tool` only for shared modules.
-- **Isolate heavy Go tools**: Pin `govulncheck` in `tools/govulncheck.mod`, run with `go tool -modfile=...`, and scan via `gomod:tools/.*\.mod$` in `trivy.yaml`.
-- **Root `go.mod` `tool` only when shared**: Add root `tool` only for zero-dep or imported modules like `go-claims` or `uai` to keep versions lockstepped.
+- **Three-tier Go tool isolation**: Pin precompiled CLIs in `mise.toml` and heavy Go tools (`govulncheck`) in `tools/<tool>.mod`.
+- **Root `go.mod` tools**: Add `tool` directives to root `go.mod` only for zero-dep or imported modules.
+- **Isolate `govulncheck`**: Pin `govulncheck` in `tools/govulncheck.mod` and run it via `mise run vuln` (used by weekly `security.yml`).
+- **Scan tool mods**: Ensure `trivy.yaml` scans `tools/*.mod` per [trivy](../../../code-security/references/trivy.md).
 - **Never tidy tool mods from root**: Running `go mod tidy -modfile=tools/*.mod` scans parent repo `.go` files and fails.
-- **Exclude non-Go dirs with `ignore`**: Add `ignore` directives in `go.mod` (`static/`, `tmp/`, `claims/`) so `go list ./...` and module archives skip non-Go assets.
-- **Task helpers**: Put read-only repo checks in `go test` and multi-step glue in `.mise/tasks/` file tasks before adding a dedicated `cmd/<repo>-ops` CLI.
+- **Exclude non-Go dirs from `./...`**: Add `ignore` directives in `go.mod` (for example `static/`, `tmp/`) so `go list ./...` skips non-Go trees.
 
-### Formatting, linting, and static checks
+### Formatting and linting
 
-- **Single lint and format owner**: [golangci.yml](templates/golangci.yml) owns formatting (`gofumpt`, `goimports`, `gci` `localmodule`) with no hardcoded module path.
-- **Curated v2 lint gate**: The shared config enables `depguard` legacy-stdlib bans, `gochecksumtype`, error, nil, and SQL checks.
-- **Modernizer and reachability**: Rely on `modernize` in `check`, run `go fix ./...` during Go upgrades, and run `deadcode` after migrations.
-- **Single-file pre-commit safety**: `golangci-lint fmt -- {staged_files}` rewrites only staged Go files ([lefthook.yml](templates/lefthook.yml)).
-- **Shared telemetry starter**: Copy [telemetry.go.template](templates/telemetry.go.template) only when a service opts into OpenTelemetry ([observability](../observability.md)).
+- **Single lint and format owner**: [golangci.yml](../../templates/golangci.yml) owns Go formatting (`gci`, `gofumpt`), import ordering, modern stdlib bans, and security/correctness checks.
+- **Modernize and reachability**: Rely on `modernize` in `check`, run `go fix -diff ./...` during Go upgrades, and run `deadcode` after major refactors.
+- **Single-file pre-commit safety**: `golangci-lint fmt -- {staged_files}` rewrites only staged Go files ([lefthook delta](../../../git-delivery/references/lefthook.md#stack-formatter-deltas)).
 
 ## Workflow
 
 ### 1. Bootstrap the project tier
 
-- Follow [bootstrap](bootstrap.md) (`Lean / Solo` for tiny tools, `Standard / Published` or `Complex / Team` for shared repos).
+- Follow [bootstrap](bootstrap.md) and the canonical tiers in [github/bootstrap](../../../github/references/bootstrap.md).
 
 ### 2. Validate locally before delivery
 
 ```bash
 mise run format
 mise run all
-# network vulnerability check (mirrors uv audit):
+# network vulnerability check:
 mise run vuln
 # preview local HTML package docs:
 go doc -http
@@ -56,4 +53,4 @@ go doc -http
 
 ## References
 
-- [bootstrap](bootstrap.md): Step-by-step Go repository scaffolding and template matrix.
+- [bootstrap](bootstrap.md): Step-by-step Go repository scaffolding for Lean and Standard tiers.

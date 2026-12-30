@@ -19,11 +19,12 @@ import (
 
 // Result records evaluating or applying one config spec, shell block, or skill symlink.
 type Result struct {
-	Spec   string `json:"spec"`
-	Target string `json:"target"`
-	Status string `json:"status"`
-	Reason string `json:"reason,omitempty"`
-	Diff   string `json:"-"`
+	Spec          string `json:"spec"`
+	Target        string `json:"target"`
+	Status        string `json:"status"`
+	Reason        string `json:"reason,omitempty"`
+	Diff          string `json:"-"`
+	SecurityFloor bool   `json:"-"`
 }
 
 // Options configures `dot sync`.
@@ -43,6 +44,7 @@ type ConfigsOptions struct {
 	OSName string
 	Write  bool
 	Diff   bool
+	Getenv func(string) string
 }
 
 func currentOS() string {
@@ -76,7 +78,7 @@ func recordTarget(seen map[string]string, res Result) error {
 	return nil
 }
 
-func planJSONSpecs(configDir, resolvedHome, activeOS string, wantDiff bool, seen map[string]string) ([]Result, []plannedWrite, error) {
+func planJSONSpecs(configDir, resolvedHome, activeOS string, wantDiff bool, getenv func(string) string, seen map[string]string) ([]Result, []plannedWrite, error) {
 	entries, err := os.ReadDir(configDir)
 	if err != nil {
 		return nil, nil, err
@@ -91,7 +93,7 @@ func planJSONSpecs(configDir, resolvedHome, activeOS string, wantDiff bool, seen
 	results := make([]Result, 0, len(specFiles))
 	var writes []plannedWrite
 	for _, sp := range specFiles {
-		res, pw, err := planOneSpec(sp, resolvedHome, activeOS, wantDiff)
+		res, pw, err := planOneSpec(sp, resolvedHome, activeOS, wantDiff, getenv)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -182,7 +184,10 @@ func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 	configDir := filepath.Join(resolvedSource, "configs")
 	info, err := os.Lstat(configDir)
 	if err != nil {
-		return nil, missingConfigsErr(resolvedSource, configDir)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, missingConfigsErr(resolvedSource, configDir)
+		}
+		return nil, err
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
 		return nil, errors.New("refusing symlinked configs directory: " + configDir)
@@ -193,7 +198,7 @@ func SyncConfigs(ctx context.Context, opts ConfigsOptions) ([]Result, error) {
 
 	// Phase 1: load, validate, and plan every target before touching disk.
 	seenTargets := make(map[string]string)
-	results, writes, err := planJSONSpecs(configDir, resolvedHome, activeOS, opts.Diff, seenTargets)
+	results, writes, err := planJSONSpecs(configDir, resolvedHome, activeOS, opts.Diff, opts.Getenv, seenTargets)
 	if err != nil {
 		return nil, err
 	}
@@ -312,6 +317,7 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 		Home:   home,
 		Write:  !opts.Diff && !opts.Check && !opts.DryRun,
 		Diff:   opts.Diff,
+		Getenv: s.Getenv,
 	})
 	if err != nil {
 		return err
@@ -335,19 +341,20 @@ func writeSyncText(w io.Writer, results []Result, home string, opts Options, col
 		if opts.Quiet && r.Status != "changed" {
 			continue
 		}
-		shown := report.DisplayPathInHome(r.Target, home)
+		shown := report.SanitizeText(report.DisplayPathInHome(r.Target, home))
+		reason := report.SanitizeText(r.Reason)
 		var line string
 		switch r.Status {
 		case "changed":
 			detail := verb
-			if r.Reason != "" {
-				detail = verb + " (" + r.Reason + ")"
+			if reason != "" {
+				detail = verb + " (" + reason + ")"
 			}
 			line = report.Style("+", "pass", color) + " " + report.Style(shown, "bold", color) + ": " + detail + "\n"
 		case "skipped":
 			note := "skipped"
-			if r.Reason != "" {
-				note = "skipped (" + r.Reason + ")"
+			if reason != "" {
+				note = "skipped (" + reason + ")"
 			}
 			line = report.Style("○", "dim", color) + " " + shown + ": " + report.Style(note, "dim", color) + "\n"
 		default:

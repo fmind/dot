@@ -90,12 +90,12 @@ Start or resume a Zellij session with `zellij attach --create main`.
 
 ```bash
 dot --help                             # List commands
-dot check skill <dir>                  # Audit an untrusted skill directory
+dot check repo -q                      # Audit repositories for pin and baseline drift
 dot config                             # Show effective dot.yaml settings
 dot doctor                             # Check workstation health
 dot context --check                    # Check global and project context budgets
 dot privacy .                          # Scan files and commits for private emails or tokens
-dot review --mode code --model <model> # Run a headless agy code review
+dot review --mode code --model <model> # Run a headless code review (agy, pi, or copilot)
 dot status --fetch                     # Fetch remotes and show repo status
 dot pull                               # Fast-forward clean repos
 ```
@@ -111,9 +111,9 @@ Full command reference: [Dot CLI guide](skills/dot-cli/SKILL.md).
 ### Credentials
 
 ```bash
-dot login                     # Refresh configured provider logins
-dot login --check             # Exit 1 if any configured provider needs login
-dot secret exec MY_KEY -- cmd # Inject one scoped secret for a single command
+dot login                                    # Refresh configured provider logins
+dot login --check                            # Exit 1 if any configured provider needs login
+fnox exec --only MY_KEY -- cmd               # Inject one scoped secret for a single command
 ```
 
 Secrets are **never** exported at shell startup or committed to Git.
@@ -130,7 +130,7 @@ See [authentication and secrets](skills/dot-cli/references/authentication.md) an
 | `mise run apply`   | Apply dotfiles and setup scripts                       |
 | `mise run doctor`  | Check workstation health (`dot`, chezmoi, and mise)    |
 | `mise run full`    | Install locked tools, apply dotfiles, and deploy `dot` |
-| `mise run upgrade` | Upgrade tools, dependencies, and plugins, then verify  |
+| `mise run upgrade` | Upgrade tools, dependencies, and plugins               |
 | `mise run all`     | Check, test, and build the repository                  |
 
 Run `mise tasks` for the full list.

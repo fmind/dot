@@ -1,8 +1,9 @@
 #!/bin/sh
 # Editor for $EDITOR, $VISUAL, git, and chezmoi edit/merge: agent shells can have no
 # terminal or a TERM=dumb PTY where nvim would wait forever, so fail fast instead.
+set -eu
 if [ -t 0 ] && [ -t 1 ] && [ "${TERM:-dumb}" != "dumb" ]; then
   exec nvim "$@"
 fi
-echo "nvim-tty: no interactive terminal; not opening $*" >&2
+printf 'nvim-tty: no interactive terminal; not opening %s\n' "$*" >&2
 exit 1

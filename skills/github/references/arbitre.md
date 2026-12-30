@@ -34,9 +34,7 @@ arbitre --fix                               # mechanical fixes (review diff)
 
 ### Profiles and rules
 
-- **Copy `arbitre.yaml`**: Copy [arbitre.yaml](../templates/arbitre.yaml) (`profile: pedantic`, `strict-exit: true`, 7-day `update` and `action-release-cooldown` defaults).
-- **Profile split**: `dependabot-cooldown` and `gate-job-skipped-on-failure` live in `default`.
-- **Pedantic and opt-in**: `dependabot-missing-actions-update` lives in `pedantic`, and `action-release-cooldown` and `unreachable-required-check` are opt-in.
+- **Copy `arbitre.yaml`**: Copy [arbitre.yaml](../templates/arbitre.yaml) to `.github/arbitre.yaml` (inspect active rules and profiles via `arbitre --list-rules`).
 - **Narrow ignores**: Use `ignores:` (`rule`, `file`, `reason`) or `# arbitre ignore=RULE`, never disabling `unpinned-uses` globally.
 
 ### Trigger and online limits

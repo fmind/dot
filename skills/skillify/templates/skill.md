@@ -5,7 +5,9 @@ description: "<The work the skill performs, with its distinctive tools and trigg
 
 # <Title>
 
-<One short sentence stating the concrete model delta: decisions, failure modes, or security gates (split into separate 1-sentence paragraphs if a second sentence is needed).>
+<One short sentence stating the concrete model delta: decisions, failure modes, or security gates.>
+
+<Split into a second paragraph if another sentence is needed.>
 
 ## Workflow
 

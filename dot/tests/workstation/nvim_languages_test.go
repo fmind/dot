@@ -3,8 +3,6 @@ package workstation_test
 import (
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -79,10 +77,6 @@ func TestGoMasonLSPFormattingAndLintingGuards(t *testing.T) {
 	for _, exe := range []string{"dlv", "golangci-lint", "stylua"} {
 		testkit.WriteExecutable(t, filepath.Join(binDir, exe), "#!/bin/sh\nexit 0\n", 0o755)
 	}
-	modLink := filepath.Join(tmp, "mod_link")
-	if err := os.Symlink(filepath.Join(tmp, "mod"), modLink); err != nil {
-		t.Fatal(err)
-	}
 	runLua(t, tmp, `
 local mason_specs = dofile(vim.env.MASON_CONFIG)
 local mason_opts = mason_specs[1].opts({}, {
@@ -114,6 +108,7 @@ local fmt_specs = dofile(vim.env.FMT_CONFIG)
 local fmt_opts = fmt_specs[1].opts({}, {})
 assert(vim.deep_equal(fmt_opts.formatters.dprint, { require_cwd = true }), "dprint override must only set require_cwd")
 assert(fmt_opts.formatters.dprint.command == nil, "dprint override must not clobber upstream command")
+assert(vim.deep_equal(fmt_opts.formatters.shfmt, { prepend_args = { "-s" } }), "shfmt override must prepend -s")
 assert(vim.deep_equal(fmt_opts.formatters_by_ft.python, { "ruff_organize_imports", "ruff_format" }))
 assert(vim.deep_equal(fmt_opts.formatters_by_ft.go, { "golangci-lint", lsp_format = "fallback" }))
 assert(vim.deep_equal(fmt_opts.formatters_by_ft.opentofu, { "tofu_fmt" }))
@@ -123,93 +118,18 @@ assert(type(gci_fmt) == "table" and gci_fmt.require_cwd == true, "golangci-lint 
 assert(gci_fmt.cwd(nil, { filename = vim.env.WORK_DIR .. "/mod_with_cfg/sub/a.go" }) == vim.env.WORK_DIR .. "/mod_with_cfg")
 assert(gci_fmt.cwd(nil, { filename = vim.env.WORK_DIR .. "/mod/main.go" }) == nil)
 
-local lint_linters = setmetatable({}, {
-  __index = function(_, key)
-    if key == "golangcilint" then
-      error("linting.lua must not read lint.linters.golangcilint eagerly")
-    end
-    return nil
-  end,
-})
-package.loaded["lint"] = { linters = lint_linters }
-package.loaded["lint.linters.golangcilint"] = nil
+package.loaded["lint"] = { linters = {} }
 local lint_specs = dofile(vim.env.LINTING_CONFIG)
 local lint_opts = lint_specs[1].opts({}, {})
-local gci = lint_opts.linters.golangcilint
-local active_gci = rawget(lint_linters, "golangcilint")
-assert(type(active_gci) == "table", "golangcilint must be registered on lint.linters without reading __index")
-assert(package.loaded["lint.linters.golangcilint"] == gci, "golangcilint must populate package.loaded to bypass upstream getArgs")
+assert(lint_opts.linters.golangcilint == nil, "linting.lua must not register golangcilint")
+assert(lint_opts.linters_by_ft.go == nil, "linting.lua must leave Go diagnostics to gopls")
 assert(lint_opts.linters_by_ft.markdown ~= lint_opts.linters_by_ft.typst, "linters_by_ft entries must not alias one table")
-assert(gci.condition({ filename = vim.env.WORK_DIR .. "/outside.go" }) == false)
-assert(active_gci.cwd == nil)
-assert(gci.condition({ filename = vim.env.WORK_DIR .. "/mod_with_cfg/sub/a.go" }) == true)
-assert(active_gci.cwd == vim.env.WORK_DIR .. "/mod_with_cfg")
-local has_parallel = false
-for i = 1, #gci.args - 1 do
-  if gci.args[i] == "--allow-parallel-runners" then has_parallel = true end
-end
-assert(has_parallel, "golangcilint args missing --allow-parallel-runners: " .. vim.inspect(gci.args))
-assert(gci.condition({ filename = vim.env.WORK_DIR .. "/mod/main.go" }) == true)
-assert(active_gci.cwd == vim.env.WORK_DIR .. "/mod")
-local real_mod = vim.fs.normalize(vim.uv.fs_realpath(vim.env.WORK_DIR .. "/mod"))
-assert(gci.condition({ filename = vim.env.MOD_LINK .. "/main.go" }) == true)
-assert(active_gci.cwd == real_mod, "symlinked root must resolve to real path: " .. tostring(active_gci.cwd))
-vim.cmd.edit(vim.env.MOD_LINK .. "/main.go")
-assert(gci.args[#gci.args]() == real_mod, "symlinked dir arg must resolve to real path: " .. tostring(gci.args[#gci.args]()))
-vim.cmd.cd(vim.env.WORK_DIR .. "/mod")
-assert(gci.condition({ filename = "" }) == false, "golangcilint must skip unnamed buffers")
-assert(active_gci.cwd == nil)
-vim.bo.buftype = "nofile"
-assert(gci.condition({ filename = vim.env.WORK_DIR .. "/mod/main.go" }) == false, "golangcilint must skip non-file buffers")
-vim.bo.buftype = ""
-vim.bo.modified = true
-assert(gci.condition({ filename = vim.env.WORK_DIR .. "/mod/main.go" }) == false, "golangcilint must skip modified buffers")
-vim.bo.modified = false
-assert(gci.condition({ filename = vim.env.WORK_DIR .. "/mod/main.go" }) == true, "golangcilint must run on unmodified buffers")
-assert(gci.condition({ filename = vim.env.WORK_DIR .. "/outside.go" }) == false)
-assert(active_gci.cwd == nil)
-assert(vim.deep_equal(gci.parser("", 0, vim.env.WORK_DIR .. "/mod"), {}))
-assert(vim.deep_equal(gci.parser("{bad", 0, vim.env.WORK_DIR .. "/mod"), {}))
-assert(vim.deep_equal(gci.parser('{"Issues":null}', 0, vim.env.WORK_DIR .. "/mod"), {}))
-local gci_file = vim.env.WORK_DIR .. "/mod/main.go"
-vim.cmd.edit(gci_file)
-local gci_diags = gci.parser(
-  vim.json.encode({
-    Issues = {
-      {
-        FromLinter = "govet",
-        Text = "unreachable code",
-        Severity = "warning",
-        Pos = { Filename = gci_file, Line = 1, Column = 1 },
-      },
-    },
-  }),
-  0,
-  vim.env.MOD_LINK
-)
-assert(#gci_diags == 1 and gci_diags[1].source == "govet", vim.inspect(gci_diags))
-local sym_diags = gci.parser(
-  vim.json.encode({
-    Issues = {
-      {
-        FromLinter = "govet",
-        Text = "symlink match",
-        Severity = "warning",
-        Pos = { Filename = vim.env.MOD_LINK .. "/main.go", Line = 1, Column = 1 },
-      },
-    },
-  }),
-  0,
-  vim.env.WORK_DIR .. "/mod"
-)
-assert(#sym_diags == 1 and sym_diags[1].message == "symlink match", vim.inspect(sym_diags))
 `, 30*time.Second,
 		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"MASON_CONFIG="+filepath.Join(root, "dot_config/nvim/lua/plugins/mason.lua"),
 		"LSP_CONFIG="+filepath.Join(root, "dot_config/nvim/lua/plugins/lsp.lua"),
 		"FMT_CONFIG="+filepath.Join(root, "dot_config/nvim/lua/plugins/formatting.lua"),
 		"LINTING_CONFIG="+filepath.Join(root, "dot_config/nvim/lua/plugins/linting.lua"),
-		"MOD_LINK="+modLink,
 		"WORK_DIR="+tmp,
 	)
 }
@@ -233,27 +153,6 @@ func TestLintingRootGuardsAndOpenTofuTreesitter(t *testing.T) {
 	} {
 		if err := os.WriteFile(filepath.Join(tmp, rel), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
-		}
-	}
-	for _, retired := range []string{
-		"dot_config/nvim/lua/plugins/python.lua",
-		"dot_config/nvim/lua/config/tools.lua",
-	} {
-		if _, err := os.Stat(filepath.Join(root, retired)); err == nil {
-			t.Fatalf("retired file still exists: %s", retired)
-		}
-	}
-	removeBytes, err := os.ReadFile(filepath.Join(root, ".chezmoiremove"))
-	if err != nil {
-		t.Fatalf("read .chezmoiremove: %v", err)
-	}
-	removeText := string(removeBytes)
-	for _, entry := range []string{
-		".config/nvim/lua/config/tools.lua",
-		".config/nvim/lua/plugins/python.lua",
-	} {
-		if !slices.Contains(strings.Split(removeText, "\n"), entry) {
-			t.Fatalf(".chezmoiremove missing %q:\n%s", entry, removeText)
 		}
 	}
 	runLua(t, tmp, `
@@ -292,23 +191,11 @@ for _, spec in ipairs(registered) do
   local ext = spec.extension or {}
   assert(ext.mermaid == nil and ext.mmd == nil, "treesitter.lua must not re-register built-in mermaid/mmd filetypes")
 end
-local ts_opts = ts_specs[1].opts({}, { ensure_installed = { "lua", "tsx" } })
+local ts_opts = ts_specs[1].opts({}, { ensure_installed = { "lua" } })
 for _, lang in ipairs({ "hcl", "kdl", "mermaid", "sql", "terraform" }) do
   assert(vim.list_contains(ts_opts.ensure_installed, lang), "missing treesitter parser: " .. lang)
 end
-assert(not vim.list_contains(ts_opts.ensure_installed, "tsx"), "retired tsx parser remained")
 
-local lazyvim = vim.json.decode(table.concat(vim.fn.readfile(vim.env.LAZYVIM_JSON), "\n"))
-local extras = lazyvim.extras or {}
-for _, dropped in ipairs({
-  "lazyvim.plugins.extras.coding.yanky",
-  "lazyvim.plugins.extras.dap.core",
-  "lazyvim.plugins.extras.editor.refactoring",
-  "lazyvim.plugins.extras.lang.sql",
-  "lazyvim.plugins.extras.test.core",
-}) do
-  assert(not vim.list_contains(extras, dropped), "dropped extra remained in lazyvim.json: " .. dropped)
-end
 local lsp_specs = dofile(vim.env.LSP_CONFIG)
 local found_venv_disabled = false
 for _, spec in ipairs(lsp_specs) do
@@ -321,7 +208,6 @@ assert(found_venv_disabled, "lsp.lua must disable venv-selector.nvim")
 		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"LINTING_CONFIG="+filepath.Join(root, "dot_config/nvim/lua/plugins/linting.lua"),
 		"TS_CONFIG="+filepath.Join(root, "dot_config/nvim/lua/plugins/treesitter.lua"),
-		"LAZYVIM_JSON="+filepath.Join(root, "dot_config/nvim/lazyvim.json"),
 		"LSP_CONFIG="+filepath.Join(root, "dot_config/nvim/lua/plugins/lsp.lua"),
 		"WORK_DIR="+tmp,
 	)

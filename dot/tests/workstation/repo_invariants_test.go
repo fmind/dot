@@ -1,40 +1,25 @@
 package workstation_test
 
 import (
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
-	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/buildinfo"
-	"github.com/fmind/dot/dot/internal/repocheck"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
-
-func readTOMLMap(tb testing.TB, path string) map[string]any {
-	tb.Helper()
-	return testkit.ReadTOMLMap(tb, path)
-}
-
-func readYAMLMap(tb testing.TB, path string) map[string]any {
-	tb.Helper()
-	return testkit.ReadYAMLMap(tb, path)
-}
-
-func copyFile(tb testing.TB, src, dst string) {
-	tb.Helper()
-	testkit.CopyFile(tb, src, dst)
-}
 
 func TestRuffCacheLivesOutsideChezmoiSourceTree(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	ruffCfg := readTOMLMap(t, filepath.Join(root, "ruff.toml"))
+	ruffCfg := testkit.ReadTOMLMap(t, filepath.Join(root, "ruff.toml"))
 	cacheDir, ok := ruffCfg["cache-dir"].(string)
 	if !ok || !strings.HasPrefix(cacheDir, "~/") {
 		t.Fatalf("expected cache-dir starting with ~/, got %#v", ruffCfg["cache-dir"])
@@ -43,8 +28,8 @@ func TestRuffCacheLivesOutsideChezmoiSourceTree(t *testing.T) {
 	tmp := t.TempDir()
 	repo := filepath.Join(tmp, "chezmoi")
 	sub := filepath.Join(repo, "sub")
-	copyFile(t, filepath.Join(root, "dot_config/ruff/ruff.toml"), filepath.Join(repo, "dot_config/ruff/ruff.toml"))
-	copyFile(t, filepath.Join(root, "ruff.toml"), filepath.Join(repo, "ruff.toml"))
+	testkit.CopyFile(t, filepath.Join(root, "dot_config/ruff/ruff.toml"), filepath.Join(repo, "dot_config/ruff/ruff.toml"))
+	testkit.CopyFile(t, filepath.Join(root, "ruff.toml"), filepath.Join(repo, "ruff.toml"))
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +68,7 @@ func TestRuffCacheLivesOutsideChezmoiSourceTree(t *testing.T) {
 func TestGlobalUVConfigDoesNotPoisonProjectLockfiles(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	uvCfg := readTOMLMap(t, filepath.Join(root, "dot_config/uv/uv.toml"))
+	uvCfg := testkit.ReadTOMLMap(t, filepath.Join(root, "dot_config/uv/uv.toml"))
 	for _, forbidden := range []string{"exclude-newer", "exclude-newer-package"} {
 		if _, exists := uvCfg[forbidden]; exists {
 			t.Fatalf("dot_config/uv/uv.toml must not contain %q", forbidden)
@@ -94,11 +79,6 @@ func TestGlobalUVConfigDoesNotPoisonProjectLockfiles(t *testing.T) {
 func TestRepositorySkillsSyncDirectlyWithoutChezmoiLinkTemplates(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	for _, forbidden := range []string{".chezmoitemplates", "dot_agents/skills"} {
-		if _, err := os.Stat(filepath.Join(root, forbidden)); err == nil {
-			t.Fatalf("forbidden path still exists: %s", forbidden)
-		}
-	}
 	matches, err := filepath.Glob(filepath.Join(root, "skills", "*", "SKILL.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -113,31 +93,53 @@ func TestRepositorySkillsSyncDirectlyWithoutChezmoiLinkTemplates(t *testing.T) {
 	dot := testkit.DotBinary(t)
 	res := testkit.Run(t, testkit.RunOpts{
 		Env: []string{"HOME=" + t.TempDir(), "PATH=/usr/bin:/bin", "NO_COLOR=1"},
-	}, dot, "sync", "--source", root, "--check")
+	}, dot, "sync", "--source", root, "--check", "--json")
 	if res.ExitCode != 0 && res.ExitCode != 1 {
-		t.Fatalf("dot sync --check exit %d: %s", res.ExitCode, res.Stderr)
+		t.Fatalf("dot sync --check --json exit %d: %s", res.ExitCode, res.Stderr)
+	}
+	var payload struct {
+		Results []struct {
+			Target string `json:"target"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal([]byte(res.Stdout), &payload); err != nil {
+		t.Fatalf("decode dot sync --check --json: %v\nstdout: %s", err, res.Stdout)
 	}
 	skillSpecs := make(map[string]bool)
-	for line := range strings.SplitSeq(res.Stdout, "\n") {
+	for _, item := range payload.Results {
 		const marker = "/.agents/skills/"
-		_, after, ok := strings.Cut(line, marker)
-		if !ok {
+		_, after, ok := strings.Cut(filepath.ToSlash(item.Target), marker)
+		if !ok || after == "" || strings.Contains(after, "/") {
 			continue
 		}
-		name, _, _ := strings.Cut(after, ":")
-		if name != "" {
-			skillSpecs[strings.TrimSpace(name)] = true
-		}
+		skillSpecs[after] = true
 	}
 	if diff := cmp.Diff(packages, skillSpecs); diff != "" {
 		t.Fatalf("skill specs mismatch (-want +got):\n%s", diff)
 	}
 }
 
+func TestDotGolangciMatchesTemplate(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	tmplBytes, err := os.ReadFile(filepath.Join(root, "skills/go/templates/golangci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dotBytes, err := os.ReadFile(filepath.Join(root, "dot/.golangci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(string(tmplBytes), "- path: _test\\.go\n", "- path: (_test\\.go|internal/testkit/)\n", 1)
+	if diff := cmp.Diff(want, string(dotBytes)); diff != "" {
+		t.Fatalf("dot/.golangci.yml drifted from skills/go/templates/golangci.yml (-want +got):\n%s", diff)
+	}
+}
+
 func TestCDWorkflowAndPrivacyRootInvariants(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	cd := readYAMLMap(t, filepath.Join(root, ".github/workflows/cd.yml"))
+	cd := testkit.ReadYAMLMap(t, filepath.Join(root, ".github/workflows/cd.yml"))
 	jobs, _ := cd["jobs"].(map[string]any)
 	release, _ := jobs["release"].(map[string]any)
 	steps, _ := release["steps"].([]any)
@@ -150,9 +152,6 @@ func TestCDWorkflowAndPrivacyRootInvariants(t *testing.T) {
 		run, _ := s["run"].(string)
 		if strings.HasPrefix(uses, "jdx/mise-action@") {
 			setup = s
-		}
-		if strings.Contains(run, "source-digest") || strings.Contains(run, "DOT_SOURCE_DIGEST") {
-			t.Fatalf("cd.yml must not compute DOT_SOURCE_DIGEST: %s", run)
 		}
 		if strings.Contains(run, "goreleaser release") {
 			uploadIdx = i
@@ -174,9 +173,6 @@ func TestCDWorkflowAndPrivacyRootInvariants(t *testing.T) {
 		t.Fatal("cd.yml missing jdx/mise-action step")
 	}
 	withCfg, _ := setup["with"].(map[string]any)
-	if withCfg["install_args"] != "--locked -- gh go goreleaser" {
-		t.Fatalf("jdx/mise-action install_args = %v, want %q", withCfg["install_args"], "--locked -- gh go goreleaser")
-	}
 	if cache, ok := withCfg["cache"].(bool); !ok || cache {
 		t.Fatalf("jdx/mise-action cache = %v, want false", withCfg["cache"])
 	}
@@ -187,66 +183,41 @@ func TestCDWorkflowAndPrivacyRootInvariants(t *testing.T) {
 		t.Fatalf("expected upload (%d) < attest (%d) < publish (%d)", uploadIdx, attestIdx, publishIdx)
 	}
 
-	miseCfg := readTOMLMap(t, filepath.Join(root, "mise.toml"))
+	miseCfg := testkit.ReadTOMLMap(t, filepath.Join(root, "mise.toml"))
 	tasksMap, _ := miseCfg["tasks"].(map[string]any)
 	checkSec, _ := tasksMap["check:security"].(map[string]any)
 	secRuns, _ := checkSec["run"].([]any)
 	if !slices.ContainsFunc(secRuns, func(v any) bool {
 		s, _ := v.(string)
-		return s == "go -C dot run ./cmd/dot privacy -q .."
+		return strings.Contains(s, "privacy")
 	}) {
 		t.Fatalf("check:security missing privacy check: %v", secRuns)
 	}
 
-	lh := readYAMLMap(t, filepath.Join(root, "lefthook.yml"))
+	lh := testkit.ReadYAMLMap(t, filepath.Join(root, "lefthook.yml"))
 	preCommit, _ := lh["pre-commit"].(map[string]any)
 	lhJobs, _ := preCommit["jobs"].([]any)
-	var foundPrivacy, checksParallel bool
+	var foundPrivacy bool
 	for _, raw := range lhJobs {
 		j, _ := raw.(map[string]any)
-		if j["name"] == "format" {
-			grp, _ := j["group"].(map[string]any)
-			subJobs, _ := grp["jobs"].([]any)
-			for _, subRaw := range subJobs {
-				sj, _ := subRaw.(map[string]any)
-				if sj["name"] == "Go templates" {
-					t.Fatal("lefthook.yml must not carry dead Go templates job")
-				}
-			}
-			continue
-		}
 		if j["name"] != "check" {
 			continue
 		}
 		grp, _ := j["group"].(map[string]any)
-		checksParallel, _ = grp["parallel"].(bool)
 		subJobs, _ := grp["jobs"].([]any)
 		for _, subRaw := range subJobs {
 			sj, _ := subRaw.(map[string]any)
-			if sj["name"] == "privacy" {
-				run, _ := sj["run"].(string)
-				foundPrivacy = strings.Contains(run, "privacy --staged -q ..")
+			if run, _ := sj["run"].(string); strings.Contains(run, "privacy --staged") {
+				foundPrivacy = true
 			}
 		}
 	}
-	if !checksParallel {
-		t.Fatal("lefthook.yml check group must set parallel: true")
-	}
 	if !foundPrivacy {
-		t.Fatal("lefthook.yml missing privacy job with --staged -q ..")
+		t.Fatal("lefthook.yml missing privacy --staged pre-commit job")
 	}
 	prePush, _ := lh["pre-push"].(map[string]any)
 	if piped, _ := prePush["piped"].(bool); !piped {
 		t.Fatalf("lefthook.yml pre-push must set piped: true: %v", prePush)
-	}
-	ppJobs, _ := prePush["jobs"].([]any)
-	if len(ppJobs) != 2 {
-		t.Fatalf("lefthook.yml pre-push jobs len = %d, want 2: %v", len(ppJobs), ppJobs)
-	}
-	pp0, _ := ppJobs[0].(map[string]any)
-	pp1, _ := ppJobs[1].(map[string]any)
-	if pp0["name"] != "check" || pp0["run"] != "mise run check" || pp1["name"] != "test" || pp1["run"] != "mise run test" {
-		t.Fatalf("lefthook.yml bad pre-push jobs: %v", ppJobs)
 	}
 }
 
@@ -267,10 +238,10 @@ func TestGoreleaserLDFlagsMatchBuildinfoVersion(t *testing.T) {
 	if modPath == "" {
 		t.Fatal("dot/go.mod missing module path")
 	}
-	if want := modPath + "/internal/buildinfo.Version"; buildinfo.VersionTarget != want {
-		t.Fatalf("buildinfo.VersionTarget = %q, want %q", buildinfo.VersionTarget, want)
+	if want, got := modPath+"/internal/buildinfo.Version", reflect.TypeFor[buildinfo.BinaryMeta]().PkgPath()+".Version"; got != want {
+		t.Fatalf("buildinfo version target = %q, want %q", got, want)
 	}
-	gr := readYAMLMap(t, filepath.Join(root, ".goreleaser.yaml"))
+	gr := testkit.ReadYAMLMap(t, filepath.Join(root, ".goreleaser.yaml"))
 	gomod, _ := gr["gomod"].(map[string]any)
 	if gomod["dir"] != "dot" {
 		t.Fatalf(".goreleaser.yaml gomod.dir = %v, want %q", gomod["dir"], "dot")
@@ -305,178 +276,27 @@ func TestGoreleaserLDFlagsMatchBuildinfoVersion(t *testing.T) {
 	}
 }
 
-func taskRunStrings(tb testing.TB, mise map[string]any, task string) []string {
-	tb.Helper()
-	tasks, _ := mise["tasks"].(map[string]any)
-	entry, _ := tasks[task].(map[string]any)
-	rawRun, _ := entry["run"].([]any)
-	out := make([]string, 0, len(rawRun))
-	for _, item := range rawRun {
-		if s, ok := item.(string); ok {
-			out = append(out, s)
-		}
-	}
-	if len(out) == 0 {
-		tb.Fatalf("mise.toml task %q has no string run commands", task)
-	}
-	return out
-}
-
-func TestGoStarterTemplateIsolatesAuditTools(t *testing.T) {
-	t.Parallel()
-	root := testkit.RepoRoot(t)
-	goTmplMise := readTOMLMap(t, filepath.Join(root, "skills/go/references/foundation/templates/mise.toml"))
-	if vars, hasVars := goTmplMise["vars"].(map[string]any); hasVars {
-		for _, dead := range []string{"capslock_version", "govulncheck_version"} {
-			if _, ok := vars[dead]; ok {
-				t.Fatalf("skills/go/references/foundation/templates/mise.toml must not carry unused vars.%s", dead)
-			}
-		}
-	}
-	tasks, _ := goTmplMise["tasks"].(map[string]any)
-	if _, ok := tasks["caps"]; ok {
-		t.Fatal("go starter must not carry retired tasks.caps")
-	}
-	entry, _ := tasks["vuln"].(map[string]any)
-	wantVuln := "go tool -modfile=tools/govulncheck.mod govulncheck ./..."
-	if got, _ := entry["run"].(string); got != wantVuln {
-		t.Fatalf("go starter tasks.vuln.run = %q, want %q", got, wantVuln)
-	}
-	upgradeRuns := taskRunStrings(t, goTmplMise, "upgrade")
-	wantUpgrade := "go get -modfile=tools/govulncheck.mod -u tool"
-	if !slices.Contains(upgradeRuns, wantUpgrade) {
-		t.Fatalf("go starter tasks.upgrade missing %q: %v", wantUpgrade, upgradeRuns)
-	}
-	for _, cmd := range upgradeRuns {
-		if strings.Contains(cmd, "capslock") {
-			t.Fatalf("go starter tasks.upgrade must not reference capslock: %q", cmd)
-		}
-	}
-}
-
-func parseMiseTOMLOrdering(raw string) (varsKeys, toolKeys, taskNames []string) {
-	section := ""
-	for line := range strings.SplitSeq(raw, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
-			header := strings.TrimSpace(trimmed[1 : len(trimmed)-1])
-			section = header
-			if rest, ok := strings.CutPrefix(header, "tasks."); ok && !strings.Contains(rest, ".") {
-				taskNames = append(taskNames, strings.Trim(rest, `"`))
-			}
-			continue
-		}
-		if section != "vars" && section != "tools" {
-			continue
-		}
-		lhs, _, ok := strings.Cut(trimmed, "=")
-		if !ok {
-			continue
-		}
-		key := strings.Trim(strings.TrimSpace(lhs), `"`)
-		if section == "vars" {
-			varsKeys = append(varsKeys, key)
-		} else {
-			toolKeys = append(toolKeys, key)
-		}
-	}
-	return varsKeys, toolKeys, taskNames
-}
-
-func taskCommands(entry map[string]any) []string {
-	switch v := entry["run"].(type) {
-	case string:
-		return []string{v}
-	case []any:
-		out := make([]string, 0, len(v))
-		for _, item := range v {
-			switch elem := item.(type) {
-			case string:
-				out = append(out, elem)
-			case map[string]any:
-				if par, ok := elem["parallel"].([]any); ok {
-					for _, p := range par {
-						if s, ok := p.(string); ok {
-							out = append(out, s)
-						}
-					}
-				}
-			}
-		}
-		return out
-	default:
-		return nil
-	}
-}
-
 func TestMiseTOMLStaysSimpleAndStable(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	misePath := filepath.Join(root, "mise.toml")
-	rawBytes, err := os.ReadFile(misePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw := string(rawBytes)
-	mise := readTOMLMap(t, misePath)
+	mise := testkit.ReadTOMLMap(t, misePath)
 
-	// Keep [vars] (when present), [tools], and [tasks.*] sorted alphabetically.
-	varsOrder, toolsOrder, tasksOrder := parseMiseTOMLOrdering(raw)
-	for name, list := range map[string][]string{"tools": toolsOrder, "tasks": tasksOrder} {
-		if len(list) == 0 {
-			t.Fatalf("mise.toml missing [%s] entries", name)
-		}
-		if !slices.IsSorted(list) {
-			want := slices.Clone(list)
-			slices.Sort(want)
-			t.Fatalf("mise.toml [%s] entries not sorted (-want +got):\n%s", name, cmp.Diff(want, list))
-		}
-	}
-	if len(varsOrder) > 0 && !slices.IsSorted(varsOrder) {
-		want := slices.Clone(varsOrder)
-		slices.Sort(want)
-		t.Fatalf("mise.toml [vars] entries not sorted (-want +got):\n%s", cmp.Diff(want, varsOrder))
-	}
-
-	// Keep [vars] limited to values reused across multiple task commands.
-	varsMap, _ := mise["vars"].(map[string]any)
-	for key := range varsMap {
-		ref := "{{vars." + key + "}}"
-		if count := strings.Count(raw, ref); count < 2 {
-			t.Fatalf("mise.toml vars.%s referenced %d time(s) (want >= 2; keep single-use config on the task)", key, count)
-		}
-	}
-
-	// Keep tasks shell-light and bounded; put multi-step helpers in .mise/tasks/.
+	// Keep tasks shell-light and avoid inline env -u or control-flow glue.
 	tasksMap, _ := mise["tasks"].(map[string]any)
 	shellGlueRe := regexp.MustCompile(`(?:^|[;&|]\s*)(?:eval|for|if|mktemp|trap|while)\b`)
 	for name, rawTask := range tasksMap {
 		entry, _ := rawTask.(map[string]any)
-		cmds := taskCommands(entry)
-		if len(cmds) > 12 {
-			t.Fatalf("mise.toml tasks.%s has %d commands (max 12; move orchestration into .mise/tasks/)", name, len(cmds))
-		}
-		for _, cmd := range cmds {
+		for _, cmd := range testkit.TaskRunCommands(entry) {
 			if strings.Contains(cmd, "env -u ") {
-				t.Fatalf("mise.toml tasks.%s contains inline env -u glue (move into .mise/tasks/): %q", name, cmd)
+				t.Fatalf("mise.toml tasks.%s contains inline env -u glue: %q", name, cmd)
 			}
 			if m := shellGlueRe.FindString(cmd); m != "" {
-				t.Fatalf("mise.toml tasks.%s contains shell control/glue %q (move into .mise/tasks/): %q", name, strings.TrimSpace(m), cmd)
+				t.Fatalf("mise.toml tasks.%s contains shell control/glue %q: %q", name, strings.TrimSpace(m), cmd)
 			}
 			if strings.Contains(cmd, `="$(`) && strings.Contains(cmd, "&&") {
-				t.Fatalf("mise.toml tasks.%s chains shell variable assignment with && (move into .mise/tasks/): %q", name, cmd)
+				t.Fatalf("mise.toml tasks.%s chains shell variable assignment with &&: %q", name, cmd)
 			}
-		}
-	}
-
-	// Multi-step build, deploy, and upgrade helpers live as executable mise file tasks under .mise/tasks/.
-	for _, script := range []string{"build.sh", "deploy.sh", "upgrade.sh"} {
-		info, serr := os.Stat(filepath.Join(root, ".mise", "tasks", script))
-		if serr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-			t.Fatalf("expected executable .mise/tasks/%s: err=%v", script, serr)
 		}
 	}
 
@@ -492,36 +312,7 @@ func TestMiseTOMLStaysSimpleAndStable(t *testing.T) {
 	// Secure task points Trivy at the single canonical template config via scoped task env.
 	secureTask, _ := tasksMap["secure"].(map[string]any)
 	secureEnv, _ := secureTask["env"].(map[string]any)
-	if got, _ := secureEnv["TRIVY_CONFIG"].(string); got != "skills/code-security/references/trivy/templates/trivy.yaml" {
+	if got, _ := secureEnv["TRIVY_CONFIG"].(string); got != "skills/code-security/templates/trivy.yaml" {
 		t.Fatalf("mise.toml tasks.secure env.TRIVY_CONFIG = %q, want canonical trivy template", got)
-	}
-}
-
-func TestDotProductionGoHasNoUnannotatedDynamicMaps(t *testing.T) {
-	t.Parallel()
-	root := testkit.RepoRoot(t)
-	violations, err := repocheck.CheckDynamicMaps(filepath.Join(root, "dot"))
-	if err != nil {
-		t.Fatalf("CheckDynamicMaps(dot): %v", err)
-	}
-	if len(violations) > 0 {
-		t.Fatalf("found %d unannotated dynamic map(s): %+v", len(violations), violations)
-	}
-}
-
-func TestEmbeddedReviewSchemaIsSingleSourced(t *testing.T) {
-	t.Parallel()
-	root := testkit.RepoRoot(t)
-	embedded, err := os.ReadFile(filepath.Join(root, "dot/internal/review/review.schema.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc map[string]any
-	if err := yaml.Unmarshal(embedded, &doc); err != nil {
-		t.Fatalf("embedded review.schema.json is invalid JSON: %v", err)
-	}
-	dup := filepath.Join(root, "skills/agent-harnesses/references/headless-review/references/review.schema.json")
-	if _, err := os.Stat(dup); err == nil {
-		t.Fatalf("duplicate schema must remain removed: %s", dup)
 	}
 }

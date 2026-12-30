@@ -39,10 +39,9 @@ Deliver only authorized changes while preserving the index, branch state, and en
 - **Allowed types**: `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `perf`, `ci`, `build`, `style`, or `revert`.
 - **Add concise rationale on non-trivial changes**: Explain root cause, trade-offs, or migration notes in the body, with zero AI attribution or `Co-authored-by` trailers.
 
-### Staging, LFS, and tags
+### Staging and tags
 
 - **Commit only staged changes**: Never auto-stage unrelated files, and report hook failures or empty indexes without amending.
-- **Keep `git lfs` explicit**: Never run `git lfs install` globally or auto-fetch or upload LFS blobs without repo confirmation.
 - **Push tags explicitly**: Avoid `push.followTags=true` or `--follow-tags`, and push explicit `"refs/tags/$tag"` only when releasing.
 
 ## Task guides
@@ -51,7 +50,7 @@ Deliver only authorized changes while preserving the index, branch state, and en
 
 - [commit-and-push](references/commit-and-push.md): Stage, commit, push, heal hooks, and resolve conflicts within authorized scope.
 - [lefthook](references/lefthook.md): Configure local Lefthook Git hooks via mise tasks.
-- [release](references/release/GUIDE.md): Prepare, publish when requested, or verify versioned releases.
+- [release](references/release.md): Prepare, publish when requested, or verify versioned releases.
 - [worktree](references/worktree.md): Create Git branches, worktrees, or isolated snapshots of uncommitted work.
 
 <!-- guides:end -->

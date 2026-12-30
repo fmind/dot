@@ -124,23 +124,9 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
-	// Usage error combinations.
-	for _, bad := range []trust.Options{
-		{List: true, Check: true},
-		{List: true, Prune: true},
-		{List: true, DryRun: true},
-		{List: true, Targets: []string{validDir}},
-		{Prune: true, Check: true},
-		{Prune: true, Targets: []string{validDir}},
-	} {
-		if _, ok := errors.AsType[*errs.UsageError](trust.Run(t.Context(), s, bad)); !ok {
-			t.Fatalf("expected UsageError for %+v", bad)
-		}
-	}
-
 	// --list --json reports passed=false and exits 1 when forbidden entries exist.
 	out.Reset()
-	err = trust.Run(t.Context(), s, trust.Options{List: true, AsJSON: true})
+	err = trust.RunList(s, trust.ListOptions{AsJSON: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("trust list --json expected SilentExitError(1), got %v", err)
 	}
@@ -159,7 +145,7 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 
 	// --prune --dry-run reports planned removals without touching files.
 	out.Reset()
-	if err := trust.Run(t.Context(), s, trust.Options{Prune: true, DryRun: true, AsJSON: true}); err != nil {
+	if err := trust.RunPrune(s, trust.PruneOptions{DryRun: true, AsJSON: true}); err != nil {
 		t.Fatalf("trust prune --dry-run: %v", err)
 	}
 	if _, err := os.Stat(localDeadFile); err != nil {
@@ -180,7 +166,7 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 
 	// Real --prune removes forbidden/missing/temp entries and dead local project, keeps valid dir, copilot header, and cloud project.
 	out.Reset()
-	if err := trust.Run(t.Context(), s, trust.Options{Prune: true, AsJSON: true}); err != nil {
+	if err := trust.RunPrune(s, trust.PruneOptions{AsJSON: true}); err != nil {
 		t.Fatalf("trust prune: %v", err)
 	}
 	if _, err := os.Stat(localDeadFile); !errors.Is(err, os.ErrNotExist) {
@@ -207,7 +193,7 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 
 	// Clean --prune text output.
 	out.Reset()
-	if err := trust.Run(t.Context(), s, trust.Options{Prune: true}); err != nil {
+	if err := trust.RunPrune(s, trust.PruneOptions{}); err != nil {
 		t.Fatalf("clean prune: %v", err)
 	}
 	if !strings.Contains(out.String(), "No stale or forbidden trust entries found.") {
@@ -216,7 +202,7 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 
 	// Clean --list --json exits 0 with passed=true (missing non-local project is actionable, not forbidden).
 	out.Reset()
-	if err := trust.Run(t.Context(), s, trust.Options{List: true, AsJSON: true}); err != nil {
+	if err := trust.RunList(s, trust.ListOptions{AsJSON: true}); err != nil {
 		t.Fatalf("clean list json: %v", err)
 	}
 	listDoc.Passed = false
@@ -226,7 +212,7 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 	// Once every entry and project is healthy, --list -q stays silent.
 	writeProj(cloudDeadFile, "cloud-proj", "Cloud", validDir)
 	out.Reset()
-	if err := trust.Run(t.Context(), s, trust.Options{List: true, Quiet: true}); err != nil {
+	if err := trust.RunList(s, trust.ListOptions{Quiet: true}); err != nil {
 		t.Fatalf("clean list quiet: %v", err)
 	}
 	if out.Len() != 0 {
@@ -237,7 +223,7 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 	cloudBadFile := filepath.Join(home, ".gemini/config/projects/cloud-bad.json")
 	writeProj(cloudBadFile, "cloud-bad", "Cloud Bad", home)
 	out.Reset()
-	err = trust.Run(t.Context(), s, trust.Options{Prune: true})
+	err = trust.RunPrune(s, trust.PruneOptions{})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected SilentExitError(1) for non-local forbidden project, got %v", err)
 	}
@@ -273,7 +259,7 @@ func TestTrustPruneRelativeAndEmptyDoNotDeleteCWD(t *testing.T) {
 
 	var out bytes.Buffer
 	s := &app.State{Home: home, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
-	if err := trust.Run(t.Context(), s, trust.Options{Prune: true, AsJSON: true}); err != nil {
+	if err := trust.RunPrune(s, trust.PruneOptions{AsJSON: true}); err != nil {
 		t.Fatalf("trust prune failed: %v", err)
 	}
 	raw, err := os.ReadFile(agySettings)

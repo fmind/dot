@@ -13,7 +13,7 @@ Author and update `.gdoc` (`mimeType: application/vnd.google-apps.document`) fro
 - **Supported subset**: Maps `h1` to `h6`, `p`, `ul`, `ol`, `table`, `blockquote`, `hr`, `mark`, `strong`, `em`, `a`, and `img` with inline `style`.
 - Grid, Flexbox, `var(...)`, and `<style>` are ignored.
 - **No remote images**: Never upload unapproved `<img src="https://...">`.
-- **Layout defaults**: Top blue bar, soft blue left-accent summary box, short bullets, tinted table with right-aligned numbers, no top KPI tile strip.
+- **Layout defaults**: Clean header accent, soft left-accent summary box, short bullets, tinted table with right-aligned numbers, no top KPI tile strip.
 - Use client tokens or `~/.agents/DESIGN.md` inline, prefix drafts with `[DRAFT] `, and use muted italic links with `Sources`.
 - **Figures at 2x**: Render `.typ` (`<= 440 pt`) or `.svg` (`600 px`) on `#FFFFFF` inside the `468 pt` (`624 px`) column.
 - Embed figures as Base64 `<img width="..." height="..." alt="...">`.

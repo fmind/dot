@@ -12,8 +12,7 @@ Query BigQuery with hard byte caps, partition pruning, and parameterized SQL. [g
 - **Dry-run first**: Check `totalBytesProcessed` before spending quota because `LIMIT` does not cut bytes scanned without pruning or dropping `SELECT *`.
 - **Parameterize and cap**: Never interpolate untrusted strings. Pass typed `--parameter`, pin `--maximum_bytes_billed`, and request JSON or CSV output.
 - **Prune raw partition columns**: Inspect `timePartitioning` and `clustering` with `bq show --format=prettyjson`, and never wrap partition columns in `DATE(...)`.
-- **Billing and Trends**: Prune `gcp_billing_export_resource_v1_<account_id>` by `_PARTITIONDATE`.
-- Prune `bigquery-public-data.google_trends.international_top_terms` by `refresh_date`.
+- **Billing exports**: Prune `gcp_billing_export_resource_v1_<account_id>` by `_PARTITIONDATE`.
 
 ```bash
 bq show --format=prettyjson <project>:<dataset>.<table>

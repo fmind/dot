@@ -26,9 +26,11 @@ func isUnicodeTag(r rune) bool {
 	return r >= 0xE0000 && r <= 0xE007F
 }
 
-// IsBenignEmojiVS16 reports whether runes[idx] is a benign emoji presentation selector (U+FE0F).
-func IsBenignEmojiVS16(runes []rune, idx int) bool {
-	if idx <= 0 || idx >= len(runes) || runes[idx] != 0xFE0F {
+func isBenignEmojiVS16(runes []rune, idx int) bool {
+	if idx < 1 || idx >= len(runes) {
+		return false
+	}
+	if runes[idx] != 0xFE0F {
 		return false
 	}
 	prev := runes[idx-1]
@@ -37,11 +39,14 @@ func IsBenignEmojiVS16(runes []rune, idx int) bool {
 	if !isBase {
 		return false
 	}
-	return idx+1 >= len(runes) || !isVariationSelector(runes[idx+1])
+	rest := runes[idx+1:]
+	if len(rest) == 0 {
+		return true
+	}
+	return !isVariationSelector(rest[0])
 }
 
-// UnsafeCharKind classifies control, bidi, tag, invisible, unsafe whitespace, or variation-selector runes.
-func UnsafeCharKind(r rune) string {
+func unsafeCharKind(r rune) string {
 	if unicode.Is(unicode.Cc, r) && r != '\n' && r != '\r' && r != '\t' {
 		if r < 128 {
 			return "ascii_control"
@@ -93,13 +98,23 @@ func FindUnsafeChar(text string) (r rune, kind string, ok bool) {
 	}
 	runes := []rune(text)
 	for idx, ch := range runes {
-		k := UnsafeCharKind(ch)
-		if k == "" || IsBenignEmojiVS16(runes, idx) {
+		k := unsafeCharKind(ch)
+		if k == "" || isBenignEmojiVS16(runes, idx) {
 			continue
 		}
 		return ch, k, true
 	}
 	return 0, "", false
+}
+
+// HasASCIIControl reports whether s contains ASCII control characters (0x00-0x1F or 0x7F).
+func HasASCIIControl(s string) bool {
+	for i := range len(s) {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return true
+		}
+	}
+	return false
 }
 
 // SanitizeText escapes control, ANSI/ESC, CR/LF, bidi, tag, invisible, and unsafe-whitespace runes for safe terminal display.
@@ -111,7 +126,7 @@ func SanitizeText(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for idx, r := range runes {
-		if (UnsafeCharKind(r) != "" && !IsBenignEmojiVS16(runes, idx)) || r == '\r' || r == '\n' {
+		if (unsafeCharKind(r) != "" && !isBenignEmojiVS16(runes, idx)) || r == '\r' || r == '\n' {
 			if r > 0xFFFF {
 				fmt.Fprintf(&b, `\U%08x`, r)
 			} else {

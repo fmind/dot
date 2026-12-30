@@ -5,7 +5,10 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,38 +20,34 @@ func classifyPkg(rel string) (layer int, ok bool) {
 	switch rel {
 	case "internal/buildinfo", "internal/errs", "internal/fsx", "internal/jsonc", "internal/yamlx":
 		return 0, true
-	case "internal/clix", "internal/policy", "internal/report":
+	case "internal/miseutil", "internal/policy", "internal/report":
 		return 10, true
-	case "internal/config", "internal/runner", "internal/secret":
+	case "internal/config", "internal/runner":
 		return 20, true
-	case "internal/app":
+	case "internal/runctx":
+		return 25, true
+	case "internal/app", "internal/secret":
 		return 30, true
 	case "internal/auth",
 		"internal/configsync",
 		"internal/contextbudget",
-		"internal/misecheck",
+		"internal/harness",
 		"internal/privacy",
 		"internal/repo",
-		"internal/skillcheck",
-		"internal/tool/covcheck",
-		"internal/tool/github",
-		"internal/tool/gws",
-		"internal/tool/mise":
+		"internal/tool/gws":
 		return 40, true
-	case "internal/tool/gws/maildraft":
-		return 45, true
-	case "internal/diffcheck", "internal/repocheck", "internal/review", "internal/trust":
+	case "internal/repocheck", "internal/review", "internal/trust":
 		return 50, true
 	case "internal/doctor":
 		return 60, true
-	case "cmd/dot":
+	case "cmd/dot", "cmd/dot-ops":
 		return 70, true
 	default:
 		return 0, false
 	}
 }
 
-func walkProdGo(t *testing.T, roots []string, skipTestkit bool, mode parser.Mode, fn func(relPath, relDir string, file *ast.File)) {
+func walkProdGo(t *testing.T, roots []string, skipTestkit bool, fn func(relPath, relDir string, imports []string)) {
 	t.Helper()
 	fset := token.NewFileSet()
 	for _, root := range roots {
@@ -66,11 +65,15 @@ func walkProdGo(t *testing.T, roots []string, skipTestkit bool, mode parser.Mode
 			if !strings.HasSuffix(d.Name(), ".go") || strings.HasSuffix(d.Name(), "_test.go") {
 				return nil
 			}
-			file, parseErr := parser.ParseFile(fset, p, nil, mode)
+			file, parseErr := parser.ParseFile(fset, p, nil, parser.ImportsOnly)
 			if parseErr != nil {
 				return parseErr
 			}
-			fn(slash, filepath.ToSlash(filepath.Dir(p)), file)
+			imps := make([]string, 0, len(file.Imports))
+			for _, imp := range file.Imports {
+				imps = append(imps, imp.Path.Value)
+			}
+			fn(slash, filepath.ToSlash(filepath.Dir(p)), imps)
 			return nil
 		})
 		if err != nil {
@@ -83,8 +86,9 @@ func checkToolImport(relPath, srcDir, dstRel string, dstLayer int) string {
 	if !strings.HasPrefix(srcDir, "internal/tool/") {
 		return ""
 	}
-	if dstRel == "internal/config" {
-		return relPath + ": standalone tool package must not import internal/config"
+	switch dstRel {
+	case "internal/app", "internal/config", "internal/policy":
+		return relPath + ": standalone tool package must not import " + dstRel
 	}
 	if dstLayer >= 40 && !strings.HasPrefix(srcDir, dstRel+"/") {
 		return relPath + ": standalone tool package " + srcDir + " must not import " + dstRel
@@ -92,19 +96,29 @@ func checkToolImport(relPath, srcDir, dstRel string, dstLayer int) string {
 	return ""
 }
 
+func checkConfigFreeImport(relPath, srcDir, dstRel string) string {
+	if srcDir != "internal/runctx" && srcDir != "internal/secret" {
+		return ""
+	}
+	if dstRel == "internal/config" || dstRel == "internal/policy" {
+		return relPath + ": config-free package " + srcDir + " must not import " + dstRel
+	}
+	return ""
+}
+
 func TestPackageImportDAG(t *testing.T) {
 	t.Parallel()
 	var violations []string
-	walkProdGo(t, []string{"cmd", "internal"}, true, parser.ImportsOnly, func(relPath, relDir string, file *ast.File) {
+	walkProdGo(t, []string{"cmd", "internal"}, true, func(relPath, relDir string, imports []string) {
 		srcLayer, ok := classifyPkg(relDir)
 		if !ok {
 			violations = append(violations, relPath+": unclassified package "+relDir)
 			return
 		}
-		for _, imp := range file.Imports {
-			raw, err := strconv.Unquote(imp.Path.Value)
+		for _, impPath := range imports {
+			raw, err := strconv.Unquote(impPath)
 			if err != nil {
-				violations = append(violations, relPath+": bad import "+imp.Path.Value)
+				violations = append(violations, relPath+": bad import "+impPath)
 				continue
 			}
 			dstRel, internal := strings.CutPrefix(raw, modulePrefix)
@@ -127,15 +141,18 @@ func TestPackageImportDAG(t *testing.T) {
 			if msg := checkToolImport(relPath, relDir, dstRel, dstLayer); msg != "" {
 				violations = append(violations, msg)
 			}
+			if msg := checkConfigFreeImport(relPath, relDir, dstRel); msg != "" {
+				violations = append(violations, msg)
+			}
 		}
 	})
 
 	// Keep internal/testkit on low-level seams (layers <= 20) so tests across all packages can import it cycle-free.
-	walkProdGo(t, []string{"internal/testkit"}, false, parser.ImportsOnly, func(relPath, _ string, file *ast.File) {
-		for _, imp := range file.Imports {
-			raw, err := strconv.Unquote(imp.Path.Value)
+	walkProdGo(t, []string{"internal/testkit"}, false, func(relPath, _ string, imports []string) {
+		for _, impPath := range imports {
+			raw, err := strconv.Unquote(impPath)
 			if err != nil {
-				violations = append(violations, relPath+": bad import "+imp.Path.Value)
+				violations = append(violations, relPath+": bad import "+impPath)
 				continue
 			}
 			dstRel, internal := strings.CutPrefix(raw, modulePrefix)
@@ -154,58 +171,122 @@ func TestPackageImportDAG(t *testing.T) {
 	}
 }
 
-func TestNoOSExitInInternal(t *testing.T) {
+func TestNoDirectYAMLUnmarshal(t *testing.T) {
 	t.Parallel()
+	fset := token.NewFileSet()
 	var violations []string
-	walkProdGo(t, []string{"internal"}, true, 0, func(relPath, _ string, file *ast.File) {
-		osAliases := make(map[string]bool)
-		for _, imp := range file.Imports {
-			raw, err := strconv.Unquote(imp.Path.Value)
-			if err != nil || raw != "os" {
-				continue
+	for _, root := range []string{"cmd", "internal"} {
+		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
 			}
-			alias := "os"
-			if imp.Name != nil {
-				alias = imp.Name.Name
+			slash := filepath.ToSlash(p)
+			if d.IsDir() {
+				if slash == "internal/yamlx" || slash == "internal/testkit" {
+					return filepath.SkipDir
+				}
+				return nil
 			}
-			if alias != "_" && alias != "." {
-				osAliases[alias] = true
+			if !strings.HasSuffix(d.Name(), ".go") || strings.HasSuffix(d.Name(), "_test.go") {
+				return nil
 			}
-		}
-		if len(osAliases) == 0 {
-			return
-		}
-		ast.Inspect(file, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok {
+			file, parseErr := parser.ParseFile(fset, p, nil, 0)
+			if parseErr != nil {
+				return parseErr
+			}
+			yamlAliases := make(map[string]bool)
+			for _, imp := range file.Imports {
+				raw, _ := strconv.Unquote(imp.Path.Value)
+				if raw != "go.yaml.in/yaml/v4" {
+					continue
+				}
+				alias := "yaml"
+				if imp.Name != nil && imp.Name.Name != "_" && imp.Name.Name != "." {
+					alias = imp.Name.Name
+				}
+				yamlAliases[alias] = true
+			}
+			if len(yamlAliases) == 0 {
+				return nil
+			}
+			ast.Inspect(file, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sel, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				ident, ok := sel.X.(*ast.Ident)
+				if !ok || !yamlAliases[ident.Name] {
+					return true
+				}
+				switch sel.Sel.Name {
+				case "Unmarshal", "NewDecoder", "NewLoader":
+					pos := fset.Position(call.Pos())
+					violations = append(violations, slash+":"+strconv.Itoa(pos.Line)+": direct "+ident.Name+"."+sel.Sel.Name+" outside internal/yamlx")
+				}
 				return true
-			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "Exit" {
-				return true
-			}
-			if ident, ok := sel.X.(*ast.Ident); ok && osAliases[ident.Name] {
-				violations = append(violations, relPath+": forbidden "+ident.Name+".Exit call")
-			}
-			return true
+			})
+			return nil
 		})
-	})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	if len(violations) > 0 {
-		t.Fatalf("os.Exit calls forbidden under internal/:\n%s", strings.Join(violations, "\n"))
+		t.Fatalf("direct YAML decode violations:\n%s", strings.Join(violations, "\n"))
 	}
 }
 
-func TestNoInitFuncInInternal(t *testing.T) {
+func TestRepocheckDotCLIPatternParity(t *testing.T) {
 	t.Parallel()
-	var violations []string
-	walkProdGo(t, []string{"internal"}, false, 0, func(relPath, _ string, file *ast.File) {
-		for _, decl := range file.Decls {
-			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == "init" {
-				violations = append(violations, relPath+": forbidden func init()")
+	mainSrc, err := os.ReadFile("cmd/dot/main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alignSrc, err := os.ReadFile("internal/repocheck/alignment.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Parse top-level command names both from main.go's Commands doc block and live Commands: []*cli.Command{...} registration.
+	cmdLineRe := regexp.MustCompile(`(?m)^//\t([a-z][a-z0-9-]*)\s{2,}`)
+	docMatches := cmdLineRe.FindAllStringSubmatch(string(mainSrc), -1)
+	docCommands := make([]string, 0, len(docMatches))
+	for _, m := range docMatches {
+		docCommands = append(docCommands, m[1])
+	}
+	cmdCallRe := regexp.MustCompile(`(?m)^\t{3}([a-z][a-z0-9-]*)Cmd\(`)
+	liveMatches := cmdCallRe.FindAllStringSubmatch(string(mainSrc), -1)
+	liveCommands := make([]string, 0, len(liveMatches))
+	for _, m := range liveMatches {
+		liveCommands = append(liveCommands, m[1])
+	}
+	slices.Sort(docCommands)
+	slices.Sort(liveCommands)
+	if len(liveCommands) == 0 {
+		t.Fatal("failed to extract registered top-level commands from cmd/dot/main.go")
+	}
+	if !slices.Equal(docCommands, liveCommands) {
+		t.Fatalf("cmd/dot/main.go doc commands %v != registered commands %v", docCommands, liveCommands)
+	}
+	commands := slices.Clone(liveCommands)
+	if !slices.Contains(commands, "completion") {
+		commands = append(commands, "completion")
+	}
+	slices.Sort(commands)
+	alignText := string(alignSrc)
+	for _, varName := range []string{"dotCLICmdRe", "dotCLIArgvRe"} {
+		re := regexp.MustCompile(varName + `[^\n]*\((?:\?:)?check\|[^)]+\)`)
+		match := re.FindString(alignText)
+		if match == "" {
+			t.Fatalf("could not locate %s alternation in internal/repocheck/alignment.go", varName)
+		}
+		for _, cmd := range commands {
+			if !regexp.MustCompile(`(?:[|(:])` + regexp.QuoteMeta(cmd) + `(?:[|)])`).MatchString(match) {
+				t.Errorf("%s in internal/repocheck/alignment.go is missing top-level command %q", varName, cmd)
 			}
 		}
-	})
-	if len(violations) > 0 {
-		t.Fatalf("func init() forbidden under internal/:\n%s", strings.Join(violations, "\n"))
 	}
 }

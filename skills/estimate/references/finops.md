@@ -1,8 +1,3 @@
----
-name: finops
-description: "Model cloud/AI TCO and token unit economics, set billing budgets/quotas, and audit non-human spend."
----
-
 # Cloud & AI FinOps
 
 Model, bound, and verify non-human technical spend across compute, warehouses, storage, egress, observability, CI/CD, and AI inference.
@@ -15,13 +10,13 @@ Delegate human effort and SOW pricing to [estimate](../SKILL.md).
 
 - Pull baselines from billing exports and ingest meters before proposing cuts.
 - Use [bigquery](../../gcloud/references/bigquery.md) for billing exports and dry-run scan bytes.
-- Use [databricks](../../cloud-ops/references/cloud-data.md#databricks) for DBU spend and [pup](../../cloud-ops/references/saas-ops.md#datadog) for observability ingest.
+- Use [databricks](../../cloud-ops/references/cloud-data.md#databricks) for DBU spend and [gcloud/production-hardening](../../gcloud/references/production-hardening.md) for GCP monitoring and budget alerts.
 
 ### 2. Pair alert budgets with hard ceilings
 
 - Billing budgets at 50%, 80%, and 100% actual and forecast (plus anomaly alerts) only notify and never stop spend.
 - Pair them with hard service quotas, **Service Usage** quota overrides, Cloud Billing spend caps (non-instantaneous), and per-tenant circuit breakers.
-- Require `env`, `service`, `owner`, and `cost-center` labels, `infracost` plan diffs per [opentofu](../../infra/references/opentofu/GUIDE.md), and [monitoring.tf](../../gcloud/references/observability-sre/templates/monitoring.tf).
+- Require `env`, `service`, `owner`, and `cost-center` labels, `infracost` plan diffs per [opentofu](../../infra/references/opentofu.md), and budget alerts per [production-hardening](../../gcloud/references/production-hardening.md).
 
 ### 3. Cap compute, storage, and observability burn
 
@@ -52,5 +47,5 @@ Delegate human effort and SOW pricing to [estimate](../SKILL.md).
 ## Gotchas
 
 - **Uncapped autoscalers monetize bugs**: Retry loops without `max-instances`, per-tenant limits, and hard quotas spike bills before budget alerts fire.
-- **Dynamic prefixes bust prompt caches**: Placing `now()` or per-user metadata before system prompts drops cache hits to zero per [agent-frameworks](../../agent-frameworks/SKILL.md#prompts-schemas-and-keys).
+- **Dynamic prefixes bust prompt caches**: Placing `now()` or per-user metadata before system prompts drops cache hits to zero per [agent-frameworks](../../agent-frameworks/SKILL.md).
 - **Separate one-time vs run-rate spend**: Never blend backfill or migration costs into steady-state monthly unit cost.

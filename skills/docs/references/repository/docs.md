@@ -15,13 +15,13 @@ Link to `claims/`, `--help`, `pkg.go.dev`, or `mise.toml` instead of duplicating
 
 ## README Standard
 
-Answer **Is this for me? What will I get? How do I use it?** using the [README starter](templates/README.md) with no manual ToC.
+Answer **Is this for me? What will I get? How do I use it?** using the [README starter](../../templates/README.md) with no manual ToC.
 
-1. **Banner SVG**: Centered `v01-framed-card` SVG (`logo`, name, tagline, outlined `Google Sans`, transparent outside `#174EA6`).
-   - Save it at `docs/assets/banner.svg` (or `.github/assets/banner.svg` in chezmoi repos).
+1. **Banner SVG**: Centered SVG (`logo`, name, tagline, outlined typography on a transparent outer canvas per `~/.agents/DESIGN.md` or client brand).
+   - Save at `docs/assets/banner.svg` (or `.github/assets/banner.svg` in chezmoi repos).
 1. **`# Title` and badges**: Project name plus 3 to 5 evidence-backed badges (table below).
 1. **Description**: 1 to 3 short plain sentences, one per paragraph.
-1. **Overview diagram**: One compact inline `flowchart LR` (or `mindmap` if dark-mode verified) with zero hardcoded colors per [mermaid](../../../diagrams-as-code/references/mermaid.md).
+1. **Overview diagram**: One compact inline `flowchart LR` per [mermaid](../../../diagrams-as-code/references/mermaid.md).
 1. **`## Features`**: 3 to 5 bold-led single-line bullets of concrete outcomes.
 1. **`## Prerequisites` (optional)**: Omit for static single binaries, or use a short table.
 1. **`## Install`**: Copyable install command and smoke check.
@@ -48,13 +48,7 @@ Add only files the repo earns, linking siblings with relative `.md` paths and av
 
 - **`docs/install.md`**: Prerequisites, platform setup, and auth past `README.md`.
 - **`docs/configuration.md`**: Config files, env vars, defaults, and secret boundaries.
-- **`docs/architecture.md`**: 1 to 2 page stable map using [architecture starter](templates/architecture.md) (no line numbers or volatile symbols).
+- **`docs/architecture.md`**: 1 to 2 page stable map using [architecture starter](../../templates/architecture.md) (no line numbers or volatile symbols).
 - Graduate multi-diagram views here while keeping `README.md` to one overview.
 - **`docs/operations.md`**: Day-2 upgrades, backups, and troubleshooting, graduating to `docs/runbooks/<service>.md` for multi-service ops.
 - **`docs/decisions/NNNN-<slug>.md`**: Immutable ADRs per [adr-rfc](../adr-rfc.md).
-
-## Diagram Hygiene
-
-Follow [mermaid](../../../diagrams-as-code/references/mermaid.md) for theme-safe diagram types and size limits (~10 to 12 semantic nodes per question, no flags/schemas/claim IDs inside boxes).
-
-Use numbered steps instead of diagrams for linear install or config procedures, and validate every changed block via `mermaid render --format svg --warnings`.

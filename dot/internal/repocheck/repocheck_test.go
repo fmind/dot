@@ -31,8 +31,25 @@ linters:
               desc: "use os/io"
             - pkg: github.com/google/uuid$
               desc: "use stdlib uuid"
+            - pkg: github.com/pkg/errors$
+              desc: "use stdlib errors"
             - pkg: log$
               desc: "use log/slog"
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^http\.(Default(Client|Transport|ServeMux)|Handle(Func)?)$
+          pkg: ^net/http$
+          msg: "avoid globals"
+        - pattern: ^filepath\.Walk$
+          pkg: ^path/filepath$
+          msg: "use WalkDir"
+        - pattern: ^sort\.(Strings|Slice)$
+          pkg: ^sort$
+          msg: "use slices"
+        - pattern: ^signal\.Ignore$
+          pkg: ^os/signal$
+          msg: "use signal.Notify"
 `
 
 func writeFile(t *testing.T, path, content string) {
@@ -88,13 +105,14 @@ GOTOOLCHAIN = "local"
 [tools]
 dprint = "0.67.1"
 [tasks.upgrade]
-run = ["dot tool mise upgrade"]
+run = ["echo manual"]
 `)
 	writeFile(t, filepath.Join(cleanRepo, "mise.lock"), "")
 	writeFile(t, filepath.Join(cleanRepo, "lefthook.yml"), "")
 	writeFile(t, filepath.Join(cleanRepo, "dprint.jsonc"), "{}")
 	writeFile(t, filepath.Join(cleanRepo, ".betterleaks.toml"), "")
 	writeFile(t, filepath.Join(cleanRepo, ".golangci.yml"), canonicalGolangciYAML)
+	writeFile(t, filepath.Join(cleanRepo, "AGENTS.md"), "# AGENTS.md\n\nClean repo.\n\n## Principles\n\n- Stay clean.\n\n## Commands\n\n- `mise run all`\n\n## Layout\n\n- `go.mod`\n")
 
 	driftedRepo := filepath.Join(home, "drifted")
 	writeFile(t, filepath.Join(driftedRepo, "go.mod"), "module example.com/drifted\n")
@@ -107,9 +125,7 @@ run = ["go get -u ./..."]
 `)
 
 	minimalRepo := filepath.Join(home, "tap")
-	if err := os.MkdirAll(minimalRepo, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, filepath.Join(minimalRepo, "AGENTS.md"), "# AGENTS.md\n\nMinimal repo.\n\n## Principles\n\n- Stay minimal.\n\n## Commands\n\n- None.\n\n## Layout\n\n- Root files.\n")
 
 	r := &testkit.FakeRunner{
 		Bins: map[string]string{"git": "/usr/bin/git"},
@@ -139,14 +155,14 @@ run = ["go get -u ./..."]
 		t.Fatalf("unexpected report: %+v", rep)
 	}
 
-	// Clean + minimal quiet text mode passes cleanly.
+	// Clean + minimal quiet text mode is silent on stdout.
 	out.Reset()
 	if err := repocheck.Run(t.Context(), st, repocheck.Options{
 		Paths:  []string{cleanRepo, minimalRepo},
 		Source: src,
 		Quiet:  true,
-	}); err != nil || !strings.Contains(out.String(), "All 2 repositories match baseline.") {
-		t.Fatalf("clean quiet = (err=%v, out=%q)", err, out.String())
+	}); err != nil || out.Len() != 0 {
+		t.Fatalf("clean quiet = (err=%v, out=%q), want nil/empty", err, out.String())
 	}
 
 	// Missing source checkout returns CodedError(not_found).
@@ -182,13 +198,14 @@ GOTOOLCHAIN = "local"
 [tools]
 dprint = "0.67.1"
 [tasks.upgrade]
-run = ["dot tool mise upgrade"]
+run = ["echo manual"]
 `)
 	writeFile(t, filepath.Join(cleanRepo, "mise.lock"), "")
 	writeFile(t, filepath.Join(cleanRepo, "lefthook.yml"), "")
 	writeFile(t, filepath.Join(cleanRepo, "dprint.jsonc"), "{}")
 	writeFile(t, filepath.Join(cleanRepo, ".betterleaks.toml"), "")
 	writeFile(t, filepath.Join(cleanRepo, ".golangci.yml"), canonicalGolangciYAML)
+	writeFile(t, filepath.Join(cleanRepo, "AGENTS.md"), "# AGENTS.md\n\nClean repo.\n\n## Principles\n\n- Stay clean.\n\n## Commands\n\n- `mise run all`\n\n## Layout\n\n- `go.mod`\n")
 
 	// Warning-only Python/Tofu/JS repo (WARN) with tool ahead of canonical lock.
 	warnRepo := filepath.Join(home, "warn")
@@ -257,7 +274,7 @@ run = ["echo manual"]
 		t.Fatalf("expected SilentExitError(1), got %v", err)
 	}
 	text := out.String()
-	for _, want := range []string{"PASS", "WARN", "DRIFT", "python,tofu,js", "mise", "drift:", "warn:", "mise.toml: invalid TOML", "dprint: got 0.65.0 < canonical 0.67.1", "dprint: got 0.67.2 > canonical 0.67.1 (ahead of dot lock)", "local context 5250 >= 5000"} {
+	for _, want := range []string{"PASS", "WARN", "DRIFT", "python,tofu,js", "mise", "drift:", "warn:", "mise.toml: invalid TOML", "dprint: got 0.65.0 < canonical 0.67.1 (behind dot lock)", "dprint: got 0.67.2 > canonical 0.67.1 (ahead of dot lock)", "local context 5250 >= 5000"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in text report:\n%s", want, text)
 		}
@@ -365,8 +382,8 @@ version = "2.3.3"
 	if g := byName["nomise-go"]; g.Passed || !strings.Contains(strings.Join(g.Drifts, ";"), "missing mise.toml") || !strings.Contains(strings.Join(g.Drifts, ";"), "missing .golangci.yml") {
 		t.Fatalf("unexpected nomise-go result: %+v", g)
 	}
-	if lk := byName["locked"]; lk.Passed || !strings.Contains(strings.Join(lk.Drifts, ";"), "dprint: got 0.66.0 < canonical 0.67.1") || len(lk.Warnings) != 0 {
-		t.Fatalf("unexpected locked result (expected dprint drift and zero warnings): %+v", lk)
+	if lk := byName["locked"]; !lk.Passed || len(lk.Drifts) != 0 || !strings.Contains(strings.Join(lk.Warnings, ";"), "dprint: got 0.66.0 < canonical 0.67.1 (behind dot lock)") {
+		t.Fatalf("unexpected locked result (expected pass with dprint behind-lock warning): %+v", lk)
 	}
 }
 
@@ -740,7 +757,7 @@ typos = "1.53.0"
 [tasks.secure]
 run = ["echo ok"]
 [tasks.upgrade]
-run = ["dot tool mise upgrade"]
+run = ["echo manual"]
 `)
 	writeFile(t, filepath.Join(okRepo, "mise.lock"), "")
 	writeFile(t, filepath.Join(okRepo, "lefthook.yml"), "")
@@ -816,15 +833,9 @@ linters:
 	if !okRes.Passed || okRes.Stack != "go,tofu" {
 		t.Fatalf("ok-ext should pass with stack go,tofu, got %+v", okRes)
 	}
-	if !strings.Contains(strings.Join(okRes.Warnings, "; "), "ubuntu-24.04") {
-		t.Fatalf("ok-ext missing ubuntu-24.04 warning: %+v", okRes.Warnings)
-	}
 	badJoined := strings.Join(byName["bad-ext"].Drifts, "; ")
+	badWarns := strings.Join(byName["bad-ext"].Warnings, "; ")
 	for _, want := range []string{
-		"github:fmind/supagents: got 4.0.0 < canonical 5.0.0",
-		"goreleaser: got 2.20.6 < canonical 2.20.7",
-		"opentofu: got 1.13.12 < canonical 1.13.13",
-		"typos: got 1.52.0 < canonical 1.53.0",
 		"[task_config]",
 		"GOTOOLCHAIN",
 		"_.file",
@@ -834,10 +845,19 @@ linters:
 		"minimum_release_age",
 		"[tasks.secure]",
 		`.golangci.yml: version "1" != "2"`,
-		"depguard stdlib-modern missing github.com/google/uuid$",
 	} {
 		if !strings.Contains(badJoined, want) {
 			t.Fatalf("bad-ext missing drift %q in: %s", want, badJoined)
+		}
+	}
+	for _, want := range []string{
+		"github:fmind/supagents: got 4.0.0 < canonical 5.0.0 (behind dot lock)",
+		"goreleaser: got 2.20.6 < canonical 2.20.7 (behind dot lock)",
+		"opentofu: got 1.13.12 < canonical 1.13.13 (behind dot lock)",
+		"typos: got 1.52.0 < canonical 1.53.0 (behind dot lock)",
+	} {
+		if !strings.Contains(badWarns, want) {
+			t.Fatalf("bad-ext missing behind-lock warning %q in: %s", want, badWarns)
 		}
 	}
 }
@@ -928,6 +948,9 @@ dprint = "0.67.1"
 	if !byName["extra-excl"].Passed || len(byName["extra-excl"].Drifts) != 0 {
 		t.Fatalf("extra-excl should pass with custom exclusions.rules and 0d release age: %+v", byName["extra-excl"])
 	}
+	if !strings.Contains(strings.Join(byName["extra-excl"].Warnings, "; "), "minimum_release_age is 0") {
+		t.Fatalf("extra-excl with 0d release age should warn: %+v", byName["extra-excl"].Warnings)
+	}
 	if !strings.Contains(strings.Join(byName["bad-yaml"].Drifts, "; "), ".golangci.yml: invalid YAML") {
 		t.Fatalf("bad-yaml missing invalid YAML drift: %+v", byName["bad-yaml"].Drifts)
 	}
@@ -954,7 +977,7 @@ GOTOOLCHAIN = "local"
 `)
 	writeFile(t, filepath.Join(appDir, "mise.lock"), "")
 	writeFile(t, filepath.Join(appDir, ".betterleaks.toml"), "")
-	writeFile(t, filepath.Join(appDir, "main.go"), "package main\nvar untyped map[string]any\n//allow:dynamic-map dynamic payload\nvar ok map[string]any\n")
+	writeFile(t, filepath.Join(appDir, "main.go"), "package main\n")
 
 	r := &testkit.FakeRunner{
 		Bins: map[string]string{"git": "/usr/bin/git"},
@@ -974,12 +997,11 @@ GOTOOLCHAIN = "local"
 	}
 	got := out.String()
 	for _, want := range []string{
-		"1 unannotated map[K]any/interface{}",
-		"move tool golang.org/x/vuln/cmd/govulncheck to tools/govulncheck.mod",
-		"missing tools/govulncheck.mod",
+		"drift: go.mod: move tool golang.org/x/vuln/cmd/govulncheck to tools/govulncheck.mod",
+		"drift: missing tools/govulncheck.mod",
 	} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("missing drift %q in output:\n%s", want, got)
+			t.Fatalf("missing finding %q in output:\n%s", want, got)
 		}
 	}
 }
@@ -1043,9 +1065,6 @@ GOTOOLCHAIN = "local"
 	if !strings.Contains(got, "pyproject.toml: invalid TOML") {
 		t.Fatalf("expected invalid pyproject.toml drift, got:\n%s", got)
 	}
-	if os.Geteuid() != 0 && !strings.Contains(got, "dynamic map check failed:") {
-		t.Fatalf("expected unreadable .go drift, got:\n%s", got)
-	}
 }
 
 func TestRepoCheckSemverPseudoVersionLogAndMinReleaseAge(t *testing.T) {
@@ -1098,15 +1117,318 @@ func TestRepoCheckSemverPseudoVersionLogAndMinReleaseAge(t *testing.T) {
 		byName[item.Name] = item
 	}
 	preDrifts := strings.Join(byName["pre"].Drifts, "\n")
-	for _, want := range []string{"1.26.0-rc1 < canonical 1.26.0", "mise.toml 0.67.1 != mise.lock 0.67.0", "missing log$"} {
-		if !strings.Contains(preDrifts, want) {
-			t.Fatalf("pre missing %q in:\n%s", want, preDrifts)
-		}
+	preWarns := strings.Join(byName["pre"].Warnings, "\n")
+	if !strings.Contains(preDrifts, "mise.toml 0.67.1 != mise.lock 0.67.0") {
+		t.Fatalf("pre missing dprint lock mismatch in:\n%s", preDrifts)
+	}
+	if !strings.Contains(preWarns, "1.26.0-rc1 < canonical 1.26.0 (behind dot lock)") {
+		t.Fatalf("pre missing behind-lock warning in:\n%s", preWarns)
 	}
 	if strings.Contains(preDrifts, "minimum_release_age") {
 		t.Fatalf("numeric minimum_release_age = 2880 should pass, got:\n%s", preDrifts)
 	}
 	if !strings.Contains(strings.Join(byName["negage"].Drifts, "\n"), "minimum_release_age") {
 		t.Fatalf("negative minimum_release_age should drift, got: %+v", byName["negage"].Drifts)
+	}
+}
+
+func TestRepoCheckFleetAlignmentRulesAndSubmoduleGo(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	src := filepath.Join(home, "dot")
+	makeDotSource(t, src)
+	writeFile(t, filepath.Join(src, "mise.lock"), "[[tools.dprint]]\nversion = \"0.67.1\"\n[[tools.go]]\nversion = \"1.27.5\"\n[[tools.python]]\nversion = \"3.15.2\"\n")
+
+	// Sub-module Go repo (like fmind/dot's dot/ subdir) with clean Trivy, Dockerfile, and docs/ warnings.
+	subGo := filepath.Join(home, "subgo")
+	writeFile(t, filepath.Join(subGo, "sub/go.mod"), "module example.com/sub\n\ngo 1.27\n")
+	writeFile(t, filepath.Join(subGo, "sub/tools/govulncheck.mod"), "module example.com/sub/tools/govulncheck\n\ngo 1.27\n\nrequire golang.org/x/vuln v1.11.0 // indirect\n")
+	writeFile(t, filepath.Join(subGo, "sub/.golangci.yml"), canonicalGolangciYAML)
+	writeFile(t, filepath.Join(subGo, "sub/main.go"), "package main\nvar dyn map[string]any\n")
+	writeFile(t, filepath.Join(subGo, "mise.toml"), `
+min_version = "2026.12.12"
+[settings]
+minimum_release_age = "2d"
+[tool_config]
+locked = true
+[task_config]
+dir = "{{config_root}}"
+[env]
+GOTOOLCHAIN = "local"
+[tools]
+dprint = "0.67.1"
+`)
+	writeFile(t, filepath.Join(subGo, "mise.lock"), "")
+	writeFile(t, filepath.Join(subGo, "lefthook.yml"), "")
+	writeFile(t, filepath.Join(subGo, "dprint.jsonc"), "{}")
+	writeFile(t, filepath.Join(subGo, ".betterleaks.toml"), "")
+	writeFile(t, filepath.Join(subGo, "trivy.yaml"), "scan:\n  scanners:\n    - vuln\n  file-patterns:\n    - 'gomod:tools/.*\\.mod$'\nvulnerability:\n  ignore-unfixed: true\n")
+	writeFile(t, filepath.Join(subGo, "Dockerfile"), "FROM scratch\n")
+	writeFile(t, filepath.Join(subGo, ".github/dependabot.yml"), "version: 2\nupdates:\n  - package-ecosystem: gomod\n")
+	writeFile(t, filepath.Join(subGo, "docs/index.md"), "# Docs\n")
+
+	// Misaligned repo violating dot-free, Python uv/ty, and Trivy rules.
+	badAlign := filepath.Join(home, "badalign")
+	writeFile(t, filepath.Join(badAlign, "go.mod"), "module example.com/badalign\n\ngo 1.27\n")
+	writeCleanGoTools(t, badAlign)
+	writeFile(t, filepath.Join(badAlign, ".golangci.yml"), canonicalGolangciYAML)
+	writeFile(t, filepath.Join(badAlign, "mise.toml"), `
+min_version = "2026.12.12"
+[settings]
+minimum_release_age = "2d"
+[tool_config]
+locked = true
+[task_config]
+dir = "{{config_root}}"
+[env]
+GOTOOLCHAIN = "local"
+[tools]
+dprint = "0.67.1"
+[tasks.upgrade]
+run = ["dot tool mise upgrade"]
+`)
+	writeFile(t, filepath.Join(badAlign, "mise.lock"), "")
+	writeFile(t, filepath.Join(badAlign, "lefthook.yml"), "pre-commit:\n  jobs:\n    - name: p\n      run: dot privacy --staged\n")
+	writeFile(t, filepath.Join(badAlign, ".mise/tasks/deploy.sh"), "#!/bin/sh\n\"$HOME/.local/bin/dot\" doctor\n")
+	writeFile(t, filepath.Join(badAlign, "dprint.jsonc"), "{}")
+	writeFile(t, filepath.Join(badAlign, ".betterleaks.toml"), "")
+	writeFile(t, filepath.Join(badAlign, "uv.lock"), "")
+	writeFile(t, filepath.Join(badAlign, "pyproject.toml"), "[project]\nname = \"bad\"\nrequires-python = \">=3.15\"\n[tool.uv]\nno-build = false\n[tool.ty.analysis]\nrespect-type-ignore-comments = true\n")
+	writeFile(t, filepath.Join(badAlign, "trivy.yaml"), "scan:\n  scanners:\n    - vuln\n    - secret\nvulnerability:\n  ignore-unfixed: false\n")
+
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git"},
+		RunFn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{Stdout: opts.Dir + "\n"}, nil
+		},
+	}
+	var out bytes.Buffer
+	st := &app.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
+	err := repocheck.Run(t.Context(), st, repocheck.Options{
+		Paths:       []string{subGo, badAlign},
+		Source:      src,
+		SkipContext: true,
+		AsJSON:      true,
+	})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1), got %v", err)
+	}
+	var rep repocheck.Report
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatal(err)
+	}
+	byName := make(map[string]repocheck.RepoResult, 2)
+	for _, item := range rep.Repositories {
+		byName[item.Name] = item
+	}
+
+	sg := byName["subgo"]
+	if !sg.Passed || sg.Stack != "go" {
+		t.Fatalf("subgo should pass with stack=go and warnings only, got %+v", sg)
+	}
+	sgWarns := strings.Join(sg.Warnings, "\n")
+	for _, want := range []string{
+		"Dockerfile present without hadolint",
+		"Dockerfile present without docker ecosystem",
+		"docs/ present without .vale.ini",
+		"docs/ present without .typos.toml",
+	} {
+		if !strings.Contains(sgWarns, want) {
+			t.Fatalf("subgo missing warning %q in:\n%s", want, sgWarns)
+		}
+	}
+
+	badAlignDrifts := strings.Join(byName["badalign"].Drifts, "\n")
+	for _, want := range []string{
+		"mise.toml: must not depend on workstation-only dot CLI",
+		"lefthook.yml: must not depend on workstation-only dot CLI",
+		".mise/tasks/deploy.sh: must not depend on workstation-only dot CLI",
+		"pyproject.toml: missing [tool.uv] exclude-newer",
+		"pyproject.toml: missing [tool.uv] no-build = true",
+		"pyproject.toml: set [tool.ty.analysis] respect-type-ignore-comments = false",
+		"trivy.yaml: set vulnerability.ignore-unfixed = true",
+		"trivy.yaml: remove secret from scan.scanners",
+		"trivy.yaml: add gomod:tools/.*\\.mod$ to scan.file-patterns",
+	} {
+		if !strings.Contains(badAlignDrifts, want) {
+			t.Fatalf("badalign missing drift %q in:\n%s", want, badAlignDrifts)
+		}
+	}
+}
+
+func TestRepoCheckSemverPySpecTOMLDatesAndSymlinks(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	src := filepath.Join(home, "dot")
+	makeDotSource(t, src)
+	writeFile(t, filepath.Join(src, "mise.lock"), "[[tools.go]]\nversion = \"1.26.0\"\n[[tools.python]]\nversion = \"3.15.2\"\n[[tools.dprint]]\nversion = \"0.67.1\"\n")
+
+	// Go 1.26 vs canonical 1.26.0 must match cleanly; exclude-newer as TOML LocalDate must pass;
+	// ~=3.14 (2-segment) allows 3.15.2 while !=3.15.* and ~=3.14.0 drift.
+	compat := filepath.Join(home, "compat")
+	writeFile(t, filepath.Join(compat, "go.mod"), "module example.com/compat\n\ngo 1.26\n")
+	writeCleanGoTools(t, compat)
+	writeFile(t, filepath.Join(compat, ".golangci.yml"), canonicalGolangciYAML)
+	writeFile(t, filepath.Join(compat, "mise.toml"), "min_version = \"2026.12.12\"\n[settings]\nminimum_release_age = \"2d\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n")
+	writeFile(t, filepath.Join(compat, "mise.lock"), "")
+	writeFile(t, filepath.Join(compat, ".betterleaks.toml"), "")
+	writeFile(t, filepath.Join(compat, "uv.lock"), "")
+	writeFile(t, filepath.Join(compat, "pyproject.toml"), "[project]\nname = \"compat\"\nrequires-python = \"~=3.14\"\n[tool.uv]\nexclude-newer = 2026-01-15\nno-build = true\n")
+
+	excluded := filepath.Join(home, "excluded")
+	writeFile(t, filepath.Join(excluded, "mise.toml"), "min_version = \"2026.12.12\"\n[settings]\nminimum_release_age = \"2d\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n")
+	writeFile(t, filepath.Join(excluded, "mise.lock"), "")
+	writeFile(t, filepath.Join(excluded, ".betterleaks.toml"), "")
+	writeFile(t, filepath.Join(excluded, "pyproject.toml"), "[project]\nname = \"excl\"\nrequires-python = \"!=3.15.2,~=3.14.0\"\n")
+
+	if got := repocheck.FindDotCLIDependency("import \"github.com/fmind/dot/dot/internal/app\"", true); got == "" {
+		t.Fatal("expected FindDotCLIDependency to catch github.com/fmind/dot import when includeRepoModule=true")
+	}
+
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git"},
+		RunFn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{Stdout: opts.Dir + "\n"}, nil
+		},
+	}
+	var out bytes.Buffer
+	st := &app.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
+	_ = repocheck.Run(t.Context(), st, repocheck.Options{
+		Paths:       []string{compat, excluded},
+		Source:      src,
+		SkipContext: true,
+		AsJSON:      true,
+	})
+	var rep repocheck.Report
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatal(err)
+	}
+	byName := make(map[string]repocheck.RepoResult, 2)
+	for _, item := range rep.Repositories {
+		byName[item.Name] = item
+	}
+	if !byName["compat"].Passed {
+		t.Fatalf("compat repo should pass with go 1.26, ~=3.14, and TOML date exclude-newer: %+v", byName["compat"])
+	}
+	exclDrifts := strings.Join(byName["excluded"].Drifts, "\n")
+	for _, want := range []string{"!=3.15.2 excludes canonical 3.15.2", "~=3.14.0 excludes canonical 3.15.2"} {
+		if !strings.Contains(exclDrifts, want) {
+			t.Fatalf("excluded missing %q in:\n%s", want, exclDrifts)
+		}
+	}
+}
+
+func TestParseMiseReleaseAgeSeconds(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		in      any
+		wantSec int64
+		wantSet bool
+		wantOK  bool
+	}{
+		{nil, 0, false, true},
+		{"2d", 172800, true, true},
+		{"0d", 0, true, true},
+		{int64(30), 1800, true, true},
+		{int(10), 600, true, true},
+		{uint64(5), 300, true, true},
+		{"bogus", 0, true, false},
+		{int64(-1), 0, true, false},
+		{true, 0, true, false},
+	} {
+		secs, set, ok := repocheck.ParseMiseReleaseAgeSeconds(tc.in)
+		if secs != tc.wantSec || set != tc.wantSet || ok != tc.wantOK {
+			t.Errorf("ParseMiseReleaseAgeSeconds(%#v) = (%d, %v, %v), want (%d, %v, %v)", tc.in, secs, set, ok, tc.wantSec, tc.wantSet, tc.wantOK)
+		}
+	}
+}
+
+func TestRepoCheckAgentsLayoutLineLimitAndDotLeak(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	src := filepath.Join(home, "dot")
+	makeDotSource(t, src)
+
+	makeRepo := func(name string) string {
+		dir := filepath.Join(home, name)
+		writeFile(t, filepath.Join(dir, "mise.toml"), "min_version = \"2026.12.12\"\n[settings]\nminimum_release_age = \"2d\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[tools]\ndprint = \"0.67.1\"\n")
+		writeFile(t, filepath.Join(dir, "mise.lock"), "")
+		writeFile(t, filepath.Join(dir, "lefthook.yml"), "")
+		writeFile(t, filepath.Join(dir, "dprint.jsonc"), "{}")
+		writeFile(t, filepath.Join(dir, ".betterleaks.toml"), "")
+		return dir
+	}
+
+	// Compliant repo with optional ## Gotchas and fenced ## Example inside code block.
+	validGotchas := makeRepo("valid-gotchas")
+	writeFile(t, filepath.Join(validGotchas, "AGENTS.md"), "# AGENTS.md\n\nDemo tool.\n\nKeeps specs clean.\n\n## Principles\n\n- **Rule**: Detail.\n\n```markdown\n## Fake heading inside code fence\n```\n\n## Commands\n\n- `mise run all`\n\n## Layout\n\n- `cmd/`\n\n## Gotchas\n\n- **Trap**: Watch out.\n")
+
+	// Missing AGENTS.md warns without failing Passed.
+	noAgents := makeRepo("no-agents")
+
+	// Wrong H2 order, extra H2, >50 lines, and dot CLI leak (drift + warnings).
+	badAgents := makeRepo("bad-agents")
+	var bad strings.Builder
+	bad.WriteString("# AGENTS.md\n\nBad repo.\n\n## Principles\n\n## Authority\n\n## Commands\n\n- Run `dot context --check`.\n\n## Layout\n\n")
+	for range 45 {
+		bad.WriteString("- filler\n")
+	}
+	writeFile(t, filepath.Join(badAgents, "AGENTS.md"), bad.String())
+
+	// Brain repo (bf.yaml) skips code-repo H2 layout warning even with custom headings.
+	brainRepo := makeRepo("brain")
+	writeFile(t, filepath.Join(brainRepo, "bf.yaml"), "version: 27\n")
+	writeFile(t, filepath.Join(brainRepo, "AGENTS.md"), "# AGENTS.md\n\nPersonal brain.\n\n## Knowledge\n\n- Notes.\n")
+
+	r := &testkit.FakeRunner{
+		Bins: map[string]string{"git": "/usr/bin/git"},
+		RunFn: func(_ []string, opts runner.RunOptions) (runner.CommandResult, error) {
+			return runner.CommandResult{Stdout: opts.Dir + "\n"}, nil
+		},
+	}
+	var out bytes.Buffer
+	st := &app.State{Home: home, Runner: r, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}, NoColor: true}
+	err := repocheck.Run(t.Context(), st, repocheck.Options{
+		Paths:  []string{validGotchas, noAgents, badAgents, brainRepo},
+		Source: src,
+		AsJSON: true,
+	})
+	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
+		t.Fatalf("expected SilentExitError(1) from bad-agents dot CLI drift, got %v", err)
+	}
+	var rep repocheck.Report
+	if uerr := json.Unmarshal(out.Bytes(), &rep); uerr != nil {
+		t.Fatal(uerr)
+	}
+	byName := make(map[string]repocheck.RepoResult, len(rep.Repositories))
+	for _, item := range rep.Repositories {
+		byName[item.Name] = item
+	}
+
+	if vg := byName["valid-gotchas"]; !vg.Passed || len(vg.Warnings) != 0 {
+		t.Fatalf("valid-gotchas should pass with zero warnings: %+v", vg)
+	}
+	if na := byName["no-agents"]; !na.Passed || !strings.Contains(strings.Join(na.Warnings, "\n"), "missing AGENTS.md") {
+		t.Fatalf("no-agents should pass with missing AGENTS.md warning: %+v", na)
+	}
+	if br := byName["brain"]; !br.Passed || len(br.Warnings) != 0 {
+		t.Fatalf("brain repo with bf.yaml should skip H2 layout warning: %+v", br)
+	}
+	badAgentsRes := byName["bad-agents"]
+	if badAgentsRes.Passed {
+		t.Fatalf("bad-agents should fail Passed due to dot CLI leak in AGENTS.md: %+v", badAgentsRes)
+	}
+	if drifts := strings.Join(badAgentsRes.Drifts, "\n"); !strings.Contains(drifts, "AGENTS.md: must not depend on workstation-only dot CLI") {
+		t.Fatalf("bad-agents missing dot CLI drift: %+v", badAgentsRes.Drifts)
+	}
+	warns := strings.Join(badAgentsRes.Warnings, "\n")
+	for _, want := range []string{
+		"Local AGENTS.md is ",
+		"(> 50 target)",
+		"AGENTS.md: expected H2 sections Principles, Commands, Layout (optional Gotchas); got Principles, Authority, Commands, Layout",
+	} {
+		if !strings.Contains(warns, want) {
+			t.Fatalf("bad-agents missing warning %q in:\n%s", want, warns)
+		}
 	}
 }

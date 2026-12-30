@@ -71,10 +71,21 @@ func TestWorkstationTokensExtractionAndErrors(t *testing.T) {
 	}
 	internalEmail := "alice@" + "internalcorp.corp"
 	tenantEmail := "bob@" + "gcptenant.org"
-	writePrivFile(t, filepath.Join(home, ".config/git/config.gitprof"), []byte("[user]\n\tname = allowedtok\n\temail = "+internalEmail+"\n"))
+	writePrivFile(t, filepath.Join(home, ".config/git/config.gitprof"), []byte("[user]\n\temail = "+internalEmail+"\n[credential]\n\tuser = allowedtok\n"))
 	writePrivFile(t, filepath.Join(home, ".gemini/antigravity-cli/settings.json"), []byte(`{"gcp":{"project":"mygcpproj"}}`))
 	writePrivFile(t, filepath.Join(home, ".config/gcloud/configurations/config_clientcfg"), []byte("project = clientproj\naccount = "+tenantEmail+"\n"))
 	writePrivFile(t, filepath.Join(home, ".databrickscfg"), []byte("[workprof]\nhost = https://acme-ws.cloud.databricks.com\n"))
+
+	// Without allowed_tokens, allowedtok must be extracted from git config.
+	rawHome := t.TempDir()
+	writePrivFile(t, filepath.Join(rawHome, ".config/git/config.gitprof"), []byte("[user]\n\temail = "+internalEmail+"\n[credential]\n\tuser = allowedtok\n"))
+	rawTokens, err := privacy.WorkstationTokens(rawHome, false, "")
+	if err != nil {
+		t.Fatalf("WorkstationTokens(raw) failed: %v", err)
+	}
+	if !slices.Contains(rawTokens, "allowedtok") {
+		t.Fatalf("expected allowedtok to be extracted without allowlist, got %v", rawTokens)
+	}
 
 	tokens, err := privacy.WorkstationTokens(home, false, dotCfg)
 	if err != nil {
@@ -715,5 +726,80 @@ func TestRunPrivacyExplicitEmptyConfigIgnoresEnv(t *testing.T) {
 	s.ConfigExplicit = true
 	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{target}, AsJSON: true}); err != nil {
 		t.Fatalf("expected explicit empty --config to ignore DOT_CONFIG_PATH, got %v", err)
+	}
+}
+
+func TestEscapedBackslashAndCanceledAcquireFD(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	dir := filepath.Join(home, "esc")
+	email := "alice@" + "secret.corp"
+	writePrivFile(t, filepath.Join(dir, "msg.txt"), []byte(`foo\\n`+email+"\n"))
+
+	var out bytes.Buffer
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{dir}, AsJSON: true}); err == nil {
+		t.Fatalf("expected email after even backslash \\\\n to be caught, got clean output: %s", out.String())
+	}
+	if !strings.Contains(out.String(), email) {
+		t.Fatalf("missing %q in output:\n%s", email, out.String())
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := privacy.Run(ctx, s, privacy.Options{Paths: []string{dir}, AsJSON: true}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+}
+
+func TestPrivacyDenyTokensAllowedDomainsHarvestingAndNestedLocks(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	writePrivFile(t, filepath.Join(home, ".config/dot.yaml"), []byte(strings.Join([]string{
+		"privacy:",
+		"  deny_tokens:",
+		"    - ab",
+		"  allowed_email_domains:",
+		"    - custom.org",
+		"",
+	}, "\n")))
+	writePrivFile(t, filepath.Join(home, ".aws/config"), []byte("[profile awsclient]\nsso_start_url = https://my-aws-sso.awsapps.com/start\nsso_account_id = 123456789012\n"))
+	writePrivFile(t, filepath.Join(home, ".kube/config"), []byte("clusters:\n- name: gke-prod-eu\n  cluster:\n    server: https://k8s.clientcloud.internal:6443\ncontexts:\n- name: ctx-alpha\n"))
+	writePrivFile(t, filepath.Join(home, ".ssh/config"), []byte("Host bastion-prod *\n  HostName jump.internalcorp.net\n"))
+
+	tokens, err := privacy.WorkstationTokens(home, false, "")
+	if err != nil {
+		t.Fatalf("WorkstationTokens failed: %v", err)
+	}
+	for _, want := range []string{"ab", "awsclient", "my-aws-sso", "123456789012", "gke-prod-eu", "clientcloud", "ctx-alpha", "bastion-prod", "internalcorp"} {
+		if !slices.Contains(tokens, want) {
+			t.Fatalf("missing harvested/denied token %q in %v", want, tokens)
+		}
+	}
+
+	allowedEmail := "dev@" + "custom.org"
+	target := filepath.Join(home, "proj")
+	writePrivFile(t, filepath.Join(target, "sub/go.sum"), []byte("ab alice@fmind.dev\n"))
+	writePrivFile(t, filepath.Join(target, "ok.txt"), []byte(allowedEmail+"\n"))
+	writePrivFile(t, filepath.Join(target, "leak.txt"), []byte("client ab and old@fmind.dev\n"))
+	writePrivFile(t, filepath.Join(target, "latin1.txt"), []byte("latin1\xe9 bastion-prod\n"))
+
+	var out bytes.Buffer
+	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s.Home = home
+	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{target}, AsJSON: true}); err == nil {
+		t.Fatalf("expected privacy findings, got clean output: %s", out.String())
+	}
+	text := out.String()
+	for _, want := range []string{`\"ab\"`, "old@fmind.dev", "bastion-prod"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in findings:\n%s", want, text)
+		}
+	}
+	for _, unwanted := range []string{"sub/go.sum", allowedEmail} {
+		if strings.Contains(text, unwanted) {
+			t.Fatalf("unexpected finding for %q:\n%s", unwanted, text)
+		}
 	}
 }

@@ -2,13 +2,11 @@
 package contextbudget
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
@@ -18,10 +16,12 @@ import (
 
 // Discovery budget ceilings and warning thresholds.
 const (
-	ContextTokenLimit      = 5000
-	GlobalAgentsWarnTokens = 2200
-	LocalAgentsWarnTokens  = 1200
-	SubagentTokenLimit     = 2000
+	ContextTokenLimit         = 5000
+	GlobalAgentsWarnTokens    = 2200
+	LocalAgentsWarnTokens     = 1200
+	LocalAgentsWarnLines      = 50
+	CombinedStartupWarnTokens = 7000
+	SubagentTokenLimit        = 2000
 )
 
 // DuplicateGuidance explains how to resolve colliding skill names.
@@ -54,6 +54,7 @@ type RootPaths struct {
 // ScopeTotals holds character and estimated token counts for one scope.
 type ScopeTotals struct {
 	AgentsFiles                         int `json:"agents_files"`
+	AgentsLines                         int `json:"agents_lines"`
 	Skills                              int `json:"skills"`
 	Subagents                           int `json:"subagents"`
 	AgentsCharacters                    int `json:"agents_characters"`
@@ -98,6 +99,7 @@ func computeTotals(entries []Entry) ScopeTotals {
 		switch e.Kind {
 		case "agents":
 			t.AgentsFiles++
+			t.AgentsLines += e.Lines
 			t.AgentsCharacters += e.Characters
 		case "skill":
 			t.Skills++
@@ -179,12 +181,12 @@ type GlobalScope struct {
 }
 
 // LoadGlobalScope resolves and measures the global context scope once for reuse across repositories.
-func LoadGlobalScope(globalRoot, source, home string) (GlobalScope, error) {
+func LoadGlobalScope(ctx context.Context, globalRoot, source, home string) (GlobalScope, error) {
 	globalAgents, globalSkills, globalSubagents, err := resolveGlobalRoots(globalRoot, source, home)
 	if err != nil {
 		return GlobalScope{}, err
 	}
-	entries, err := scopeEntries(globalAgents, globalSkills, globalSubagents, "global")
+	entries, err := scopeEntries(ctx, globalAgents, globalSkills, globalSubagents, "global")
 	if err != nil {
 		return GlobalScope{}, err
 	}
@@ -197,16 +199,61 @@ func LoadGlobalScope(globalRoot, source, home string) (GlobalScope, error) {
 }
 
 // BuildReport computes discovery token budgets and duplicate names across global and project scopes.
-func BuildReport(project, globalRoot, source, home string) (Report, error) {
-	global, err := LoadGlobalScope(globalRoot, source, home)
+func BuildReport(ctx context.Context, project, globalRoot, source, home string) (Report, error) {
+	global, err := LoadGlobalScope(ctx, globalRoot, source, home)
 	if err != nil {
 		return Report{}, err
 	}
-	return BuildReportWithGlobal(project, global, home)
+	return BuildReportWithGlobal(ctx, project, global, home)
+}
+
+func assembleReport(
+	coverage string,
+	roots map[string]RootPaths,
+	totals map[string]ScopeTotals,
+	dups, dupSubs []DuplicateItem,
+	entries []Entry,
+) Report {
+	budgets := make(map[string]BudgetStatus, len(roots))
+	subBudgets := make(map[string]BudgetStatus, len(roots))
+	passed := len(dups) == 0 && len(dupSubs) == 0
+	for sc := range roots {
+		b := makeBudget(totals[sc].ContextEstimatedTokens, ContextTokenLimit)
+		sb := makeBudget(totals[sc].SubagentIndexEstimatedTokens, SubagentTokenLimit)
+		budgets[sc] = b
+		subBudgets[sc] = sb
+		passed = passed && b.Passed && sb.Passed
+	}
+	warnings := []string{}
+	if g := totals["global"].AgentsEstimatedTokens; g > GlobalAgentsWarnTokens {
+		warnings = append(warnings, fmt.Sprintf("Global AGENTS.md is %s estimated tokens (> %s target); move channel craft or tool workflows into skills/.", report.FormatInt(g), report.FormatInt(GlobalAgentsWarnTokens)))
+	}
+	if l := totals["local"].AgentsEstimatedTokens; l > LocalAgentsWarnTokens {
+		warnings = append(warnings, fmt.Sprintf("Local AGENTS.md is %s estimated tokens (> %s target); move procedures to .agents/skills/ and user guides to docs/.", report.FormatInt(l), report.FormatInt(LocalAgentsWarnTokens)))
+	}
+	if lines := totals["local"].AgentsLines; lines > LocalAgentsWarnLines {
+		warnings = append(warnings, fmt.Sprintf("Local AGENTS.md is %s lines (> %s target); keep project instructions concise and move procedures to .agents/skills/.", report.FormatInt(lines), report.FormatInt(LocalAgentsWarnLines)))
+	}
+	if c := totals["combined"].StartupEstimatedTokens; c > CombinedStartupWarnTokens {
+		warnings = append(warnings, fmt.Sprintf("Combined startup context is %s estimated tokens (> %s advisory target); trim global or local AGENTS.md, skills, or subagent descriptions.", report.FormatInt(c), report.FormatInt(CombinedStartupWarnTokens)))
+	}
+	return Report{
+		Measurement:        "ceil(characters / 4); portable estimate, not host tokenization or billing",
+		Coverage:           coverage,
+		Roots:              roots,
+		Totals:             totals,
+		Budgets:            budgets,
+		SubagentBudgets:    subBudgets,
+		Passed:             passed,
+		Duplicates:         dups,
+		DuplicateSubagents: dupSubs,
+		Warnings:           warnings,
+		Entries:            entries,
+	}
 }
 
 // BuildReportWithGlobal computes discovery token budgets and duplicates reusing a preloaded GlobalScope.
-func BuildReportWithGlobal(project string, global GlobalScope, home string) (Report, error) {
+func BuildReportWithGlobal(ctx context.Context, project string, global GlobalScope, home string) (Report, error) {
 	if project == "" {
 		project = "."
 	}
@@ -222,7 +269,7 @@ func BuildReportWithGlobal(project string, global GlobalScope, home string) (Rep
 	localSkills := filepath.Join(proj, ".agents", "skills")
 	localSubagents := filepath.Join(proj, ".agents", "supagents")
 
-	localEntries, err := scopeEntries(localAgents, localSkills, localSubagents, "local")
+	localEntries, err := scopeEntries(ctx, localAgents, localSkills, localSubagents, "local")
 	if err != nil {
 		return Report{}, err
 	}
@@ -231,47 +278,27 @@ func BuildReportWithGlobal(project string, global GlobalScope, home string) (Rep
 	allEntries = append(allEntries, localEntries...)
 	combined := dedupeEntries(allEntries)
 	dups := duplicateEntries(combined, "skill")
-	dupSubs, err := duplicateSubagents(proj, combined)
+	dupSubs, err := duplicateSubagents(ctx, proj, combined)
 	if err != nil {
 		return Report{}, err
 	}
 	totals := map[string]ScopeTotals{
-		"global":   computeTotals(globalEntries),
-		"local":    computeTotals(localEntries),
+		"global":   computeTotals(dedupeEntries(globalEntries)),
+		"local":    computeTotals(dedupeEntries(localEntries)),
 		"combined": computeTotals(combined),
 	}
-	budgets := map[string]BudgetStatus{
-		"global": makeBudget(totals["global"].ContextEstimatedTokens, ContextTokenLimit),
-		"local":  makeBudget(totals["local"].ContextEstimatedTokens, ContextTokenLimit),
+	roots := map[string]RootPaths{
+		"global": {Agents: globalAgents, Skills: globalSkills, Subagents: globalSubagents},
+		"local":  {Agents: localAgents, Skills: localSkills, Subagents: localSubagents},
 	}
-	subBudgets := map[string]BudgetStatus{
-		"global": makeBudget(totals["global"].SubagentIndexEstimatedTokens, SubagentTokenLimit),
-		"local":  makeBudget(totals["local"].SubagentIndexEstimatedTokens, SubagentTokenLimit),
-	}
-	warnings := []string{}
-	if g := totals["global"].AgentsEstimatedTokens; g > GlobalAgentsWarnTokens {
-		warnings = append(warnings, fmt.Sprintf("Global AGENTS.md is %s estimated tokens (> %s target); move channel craft or tool workflows into skills/.", report.FormatInt(g), report.FormatInt(GlobalAgentsWarnTokens)))
-	}
-	if l := totals["local"].AgentsEstimatedTokens; l > LocalAgentsWarnTokens {
-		warnings = append(warnings, fmt.Sprintf("Local AGENTS.md is %s estimated tokens (> %s target); move procedures to .agents/skills/ and user guides to docs/.", report.FormatInt(l), report.FormatInt(LocalAgentsWarnTokens)))
-	}
-	passed := budgets["global"].Passed && budgets["local"].Passed && subBudgets["global"].Passed && subBudgets["local"].Passed && len(dups) == 0 && len(dupSubs) == 0
-	return Report{
-		Measurement: "ceil(characters / 4); portable estimate, not host tokenization or billing",
-		Coverage:    "Shared roots only; excludes host/plugin catalogs, ancestor/nested instructions and references. Combined counts identical resolved files once; distinct same-name skills or subagents both count and fail --check.",
-		Roots: map[string]RootPaths{
-			"global": {Agents: globalAgents, Skills: globalSkills, Subagents: globalSubagents},
-			"local":  {Agents: localAgents, Skills: localSkills, Subagents: localSubagents},
-		},
-		Totals:             totals,
-		Budgets:            budgets,
-		SubagentBudgets:    subBudgets,
-		Passed:             passed,
-		Duplicates:         dups,
-		DuplicateSubagents: dupSubs,
-		Warnings:           warnings,
-		Entries:            allEntries,
-	}, nil
+	return assembleReport(
+		"Shared roots only; excludes host/plugin catalogs, ancestor/nested instructions and references. Combined counts identical resolved files once; distinct same-name skills or subagents both count and fail --check.",
+		roots,
+		totals,
+		dups,
+		dupSubs,
+		combined,
+	), nil
 }
 
 // FailureReasons formats failing budget ceilings and duplicate counts across the requested scopes
@@ -307,81 +334,28 @@ func (r Report) FailureReasons(scopes ...string) []string {
 }
 
 // BuildGlobalReport computes discovery token budgets and duplicates for global ~/.agents roots only.
-func BuildGlobalReport(home string) (Report, error) {
-	global, err := LoadGlobalScope("", "", home)
+func BuildGlobalReport(ctx context.Context, home string) (Report, error) {
+	global, err := LoadGlobalScope(ctx, "", "", home)
 	if err != nil {
 		return Report{}, err
 	}
 	unique := dedupeEntries(global.Entries)
-	dups := duplicateEntries(unique, "skill")
-	dupSubs := duplicateEntries(unique, "subagent")
-	totals := map[string]ScopeTotals{
-		"global": computeTotals(unique),
-	}
-	budgets := map[string]BudgetStatus{
-		"global": makeBudget(totals["global"].ContextEstimatedTokens, ContextTokenLimit),
-	}
-	subBudgets := map[string]BudgetStatus{
-		"global": makeBudget(totals["global"].SubagentIndexEstimatedTokens, SubagentTokenLimit),
-	}
-	warnings := []string{}
-	if g := totals["global"].AgentsEstimatedTokens; g > GlobalAgentsWarnTokens {
-		warnings = append(warnings, fmt.Sprintf("Global AGENTS.md is %s estimated tokens (> %s target); move channel craft or tool workflows into skills/.", report.FormatInt(g), report.FormatInt(GlobalAgentsWarnTokens)))
-	}
-	passed := budgets["global"].Passed && subBudgets["global"].Passed && len(dups) == 0 && len(dupSubs) == 0
-	return Report{
-		Measurement: "ceil(characters / 4); portable estimate, not host tokenization or billing",
-		Coverage:    "Global shared roots only (~/.agents).",
-		Roots: map[string]RootPaths{
+	return assembleReport(
+		"Global shared roots only (~/.agents).",
+		map[string]RootPaths{
 			"global": {Agents: global.Agents, Skills: global.Skills, Subagents: global.Subagents},
 		},
-		Totals:             totals,
-		Budgets:            budgets,
-		SubagentBudgets:    subBudgets,
-		Passed:             passed,
-		Duplicates:         dups,
-		DuplicateSubagents: dupSubs,
-		Warnings:           warnings,
-		Entries:            global.Entries,
-	}, nil
-}
-
-func writeContextOutput(s *app.State, rep Report, home string, opts Options) error {
-	if opts.AsJSON {
-		if opts.Quiet {
-			return report.WriteJSON(s.Stdout, struct {
-				Passed             bool                    `json:"passed"`
-				Budgets            map[string]BudgetStatus `json:"budgets"`
-				SubagentBudgets    map[string]BudgetStatus `json:"subagent_budgets"`
-				Duplicates         []DuplicateItem         `json:"duplicates,omitempty"`
-				DuplicateSubagents []DuplicateItem         `json:"duplicate_subagents,omitempty"`
-				Warnings           []string                `json:"warnings,omitempty"`
-			}{
-				Passed:             rep.Passed,
-				Budgets:            rep.Budgets,
-				SubagentBudgets:    rep.SubagentBudgets,
-				Duplicates:         rep.Duplicates,
-				DuplicateSubagents: rep.DuplicateSubagents,
-				Warnings:           rep.Warnings,
-			})
-		}
-		if !opts.Details {
-			rep.Entries = nil
-		}
-		return report.WriteJSON(s.Stdout, rep)
-	}
-	colorMode := s.EffectiveColorMode()
-	if (opts.Check || opts.Quiet) && rep.Passed && !opts.Details {
-		return writePassLine(s.Stdout, rep, opts.Quiet, colorMode)
-	}
-	if opts.Quiet && !rep.Passed {
-		return writeCheckErrors(s.Stdout, rep)
-	}
-	return printReport(s.Stdout, rep, home, opts.Details, colorMode)
+		map[string]ScopeTotals{
+			"global": computeTotals(unique),
+		},
+		duplicateEntries(unique, "skill"),
+		duplicateEntries(unique, "subagent"),
+		unique,
+	), nil
 }
 
 // Run executes `dot context` and writes human or JSON output.
-func Run(s *app.State, opts Options) error {
+func Run(ctx context.Context, s *app.State, opts Options) error {
 	if opts.Quiet && opts.Details {
 		return errs.NewUsage("--quiet cannot be combined with --details")
 	}
@@ -389,7 +363,7 @@ func Run(s *app.State, opts Options) error {
 	if err != nil {
 		return err
 	}
-	rep, err := BuildReport(opts.Project, "", opts.Source, home)
+	rep, err := BuildReport(ctx, opts.Project, "", opts.Source, home)
 	if err != nil {
 		return err
 	}
@@ -400,290 +374,4 @@ func Run(s *app.State, opts Options) error {
 		return &errs.SilentExitError{Code: 1}
 	}
 	return nil
-}
-
-func printReport(w io.Writer, rep Report, home string, details bool, colorMode report.ColorMode) error {
-	scopes := []string{"global", "local", "combined"}
-	if err := writeBudgetSummaryTable(w, rep, scopes, colorMode); err != nil {
-		return err
-	}
-	if err := writeDuplicateSections(w, rep, home, report.UseColorMode(w, colorMode)); err != nil {
-		return err
-	}
-	if details {
-		return writeTopOffenders(w, rep, 0, colorMode)
-	}
-	if !rep.Passed {
-		return writeTopOffenders(w, rep, 5, colorMode)
-	}
-	return nil
-}
-
-func writeBudgetSummaryTable(w io.Writer, rep Report, scopes []string, colorMode report.ColorMode) error {
-	rows := make([][]string, 0, len(scopes))
-	for _, sc := range scopes {
-		t := rep.Totals[sc]
-		rem, srem, st := "-", "-", "-"
-		if sc != "combined" {
-			b, sb := rep.Budgets[sc], rep.SubagentBudgets[sc]
-			rem = report.FormatInt(b.Remaining)
-			srem = report.FormatInt(sb.Remaining)
-			st = "OVER BUDGET"
-			if b.Passed && sb.Passed {
-				st = "PASS"
-			}
-		}
-		rows = append(rows, []string{
-			sc,
-			report.FormatInt(t.AgentsEstimatedTokens),
-			report.FormatInt(t.SkillIndexEstimatedTokens),
-			report.FormatInt(t.ContextEstimatedTokens),
-			rem,
-			report.FormatInt(t.SubagentIndexEstimatedTokens),
-			srem,
-			report.FormatInt(t.StartupEstimatedTokens),
-			st,
-		})
-	}
-	return report.WriteTable(w, []string{"SCOPE", "AGENTS", "SKILLS", "CONTEXT", "LEFT", "SUBAGENTS", "SUBLEFT", "STARTUP", "STATUS"}, rows, report.TableOptions{
-		RightCols: []int{1, 2, 3, 4, 5, 6, 7},
-		ColorMode: colorMode,
-		CellStyle: func(r, c int, cell string) string {
-			return summaryCellStyle(rep, rows[r][0], c, cell)
-		},
-	})
-}
-
-func summaryCellStyle(rep Report, scope string, col int, cell string) string {
-	if cell == "-" {
-		return "dim"
-	}
-	if col == 0 {
-		return "bold"
-	}
-	if col == 1 {
-		if scope == "global" && rep.Totals[scope].AgentsEstimatedTokens > GlobalAgentsWarnTokens {
-			return "warn"
-		}
-		if scope == "local" && rep.Totals[scope].AgentsEstimatedTokens > LocalAgentsWarnTokens {
-			return "warn"
-		}
-	}
-	if col == 8 {
-		if cell == "PASS" {
-			return "pass"
-		}
-		return "fail"
-	}
-	if scope == "combined" {
-		return "bold"
-	}
-	return ""
-}
-
-func writeDuplicateList(w io.Writer, title string, items []DuplicateItem, guidance, home string, color bool) error {
-	if len(items) == 0 {
-		return nil
-	}
-	if _, err := io.WriteString(w, "\n"+report.Style(title, "fail", color)+"\n"); err != nil {
-		return err
-	}
-	for _, item := range items {
-		if _, err := io.WriteString(w, "  "+report.Style(item.Name, "bold", color)+"\n"); err != nil {
-			return err
-		}
-		for _, p := range item.Paths {
-			if _, err := io.WriteString(w, "    "+report.DisplayPathInHome(p, home)+"\n"); err != nil {
-				return err
-			}
-		}
-	}
-	_, err := io.WriteString(w, guidance+"\n")
-	return err
-}
-
-func writeDuplicateSections(w io.Writer, rep Report, home string, color bool) error {
-	if err := writeDuplicateList(w, "Duplicate skill names (FAIL)", rep.Duplicates, DuplicateGuidance, home, color); err != nil {
-		return err
-	}
-	if err := writeDuplicateList(w, "Duplicate subagent names (FAIL)", rep.DuplicateSubagents, DuplicateSubagentGuidance, home, color); err != nil {
-		return err
-	}
-	if len(rep.Warnings) == 0 {
-		return nil
-	}
-	if _, err := io.WriteString(w, "\n"+report.Style("Warnings (non-blocking)", "warn", color)+"\n"); err != nil {
-		return err
-	}
-	for _, warn := range rep.Warnings {
-		if _, err := io.WriteString(w, "  "+warn+"\n"); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func startupChars(e Entry) int {
-	if e.Kind == "agents" {
-		return e.Characters
-	}
-	return e.DiscoveryCharacters
-}
-
-func startupTokens(e Entry) int {
-	if e.Kind == "agents" {
-		return e.EstimatedTokens
-	}
-	return e.DiscoveryEstimatedTokens
-}
-
-func matchesEntryKind(entryKind, filterKind string) bool {
-	if filterKind == "" {
-		return true
-	}
-	if filterKind == "context" {
-		return entryKind == "agents" || entryKind == "skill"
-	}
-	return entryKind == filterKind
-}
-
-func topDiscoveryEntries(rep Report, scope, kind string, limit int) []Entry {
-	var items []Entry
-	for _, e := range rep.Entries {
-		if (scope == "" || e.Scope == scope) && matchesEntryKind(e.Kind, kind) && startupChars(e) > 0 {
-			items = append(items, e)
-		}
-	}
-	slices.SortFunc(items, func(a, b Entry) int {
-		if ac, bc := startupChars(a), startupChars(b); ac != bc {
-			return bc - ac
-		}
-		if a.Scope != b.Scope {
-			return strings.Compare(a.Scope, b.Scope)
-		}
-		return strings.Compare(a.Name, b.Name)
-	})
-	if limit > 0 && len(items) > limit {
-		items = items[:limit]
-	}
-	return items
-}
-
-func writeTopOffenders(w io.Writer, rep Report, limit int, colorMode report.ColorMode) error {
-	items := topDiscoveryEntries(rep, "", "", limit)
-	if len(items) == 0 {
-		return nil
-	}
-	if _, err := io.WriteString(w, "\n"); err != nil {
-		return err
-	}
-	rows := make([][]string, 0, len(items))
-	for _, e := range items {
-		rows = append(rows, []string{
-			e.Scope,
-			e.Kind,
-			e.Name,
-			report.FormatInt(startupTokens(e)),
-			report.FormatInt(e.EstimatedTokens),
-		})
-	}
-	return report.WriteTable(w, []string{"SCOPE", "KIND", "NAME", "DISC_TOK", "BODY_TOK"}, rows, report.TableOptions{
-		RightCols: []int{3, 4},
-		ColorMode: colorMode,
-		CellStyle: func(_, c int, _ string) string {
-			if c == 2 {
-				return "bold"
-			}
-			if c == 4 {
-				return "dim"
-			}
-			return ""
-		},
-	})
-}
-
-func writeBudgetFailures(w io.Writer, rep Report, sc, kind, hint string, b BudgetStatus) error {
-	if b.Passed {
-		return nil
-	}
-	if _, err := fmt.Fprintf(w, "%s %s budget exceeded: %s >= %s estimated tokens; %s\n",
-		capitalize(sc), kind, report.FormatInt(b.EstimatedTokens), report.FormatInt(b.LimitExclusive), hint); err != nil {
-		return err
-	}
-	for _, e := range topDiscoveryEntries(rep, sc, kind, 5) {
-		if _, err := fmt.Fprintf(w, "  top %s %s: %s discovery tokens\n", e.Kind, e.Name, report.FormatInt(startupTokens(e))); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func writeCheckErrors(w io.Writer, rep Report) error {
-	for _, sc := range []string{"global", "local"} {
-		if err := writeBudgetFailures(w, rep, sc, "context", "trim AGENTS.md or skill descriptions.", rep.Budgets[sc]); err != nil {
-			return err
-		}
-	}
-	for _, sc := range []string{"global", "local"} {
-		if err := writeBudgetFailures(w, rep, sc, "subagent", "trim subagent descriptions.", rep.SubagentBudgets[sc]); err != nil {
-			return err
-		}
-	}
-	for _, sec := range []struct {
-		label    string
-		items    []DuplicateItem
-		guidance string
-	}{
-		{"skill", rep.Duplicates, DuplicateGuidance},
-		{"subagent", rep.DuplicateSubagents, DuplicateSubagentGuidance},
-	} {
-		if len(sec.items) == 0 {
-			continue
-		}
-		names := make([]string, len(sec.items))
-		for i, item := range sec.items {
-			names[i] = item.Name
-		}
-		if _, err := fmt.Fprintf(w, "Duplicate %s names: %s. %s\n", sec.label, strings.Join(names, ", "), sec.guidance); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func capitalize(s string) string {
-	if s == "" {
-		return s
-	}
-	return strings.ToUpper(s[:1]) + s[1:]
-}
-
-func writePassLine(w io.Writer, rep Report, quiet bool, colorMode report.ColorMode) error {
-	ctxParts := []string{
-		"global " + report.FormatInt(rep.Budgets["global"].EstimatedTokens),
-		"local " + report.FormatInt(rep.Budgets["local"].EstimatedTokens),
-	}
-	subParts := []string{
-		"global " + report.FormatInt(rep.SubagentBudgets["global"].EstimatedTokens),
-		"local " + report.FormatInt(rep.SubagentBudgets["local"].EstimatedTokens),
-	}
-	color := report.UseColorMode(w, colorMode)
-	warnSuffix := ""
-	if len(rep.Warnings) > 0 && !quiet {
-		var parts []string
-		if g := rep.Totals["global"].AgentsEstimatedTokens; g > GlobalAgentsWarnTokens {
-			parts = append(parts, fmt.Sprintf("global AGENTS.md %s > %s", report.FormatInt(g), report.FormatInt(GlobalAgentsWarnTokens)))
-		}
-		if l := rep.Totals["local"].AgentsEstimatedTokens; l > LocalAgentsWarnTokens {
-			parts = append(parts, fmt.Sprintf("local AGENTS.md %s > %s", report.FormatInt(l), report.FormatInt(LocalAgentsWarnTokens)))
-		}
-		warnSuffix = "; " + report.Style("WARN", "warn", color) + " " + strings.Join(parts, ", ")
-	}
-	_, err := fmt.Fprintf(w, "%s context < %s (%s); subagents < %s (%s)%s\n",
-		report.Style("PASS", "pass", color),
-		report.FormatInt(ContextTokenLimit), strings.Join(ctxParts, ", "),
-		report.FormatInt(SubagentTokenLimit), strings.Join(subParts, ", "),
-		warnSuffix,
-	)
-	return err
 }

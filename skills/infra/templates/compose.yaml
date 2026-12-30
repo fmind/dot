@@ -1,0 +1,17 @@
+# Docs: https://docs.docker.com/reference/compose-file/
+# Local Postgres for dev and integration tests. Pin @sha256: digest via `docker buildx imagetools inspect`.
+# Swap image to `pgvector/pgvector:pg18` when enabling pgvector hybrid RAG.
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-only-change-me}
+      POSTGRES_DB: app
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 5s
+      timeout: 5s
+      retries: 10

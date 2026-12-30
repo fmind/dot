@@ -68,7 +68,8 @@ func TestScanTextEmailsSSHAndTokens(t *testing.T) {
 		t.Fatalf("unicode case-fold token detection failed: %v", unicodeHits)
 	}
 
-	// Overlapping tokens must not let a boundary-rejected longer token shadow a valid shorter token.
+	// Overlapping tokens must not let a boundary-rejected longer token shadow a valid shorter token,
+	// while an accepted longer token must not emit a duplicate finding for a contained shorter token.
 	overlap1 := strings.Join(scanText("ov1.txt", "acme.corporate", []string{"acme.corp", "acme"}), "\n")
 	if !strings.Contains(overlap1, `"acme"`) {
 		t.Fatalf("expected shorter token acme to match in acme.corporate, got: %s", overlap1)
@@ -76,6 +77,14 @@ func TestScanTextEmailsSSHAndTokens(t *testing.T) {
 	overlap2 := strings.Join(scanText("ov2.txt", "xclient-acme", []string{"client-acme", "acme"}), "\n")
 	if !strings.Contains(overlap2, `"acme"`) {
 		t.Fatalf("expected shorter token acme to match in xclient-acme, got: %s", overlap2)
+	}
+	dedupeHits := scanText("dedupe.txt", "deploy acme-corp now", []string{"acme-corp", "acme"})
+	if len(dedupeHits) != 1 || !strings.Contains(dedupeHits[0], `"acme-corp"`) {
+		t.Fatalf("expected single finding for acme-corp without duplicate acme, got: %v", dedupeHits)
+	}
+	nonUTF8Hits := scanBlobString("latin1.txt", "latin1\xe9 secretcorp\n", compileTokens([]string{"secretcorp"}))
+	if len(nonUTF8Hits) != 1 || !strings.Contains(nonUTF8Hits[0], "secretcorp") {
+		t.Fatalf("non-UTF-8 text must still be scanned, got: %v", nonUTF8Hits)
 	}
 
 	// Escaped whitespace immediately before @ must not produce bogus empty-local email hits.

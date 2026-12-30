@@ -1,0 +1,39 @@
+---
+name: release
+description: "Release Go binaries and modules with GoReleaser, checksums, actions/attest, and SemVer tags."
+---
+
+# Go Releases (GoReleaser & Modules)
+
+Build, archive, checksum, attest, and publish static Go binaries from [goreleaser.yaml](../templates/goreleaser.yaml) on `v*` tags, and publish libraries via SemVer Git tags.
+
+[git-delivery](../../git-delivery/references/release.md) owns versioning, signed tags, and verification, while [containerize](../../infra/references/containerize.md) owns container images.
+
+## Workflow
+
+### 1. Configure minimal `.goreleaser.yaml`
+
+- Copy [goreleaser.yaml](../templates/goreleaser.yaml) for static cross-OS archives, `-ldflags` version injection, and bundled shell completions.
+- Remove the `before.hooks` completion step for servers, workers, or MCP binaries.
+- For multi-binary modules, inject via `{{ .ModulePath }}/internal/buildinfo.Version={{ .Version }}` (`gomod.dir` sets `.ModulePath`).
+- Keep GoReleaser's default `git` changelog so direct commits appear alongside PRs, noting `goreleaser check` expects an `origin` remote unless `release.disable: true`.
+
+### 2. Validate and dry-run locally
+
+```bash
+goreleaser check
+goreleaser release --snapshot --clean
+goreleaser build --single-target --snapshot --clean -o dist/<slug>
+```
+
+### 3. Automate tag releases in CI
+
+- Copy [cd-goreleaser.yml](../../github/templates/workflows/cd-goreleaser.yml) to `.github/workflows/cd.yml` for CI-gated `v*` releases, `actions/attest` provenance, and `proxy.golang.org` warming.
+- Pin `goreleaser` and `gh` (`os = ["linux", "macos"]`) in `mise.toml`.
+- Keep Homebrew and Scoop manifest rendering in the receiving tap repos triggered via `workflow_dispatch` per [github/cd](../../github/references/ci-cd/cd.md), not inside `.goreleaser.yaml`.
+- For pure Go libraries, skip GoReleaser and publish with `gh release create --verify-tag --notes-from-tag` plus `go list -m` proxy warming.
+
+## Gotchas
+
+- **Dirty tree and missing tag**: `goreleaser release` requires a clean tree and tag, so always pass `--snapshot` locally.
+- **Avoid CGO in cross-builds**: Keep pure-Go drivers such as `modernc.org/sqlite` because CGO requires per-OS C toolchains.

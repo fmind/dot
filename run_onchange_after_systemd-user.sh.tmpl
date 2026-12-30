@@ -1,7 +1,11 @@
 {{- if eq .chezmoi.os "linux" -}}
 #!/bin/sh
 # Reload Linux systemd user units when managed unit files change (never restarts active daemon).
-# hash: {{ range (list "dot_config/systemd/user/antigravity-cli-daemon.service.d/path.conf" "dot_config/systemd/user/antigravity-cli-daemon-update.timer" "dot_config/systemd/user/antigravity-cli-daemon-update.service") }}{{ if stat (joinPath $.chezmoi.sourceDir .) }}{{ . }}:{{ include . | sha256sum }} {{ end }}{{ end }}
+{{ $runtime := env "XDG_RUNTIME_DIR" -}}
+{{ $bus := env "DBUS_SESSION_BUS_ADDRESS" -}}
+{{ if and (not $bus) $runtime }}{{ $bus = stat (joinPath $runtime "bus") }}{{ end -}}
+{{ $ready := and (lookPath "systemctl") $bus -}}
+# hash: ready={{ if $ready }}1{{ else }}0{{ end }}{{ range (list "dot_config/systemd/user/antigravity-cli-daemon.service.d/path.conf" "dot_config/systemd/user/antigravity-cli-daemon-update.timer" "dot_config/systemd/user/antigravity-cli-daemon-update.service") }}{{ if stat (joinPath $.chezmoi.sourceDir .) }} {{ . }}:{{ include . | sha256sum }}{{ end }}{{ end }}
 set -eu
 command -v systemctl >/dev/null 2>&1 || exit 0
 systemctl --user show-environment >/dev/null 2>&1 || exit 0

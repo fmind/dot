@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -26,10 +27,10 @@ type PullOptions struct {
 type PullResult struct {
 	Path       string `json:"path"`
 	Branch     string `json:"branch"`
-	Commits    int    `json:"commits,omitempty"`
-	Ahead      int    `json:"ahead,omitempty"`
-	Dirty      bool   `json:"dirty,omitempty"`
-	NoUpstream bool   `json:"no_upstream,omitempty"`
+	Commits    int    `json:"commits,omitzero"`
+	Ahead      int    `json:"ahead,omitzero"`
+	Dirty      bool   `json:"dirty,omitzero"`
+	NoUpstream bool   `json:"no_upstream,omitzero"`
 	Error      string `json:"error,omitempty"`
 	Skipped    string `json:"skipped,omitempty"`
 }
@@ -158,9 +159,6 @@ func RunPull(ctx context.Context, s *app.State, opts PullOptions) error {
 		}
 	}
 	visible := results
-	if visible == nil {
-		visible = make([]PullResult, 0)
-	}
 	if opts.Quiet {
 		visible = make([]PullResult, 0)
 		for _, r := range results {
@@ -189,13 +187,15 @@ func RunPull(ctx context.Context, s *app.State, opts PullOptions) error {
 		return err
 	}
 	if opts.Quiet && len(visible) == 0 {
-		_, err := fmt.Fprintf(s.Stdout, "All %d repositories are up to date.\n", len(results))
-		return err
+		return nil
 	}
 	if err := renderPullTable(s, visible); err != nil {
 		return err
 	}
-	if failures > 0 {
+	if failures == 1 {
+		return errors.New("failed to pull 1 repository")
+	}
+	if failures > 1 {
 		return fmt.Errorf("failed to pull %d repositories", failures)
 	}
 	return nil

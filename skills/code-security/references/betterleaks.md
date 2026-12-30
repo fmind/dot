@@ -9,11 +9,11 @@ Scan working trees and Git history for secrets using [betterleaks.toml](../templ
 
 ## Commands
 
-### Version 2 defaults
+### Defaults and safety
 
 - **Explicit config only**: Betterleaks reads `--config`, `BETTERLEAKS_CONFIG`, `BETTERLEAKS_CONFIG_TOML`, or embedded defaults, ignoring repo configs and `GITLEAKS_*`.
-- **Block remote validation**: Never pass `-v`, `--validate`, `-a`, or `--analyze` in hooks or CI because v2 repurposed `-v` to send candidates to external APIs.
-- **Replaced v1 syntax**: Use top-level Expr `prefilter`/`filter`, not `[[allowlists]]`, and `--max-commits` or `--revision`, not `--log-opts` ([v2 migration](https://github.com/betterleaks/betterleaks/blob/main/docs/v2_migration.md)).
+- **Block remote validation**: Never pass `-v`, `--validate`, `-a`, or `--analyze` in hooks or CI because they send candidates to external APIs.
+- **Active config syntax**: Use top-level Expr `prefilter`/`filter` and `--max-commits` or `--revision` (see [betterleaks.toml](../templates/betterleaks.toml)).
 - **Output formats**: Emit structured logs with `-o report.json`/`report.jsonl` or `-o - --jsonl`.
 
 ```bash
@@ -49,11 +49,13 @@ printf '%s' "$SECRET" | betterleaks fingerprint
 
 ### 3. Reusable custom rules (opt-in)
 
-Add these `[[rules]]` blocks below `[extend]` only in repos that handle **GCP**, **Google OAuth**, **Vertex AI**, or **Stripe** credentials.
+Add these `[[rules]]` blocks below `[extend]` only in repos handling **GCP**, **Google OAuth**, **Vertex AI**, or **Stripe** credentials.
 
-- **GCP IDs (`dns`, `infra`)**: Flag `gcp-billing-account-id` (`[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}`) and `gcp-organization-id` (8 to 25 digits).
-- **Google tokens (`brain/*`)**: Flag `google-agent-platform-key` (`AQ.`), `google-oauth-access-token` (`ya29.`), and `google-oauth-refresh-token` (`1//0`).
-- **Stripe tokens (`brain/*`)**: Flag `stripe-cli-restricted-key` (`rkcs_`), `stripe-webhook-secret` (`whsec_`), and `stripe-cli-oauth-token` (`oa(ac|rt|k)_`).
+Check `betterleaks config show ids` first to avoid duplicating built-in detectors.
+
+- **GCP IDs**: Flag `gcp-billing-account-id` (`[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}`) and `gcp-organization-id` (8 to 25 digits).
+- **Google tokens**: Flag `google-agent-platform-key` (`AQ.`), `google-oauth-access-token` (`ya29.`), and `google-oauth-refresh-token` (`1//0`).
+- **Stripe tokens**: Flag `stripe-cli-restricted-key` (`rkcs_`), `stripe-webhook-secret` (`whsec_`), and `stripe-cli-oauth-token` (`oa(ac|rt|k)_`).
 - **Noise control**: Add `keywords` plus `entropy(finding["secret"]) < 3.5`, and scope synthetic IDs strictly by `attributes["path"]`.
 
 ## Gotchas
@@ -61,10 +63,10 @@ Add these `[[rules]]` blocks below `[extend]` only in repos that handle **GCP**,
 - **Keep prefilters `fs`-only**: Reuse the guarded pattern in [betterleaks.toml](../templates/betterleaks.toml) and never skip `.env*` files or Git history.
 - **TOML placement**: Place `prefilter` and `filter` above `[extend]` so they parse as top-level keys.
 - **Full history and redaction**: Keep `fetch-depth: 0` in `security.yml`, re-run `betterleaks git` after `--no-verify` or history imports, and always `--redact` logs.
-- **Trivy secret split**: Keep Trivy's repo `fs` secret scanner disabled per [trivy](trivy/GUIDE.md).
-- **Untrusted repos**: Use `fs` only without `--follow-symlinks`, clear `BETTERLEAKS_*`, and note built-in defaults still skip `node_modules/`, `venv/lib`, and `.svg`.
+- **Trivy secret split**: Keep Trivy's repo `fs` secret scanner disabled per [trivy](trivy.md).
+- **Untrusted repos**: Use `fs` only without `--follow-symlinks` and clear `BETTERLEAKS_*`.
+- Inspect embedded path prefilters and dummy-secret stopwords live via `betterleaks config show toml`.
 - **Audit suppressions**: Check `.betterleaks.toml`, ignore files, and `betterleaks:allow` or `gitleaks:allow` comments.
-- **Built-in stopwords**: Sequential alphabets like `abcdefghijklmnopqrstuvwxyz` are ignored by default.
 
 ```bash
 # untrusted repo scan (embedded defaults):

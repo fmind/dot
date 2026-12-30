@@ -20,8 +20,8 @@ attention {
 keybinds {
     // Alt bindings also work in Locked mode (Ctrl g) when an app needs the Ctrl keys.
     shared_among "normal" "locked" {
-        // Through dot-harness so agy gets mise shims first and non-interactive agent defaults.
-        bind "Alt a" { Run "dot-harness" "agy" { close_on_exit true; }; }
+        // Through dot harness so agy gets mise shims first and non-interactive agent defaults.
+        bind "Alt a" { Run "dot" "harness" "agy" { close_on_exit true; }; }
         bind "Alt y" { Run "yazi" { floating true; close_on_exit true; x "10%"; y "10%"; width "80%"; height "80%"; }; }
         bind "Alt g" { Run "lazygit" { floating true; close_on_exit true; x "1%"; y "1%"; width "98%"; height "98%"; }; }
         bind "Alt /" { LaunchOrFocusPlugin "session-manager" { floating true; move_to_focused_tab true; }; }

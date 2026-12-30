@@ -75,7 +75,7 @@ func gitFailure(args []string, res runner.CommandResult) string {
 func runGit(ctx context.Context, s *app.State, dir string, args []string, deadline time.Time) (string, error) {
 	rem := time.Until(deadline)
 	if rem <= 0 {
-		return "", &errs.TimeoutError{Command: "git"}
+		return "", &errs.TimeoutError{Command: "git", Err: context.DeadlineExceeded}
 	}
 	res, err := runner.RunGit(ctx, s.Runner, "", runner.RunOptions{
 		Dir:     dir,
@@ -185,12 +185,26 @@ func FindGitRepositories(ctx context.Context, s *app.State, paths []string) ([]s
 	}
 	var found []string
 	for _, configured := range cfg.Pull.Directories {
-		root := fsx.EvalReal(fsx.ExpandPath(configured, home))
-		repos, err := discoverWorkspaceRepos(root)
-		if err != nil {
-			return nil, err
+		expanded := fsx.ExpandPath(configured, home)
+		var roots []string
+		if strings.ContainsAny(expanded, "*?[") {
+			matches, gerr := filepath.Glob(expanded)
+			if gerr != nil {
+				return nil, fmt.Errorf("invalid pull directory pattern %q: %w", configured, gerr)
+			}
+			for _, m := range matches {
+				roots = append(roots, fsx.EvalReal(m))
+			}
+		} else {
+			roots = []string{fsx.EvalReal(expanded)}
 		}
-		found = append(found, repos...)
+		for _, root := range roots {
+			repos, err := discoverWorkspaceRepos(root)
+			if err != nil {
+				return nil, err
+			}
+			found = append(found, repos...)
+		}
 	}
 	return sortRepos(found), nil
 }
@@ -223,7 +237,7 @@ func discoverWorkspaceRepos(root string) ([]string, error) {
 }
 
 func isGitChildDir(cand string) (bool, error) {
-	info, err := os.Lstat(cand)
+	info, err := os.Stat(cand)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
@@ -313,7 +327,7 @@ func readBranchStatus(ctx context.Context, s *app.State, dir string, deadline ti
 	}
 	a, err1 := strconv.Atoi(counts[0][1:])
 	b, err2 := strconv.Atoi(counts[1][1:])
-	if err1 != nil || err2 != nil {
+	if err1 != nil || err2 != nil || a < 0 || b < 0 {
 		return info, errors.New("failed to parse upstream count")
 	}
 	info.hasAB, info.ahead, info.behind = true, a, b

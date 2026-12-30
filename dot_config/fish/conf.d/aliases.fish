@@ -47,7 +47,6 @@ if status is-interactive
     abbr -a gor "go run"
     abbr -a gos "go test ./..."
     abbr -a got "go tool"
-    abbr -a goz gotestsum
     # h:dot
     abbr -a h dot
     abbr -a hc "dot context"

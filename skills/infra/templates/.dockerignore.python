@@ -1,0 +1,32 @@
+# Docs: https://docs.docker.com/build/building/context/#dockerignore-files
+# Keep .python-version, pyproject.toml, uv.lock, README.md, LICENSE, and src/ in context.
+.git
+.github
+.gitignore
+.ignore
+.betterleaks.toml
+.venv
+__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.ty_cache
+.hypothesis
+.coverage*
+.cache
+.env
+.env.*
+dist
+build
+tmp
+docs
+site
+tests
+mise.toml
+mise.lock
+.mise
+lefthook.yml
+dprint.jsonc
+trivy.yaml
+Dockerfile*
+compose.yaml

@@ -11,13 +11,12 @@ prefilter = '''
     ".hypothesis/",
     ".pytest_cache/",
     ".ruff_cache/",
-    ".terraform/",
     ".ty_cache/",
     ".venv/",
     "dist/",
     "site/",
   ])
-  || attributes["path"] matches `(?:^|/)__pycache__/`
+  || attributes["path"] matches `(?:^|/)(?:__pycache__|\.terraform)/`
 )
 '''
 

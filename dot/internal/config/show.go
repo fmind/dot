@@ -17,9 +17,9 @@ type workspacePolicyView struct {
 }
 
 type githubView struct {
-	Host         string   `json:"host"`
-	Scopes       []string `json:"scopes"`
-	RemoveScopes []string `json:"remove_scopes"`
+	Host            string   `json:"host"`
+	Scopes          []string `json:"scopes"`
+	ForbiddenScopes []string `json:"forbidden_scopes"`
 }
 
 type gcpView struct {
@@ -44,29 +44,13 @@ type reportDoc struct {
 	Policy    *policyView `json:"policy,omitempty"`
 }
 
-func nonNilStrings(in []string) []string {
-	if in == nil {
-		return []string{}
-	}
-	return slices.Clone(in)
-}
-
 func buildReport(res LoadResult) reportDoc {
 	source := "defaults"
 	if res.Exists {
 		source = "file"
 	}
 	cfg := res.Config.Clone()
-	cfg.Auth.Login = nonNilStrings(cfg.Auth.Login)
-	cfg.Auth.Workspace.ExtraScopes = nonNilStrings(cfg.Auth.Workspace.ExtraScopes)
-	cfg.Pull.Directories = nonNilStrings(cfg.Pull.Directories)
-	cfg.Trust.GitHubOwners = nonNilStrings(cfg.Trust.GitHubOwners)
-	cfg.Trust.AgyProjects = nonNilStrings(cfg.Trust.AgyProjects)
-	cfg.Privacy.AllowedTokens = nonNilStrings(cfg.Privacy.AllowedTokens)
 	overrides := slices.Sorted(maps.Keys(res.Overrides))
-	if overrides == nil {
-		overrides = []string{}
-	}
 	return reportDoc{
 		Path:      res.Path,
 		Source:    source,
@@ -75,16 +59,16 @@ func buildReport(res LoadResult) reportDoc {
 		Policy: &policyView{
 			Auth: authPolicyView{
 				Workspace: workspacePolicyView{
-					BundledScopes:   nonNilStrings(policy.WorkspaceScopes),
+					BundledScopes:   slices.Clone(policy.WorkspaceScopes),
 					EffectiveScopes: cfg.Auth.Workspace.Scopes(),
 				},
 				GitHub: githubView{
-					Host:         policy.GitHubHost,
-					Scopes:       nonNilStrings(policy.GitHubScopes),
-					RemoveScopes: nonNilStrings(policy.GitHubRemoveScopes),
+					Host:            policy.GitHubHost,
+					Scopes:          slices.Clone(policy.GitHubScopes),
+					ForbiddenScopes: slices.Sorted(maps.Keys(policy.GitHubForbiddenScopes)),
 				},
 				GCP: gcpView{
-					ADCScopes: nonNilStrings(policy.GCPADCScopes),
+					ADCScopes: slices.Clone(policy.GCPADCScopes),
 				},
 			},
 		},
@@ -128,6 +112,9 @@ func WriteReport(res LoadResult, w io.Writer, home string, colorMode report.Colo
 		{"trust.github_owners", originLabel(res.Overrides, "trust.github_owners"), strings.Join(doc.Config.Trust.GitHubOwners, ", ")},
 		{"trust.agy_projects", originLabel(res.Overrides, "trust.agy_projects"), strings.Join(doc.Config.Trust.AgyProjects, ", ")},
 		{"privacy.allowed_tokens", originLabel(res.Overrides, "privacy.allowed_tokens"), formatList(doc.Config.Privacy.AllowedTokens)},
+		{"privacy.deny_tokens", originLabel(res.Overrides, "privacy.deny_tokens"), formatList(doc.Config.Privacy.DenyTokens)},
+		{"privacy.allowed_email_domains", originLabel(res.Overrides, "privacy.allowed_email_domains"), formatList(doc.Config.Privacy.AllowedEmailDomains)},
+		{"review.harness", originLabel(res.Overrides, "review.harness"), doc.Config.Review.Harness},
 		{"review.model", originLabel(res.Overrides, "review.model"), doc.Config.Review.Model},
 		{"review.effort", originLabel(res.Overrides, "review.effort"), formatReviewEffort(doc.Config.Review.Effort)},
 		{"review.timeout", originLabel(res.Overrides, "review.timeout"), doc.Config.Review.Timeout},
@@ -160,7 +147,7 @@ func WriteReport(res LoadResult, w io.Writer, home string, colorMode report.Colo
 	ghPolicy := doc.Policy.Auth.GitHub
 	policyRows := [][]string{
 		{"auth.workspace.scopes", fmt.Sprintf("%d effective (%d bundled, %d extra)", len(wsPolicy.EffectiveScopes), len(wsPolicy.BundledScopes), len(doc.Config.Auth.Workspace.ExtraScopes))},
-		{"auth.github.scopes", fmt.Sprintf("%d required, %d removed (%s)", len(ghPolicy.Scopes), len(ghPolicy.RemoveScopes), ghPolicy.Host)},
+		{"auth.github.scopes", fmt.Sprintf("%d required, %d forbidden (%s)", len(ghPolicy.Scopes), len(ghPolicy.ForbiddenScopes), ghPolicy.Host)},
 		{"auth.gcp.adc_scopes", fmt.Sprintf("%d configured", len(doc.Policy.Auth.GCP.ADCScopes))},
 	}
 	return report.WriteTable(w, []string{"POLICY (READ-ONLY)", "VALUE"}, policyRows, report.TableOptions{

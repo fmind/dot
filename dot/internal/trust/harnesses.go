@@ -3,6 +3,8 @@ package trust
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -10,8 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/jsonc"
@@ -23,6 +25,233 @@ var (
 	slugSanitizeRe   = regexp.MustCompile(`[^a-z0-9-.:]+`)
 )
 
+// harnessStore describes one agent harness's folder trust file format and operations.
+type harnessStore struct {
+	name          string
+	rel           string
+	arrayKey      string // non-empty for JSON/JSONC array harnesses; empty for Pi map[path]bool
+	allowComments bool
+	mode          os.FileMode
+}
+
+var allHarnessStores = []harnessStore{
+	{name: "agy", rel: agySettingsRel, arrayKey: "trustedWorkspaces"},
+	{name: "copilot", rel: copilotConfigRel, arrayKey: "trustedFolders", allowComments: true},
+	{name: "pi", rel: piTrustRel, mode: 0o600},
+}
+
+func (h harnessStore) filePath(home string) string {
+	return filepath.Join(home, h.rel)
+}
+
+func (h harnessStore) format() jsonc.Format {
+	if h.allowComments {
+		return jsonc.FormatJSONC
+	}
+	return jsonc.FormatJSON
+}
+
+func (h harnessStore) installed(home string) (bool, error) {
+	dir := filepath.Dir(h.filePath(home))
+	if err := fsx.RejectSymlinkPath(dir, home, "harness directory"); err != nil {
+		return false, err
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	return info.IsDir(), nil
+}
+
+func (h harnessStore) readEntries(home string) ([]string, error) {
+	p := h.filePath(home)
+	raw, err := readTrustText(p)
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return nil, err
+	}
+	data, err := jsonc.ParseObject(raw, p, h.format())
+	if err != nil {
+		return nil, err
+	}
+	if h.arrayKey == "" {
+		piMap, err := decodePiTrustMap(p, data)
+		if err != nil {
+			return nil, err
+		}
+		var out []string
+		for k, b := range piMap {
+			if b {
+				out = append(out, k)
+			}
+		}
+		slices.Sort(out)
+		return out, nil
+	}
+	arr, err := decodeTrustedArray(p, h.arrayKey, data)
+	if err != nil {
+		return nil, err
+	}
+	var entries []string
+	for _, item := range arr {
+		if item.Kind() != '"' {
+			continue
+		}
+		var s string
+		if uerr := json.Unmarshal(item, &s); uerr == nil {
+			entries = append(entries, s)
+		}
+	}
+	return entries, nil
+}
+
+func (h harnessStore) planAdd(home string, folders []string) ([]string, *plannedTrustWrite, error) {
+	p := h.filePath(home)
+	raw, err := readTrustText(p)
+	if err != nil {
+		return nil, nil, err
+	}
+	header := ""
+	if h.allowComments {
+		header = splitCopilotHeader(raw)
+	}
+	data, err := jsonc.ParseObject(raw, p, h.format())
+	if err != nil {
+		return nil, nil, err
+	}
+	if h.arrayKey == "" {
+		piMap, err := decodePiTrustMap(p, data)
+		if err != nil {
+			return nil, nil, err
+		}
+		trusted := make(map[string]struct{})
+		for k, b := range piMap {
+			if b && filepath.IsAbs(k) {
+				trusted[fsx.EvalReal(k)] = struct{}{}
+			}
+		}
+		var changed []string
+		for _, f := range folders {
+			if _, ok := trusted[fsx.EvalReal(f)]; !ok {
+				changed = append(changed, f)
+			}
+		}
+		if len(changed) == 0 {
+			return nil, nil, nil
+		}
+		for _, f := range changed {
+			data[f] = jsontext.Value("true")
+		}
+		rendered, err := jsonc.FormatObject(data)
+		if err != nil {
+			return nil, nil, err
+		}
+		return changed, &plannedTrustWrite{target: p, text: rendered, mode: h.mode, hasMode: h.mode != 0}, nil
+	}
+	trusted, err := decodeTrustedArray(p, h.arrayKey, data)
+	if err != nil {
+		return nil, nil, err
+	}
+	existing := resolvedAbsSet(trusted)
+	var changed []string
+	for _, f := range folders {
+		if _, ok := existing[fsx.EvalReal(f)]; !ok {
+			changed = append(changed, f)
+		}
+	}
+	if len(changed) == 0 {
+		return nil, nil, nil
+	}
+	for _, f := range changed {
+		enc, merr := json.Marshal(f)
+		if merr != nil {
+			return nil, nil, merr
+		}
+		trusted = append(trusted, jsontext.Value(enc))
+	}
+	arrRaw, merr := json.Marshal(trusted)
+	if merr != nil {
+		return nil, nil, merr
+	}
+	data[h.arrayKey] = jsontext.Value(arrRaw)
+	rendered, err := jsonc.FormatObject(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	return changed, &plannedTrustWrite{target: p, text: header + rendered, mode: h.mode, hasMode: h.mode != 0}, nil
+}
+
+func (h harnessStore) planPrune(home string, shouldPrune func(string) bool) (plannedTrustWrite, bool, error) {
+	p := h.filePath(home)
+	raw, err := readTrustText(p)
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return plannedTrustWrite{}, false, err
+	}
+	header := ""
+	if h.allowComments {
+		header = splitCopilotHeader(raw)
+	}
+	data, err := jsonc.ParseObject(raw, p, h.format())
+	if err != nil {
+		return plannedTrustWrite{}, false, err
+	}
+	if h.arrayKey == "" {
+		piMap, err := decodePiTrustMap(p, data)
+		if err != nil {
+			return plannedTrustWrite{}, false, err
+		}
+		changed := false
+		for k, b := range piMap {
+			if b && shouldPrune(k) {
+				delete(data, k)
+				changed = true
+			}
+		}
+		if !changed {
+			return plannedTrustWrite{}, false, nil
+		}
+		rendered, err := jsonc.FormatObject(data)
+		if err != nil {
+			return plannedTrustWrite{}, false, err
+		}
+		return plannedTrustWrite{target: p, text: rendered, mode: h.mode, hasMode: h.mode != 0}, true, nil
+	}
+	arr, err := decodeTrustedArray(p, h.arrayKey, data)
+	if err != nil {
+		return plannedTrustWrite{}, false, err
+	}
+	if len(arr) == 0 {
+		return plannedTrustWrite{}, false, nil
+	}
+	kept := make([]jsontext.Value, 0, len(arr))
+	changed := false
+	for _, item := range arr {
+		if item.Kind() == '"' {
+			var s string
+			if uerr := json.Unmarshal(item, &s); uerr == nil && shouldPrune(s) {
+				changed = true
+				continue
+			}
+		}
+		kept = append(kept, item)
+	}
+	if !changed {
+		return plannedTrustWrite{}, false, nil
+	}
+	arrRaw, merr := json.Marshal(kept)
+	if merr != nil {
+		return plannedTrustWrite{}, false, merr
+	}
+	data[h.arrayKey] = jsontext.Value(arrRaw)
+	rendered, err := jsonc.FormatObject(data)
+	if err != nil {
+		return plannedTrustWrite{}, false, err
+	}
+	return plannedTrustWrite{target: p, text: header + rendered, mode: h.mode, hasMode: h.mode != 0}, true, nil
+}
+
 func readTrustText(p string) (string, error) {
 	const maxTrustFileBytes = 4 << 20
 	root, err := os.OpenRoot(filepath.Dir(p))
@@ -33,10 +262,13 @@ func readTrustText(p string) (string, error) {
 		return "", fmt.Errorf("failed to read trust file %s: %w", p, err)
 	}
 	defer func() { _ = root.Close() }()
-	data, err := fsx.ReadRootFileBounded(root, filepath.Base(p), maxTrustFileBytes)
+	data, err := fsx.ReadRootUTF8Bounded(root, filepath.Base(p), maxTrustFileBytes)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", nil
+		}
+		if errors.Is(err, fsx.ErrInvalidUTF8) {
+			return "", errors.New(p + " is not valid UTF-8")
 		}
 		if errors.Is(err, fsx.ErrSymlink) {
 			return "", fmt.Errorf("refusing symlinked trust file: %s (%w)", p, fsx.ErrSymlink)
@@ -46,10 +278,28 @@ func readTrustText(p string) (string, error) {
 		}
 		return "", fmt.Errorf("failed to read trust file %s: %w", p, err)
 	}
-	if !utf8.Valid(data) {
-		return "", errors.New(p + " is not valid UTF-8")
-	}
 	return string(data), nil
+}
+
+type plannedTrustWrite struct {
+	target    string
+	text      string
+	mode      os.FileMode
+	hasMode   bool
+	exclusive bool
+}
+
+func (pw plannedTrustWrite) apply(home string) error {
+	if pw.exclusive {
+		if err := fsx.RejectSymlinkPath(filepath.Dir(pw.target), home, "trust directory"); err != nil {
+			return err
+		}
+		if err := fsx.WriteAtomicFileExclusive(pw.target, []byte(pw.text), 0o600); err != nil {
+			return fmt.Errorf("failed to write trust file %s: %w", pw.target, err)
+		}
+		return nil
+	}
+	return writeTrustText(pw.target, pw.text, home, pw.mode, pw.hasMode)
 }
 
 func writeTrustText(p, text, home string, mode os.FileMode, hasMode bool) error {
@@ -72,16 +322,49 @@ func writeTrustText(p, text, home string, mode os.FileMode, hasMode bool) error 
 	return nil
 }
 
-func resolvedAbsSet(items []any) map[string]struct{} {
+func resolvedAbsSet(items []jsontext.Value) map[string]struct{} {
 	out := make(map[string]struct{})
 	for _, item := range items {
-		s, ok := item.(string)
-		if !ok || !filepath.IsAbs(s) {
+		if item.Kind() != '"' {
+			continue
+		}
+		var s string
+		if err := json.Unmarshal(item, &s); err != nil || !filepath.IsAbs(s) {
 			continue
 		}
 		out[fsx.EvalReal(s)] = struct{}{}
 	}
 	return out
+}
+
+func decodeTrustedArray(p, key string, data jsonc.Object) ([]jsontext.Value, error) {
+	cur, exists := data[key]
+	if !exists || len(cur) == 0 || cur.Kind() == 'n' {
+		return nil, nil
+	}
+	if cur.Kind() != '[' {
+		return nil, errors.New(p + ": " + key + " must be a JSON array")
+	}
+	var items []jsontext.Value
+	if err := json.Unmarshal(cur, &items); err != nil {
+		return nil, errors.New(p + ": " + key + " must be a JSON array")
+	}
+	return items, nil
+}
+
+func decodePiTrustMap(p string, data jsonc.Object) (map[string]bool, error) {
+	out := make(map[string]bool, len(data))
+	for k, v := range data {
+		if v.Kind() != 't' && v.Kind() != 'f' {
+			return nil, errors.New(p + ": trust entries must map paths to booleans")
+		}
+		var b bool
+		if err := json.Unmarshal(v, &b); err != nil {
+			return nil, errors.New(p + ": trust entries must map paths to booleans")
+		}
+		out[k] = b
+	}
+	return out, nil
 }
 
 // splitCopilotHeader preserves only leading `//` header comments when rewriting JSONC.
@@ -102,141 +385,70 @@ func splitCopilotHeader(raw string) string {
 	return header.String()
 }
 
-func syncTrustedList(p, key string, folders []string, home string, allowComments, write bool) ([]string, error) {
-	raw, err := readTrustText(p)
-	if err != nil {
-		return nil, err
-	}
-	header := ""
-	format := "json"
-	if allowComments {
-		header = splitCopilotHeader(raw)
-		format = "jsonc"
-	}
-	data, err := jsonc.ParseObject(raw, p, format)
-	if err != nil {
-		return nil, err
-	}
-	var trusted []any
-	if cur, exists := data[key]; exists && cur != nil {
-		var ok bool
-		trusted, ok = cur.([]any)
-		if !ok {
-			return nil, errors.New(p + ": " + key + " must be a JSON array")
-		}
-	}
-	existing := resolvedAbsSet(trusted)
-	var changed []string
-	for _, f := range folders {
-		if _, ok := existing[fsx.EvalReal(f)]; !ok {
-			changed = append(changed, f)
-		}
-	}
-	if len(changed) > 0 && write {
-		for _, f := range changed {
-			trusted = append(trusted, f)
-		}
-		data[key] = trusted
-		rendered, err := jsonc.FormatObject(data)
-		if err != nil {
-			return nil, err
-		}
-		if err := writeTrustText(p, header+rendered, home, 0, false); err != nil {
-			return nil, err
-		}
-	}
-	return changed, nil
+type agyGitFolder struct {
+	FolderURI string `json:"folderUri,omitempty"`
 }
 
-func syncPiTrust(p string, folders []string, home string, write bool) ([]string, error) {
-	raw, err := readTrustText(p)
-	if err != nil {
-		return nil, err
-	}
-	data, err := jsonc.ParseObject(raw, p, "json")
-	if err != nil {
-		return nil, err
-	}
-	trusted := make(map[string]struct{})
-	for k, v := range data {
-		b, ok := v.(bool)
-		if !ok {
-			return nil, errors.New(p + ": trust entries must map paths to booleans")
-		}
-		if b && filepath.IsAbs(k) {
-			trusted[fsx.EvalReal(k)] = struct{}{}
-		}
-	}
-	var changed []string
-	for _, f := range folders {
-		if _, ok := trusted[fsx.EvalReal(f)]; !ok {
-			changed = append(changed, f)
-		}
-	}
-	if len(changed) > 0 && write {
-		for _, f := range changed {
-			data[f] = true
-		}
-		rendered, err := jsonc.FormatObject(data)
-		if err != nil {
-			return nil, err
-		}
-		if err := writeTrustText(p, rendered, home, 0o600, true); err != nil {
-			return nil, err
-		}
-	}
-	return changed, nil
+type agyProjectResource struct {
+	FolderURI string        `json:"folderUri,omitempty"`
+	GitFolder *agyGitFolder `json:"gitFolder,omitempty"`
 }
 
-func harnessInstalled(rel, home string) (bool, error) {
-	dir := filepath.Dir(filepath.Join(home, rel))
-	if err := fsx.RejectSymlinkPath(dir, home, "harness directory"); err != nil {
-		return false, err
+type agyProjectResources struct {
+	Resources []agyProjectResource `json:"resources"`
+}
+
+type agyProjectDoc struct {
+	ID               string               `json:"id,omitempty"`
+	Name             string               `json:"name,omitempty"`
+	ProjectResources *agyProjectResources `json:"projectResources,omitempty"`
+}
+
+func parseAgyProjectDoc(p, text string) (agyProjectDoc, error) {
+	if strings.TrimSpace(text) == "" {
+		return agyProjectDoc{}, nil
 	}
-	info, err := os.Stat(dir)
-	return err == nil && info.IsDir(), nil
+	var doc agyProjectDoc
+	if err := json.Unmarshal([]byte(text), &doc); err != nil {
+		return agyProjectDoc{}, fmt.Errorf("%s: projectResources.resources must be a JSON array of objects: %w", p, err)
+	}
+	return doc, nil
+}
+
+func addFileURI(out map[string]struct{}, uriStr string) {
+	if !strings.HasPrefix(uriStr, "file://") {
+		return
+	}
+	u, err := url.Parse(uriStr)
+	if err != nil || u.Path == "" {
+		return
+	}
+	if u.Host != "" && u.Host != "localhost" {
+		return
+	}
+	out[fsx.EvalReal(u.Path)] = struct{}{}
+}
+
+func extractAgyProjectFolders(doc agyProjectDoc) map[string]struct{} {
+	out := make(map[string]struct{})
+	if doc.ProjectResources == nil {
+		return out
+	}
+	for _, entry := range doc.ProjectResources.Resources {
+		addFileURI(out, entry.FolderURI)
+		if entry.GitFolder != nil {
+			addFileURI(out, entry.GitFolder.FolderURI)
+		}
+	}
+	return out
 }
 
 func agyProjectFolders(p, text string) (map[string]struct{}, error) {
-	data, err := jsonc.ParseObject(text, p, "json")
+	doc, err := parseAgyProjectDoc(p, text)
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]struct{})
-	pr, exists := data["projectResources"]
-	if !exists || pr == nil {
-		return out, nil
-	}
-	prObj, ok := pr.(map[string]any) //allow:dynamic-map edits arbitrary harness project JSONC objects via jsonc.FormatObject
-	if !ok {
-		return nil, errors.New(p + ": projectResources.resources must be a JSON array of objects")
-	}
-	resVal, hasRes := prObj["resources"]
-	if !hasRes || resVal == nil {
-		return out, nil
-	}
-	resources, ok := resVal.([]any)
-	if !ok {
-		return nil, errors.New(p + ": projectResources.resources must be a JSON array of objects")
-	}
-	for _, entry := range resources {
-		obj, ok := entry.(map[string]any) //allow:dynamic-map edits arbitrary harness project JSONC objects via jsonc.FormatObject
-		if !ok {
-			return nil, errors.New(p + ": projectResources.resources must be a JSON array of objects")
-		}
-		uriStr, _ := obj["folderUri"].(string)
-		if uriStr == "" {
-			if gfObj, ok := obj["gitFolder"].(map[string]any); ok { //allow:dynamic-map edits arbitrary harness project JSONC objects via jsonc.FormatObject
-				uriStr, _ = gfObj["folderUri"].(string)
-			}
-		}
-		if strings.HasPrefix(uriStr, "file://") {
-			if u, err := url.Parse(uriStr); err == nil && u.Path != "" {
-				out[fsx.EvalReal(u.Path)] = struct{}{}
-			}
-		}
-	}
-	return out, nil
+	return extractAgyProjectFolders(doc), nil
 }
 
 func loadAgyProjectFolders(registry, home string) (map[string]struct{}, bool, error) {
@@ -244,8 +456,14 @@ func loadAgyProjectFolders(registry, home string) (map[string]struct{}, bool, er
 		return nil, false, err
 	}
 	info, err := os.Stat(registry)
-	if err != nil || !info.IsDir() {
-		return nil, false, nil //nolint:nilerr // missing project registry means nothing to update
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	if !info.IsDir() {
+		return nil, false, nil
 	}
 	entries, err := os.ReadDir(registry)
 	if err != nil {
@@ -286,11 +504,10 @@ func resolveAgyProjectSlot(registry, folder, name string) (projectID, target str
 	if !exists {
 		return projectID, target, true, nil
 	}
-	if slug != "" {
-		projectID = "local-" + slug + "-" + digest[:8]
-	} else {
-		projectID = "local-" + digest[:24]
+	if slug == "" {
+		return "", "", false, nil
 	}
+	projectID = "local-" + slug + "-" + digest[:8]
 	target = filepath.Join(registry, projectID+".json")
 	_, exists2, err := fsx.LstatRegular(target, "trust file")
 	if err != nil {
@@ -311,28 +528,28 @@ func matchesAnyPattern(folder string, patterns []string) bool {
 	return false
 }
 
-func agyProjectName(folder, home, chezmoi string) string {
-	if folder == chezmoi {
-		return "fmind/dot"
-	}
+func agyProjectName(folder, home string) string {
 	if rel, ok := strings.CutPrefix(report.DisplayPathInHome(folder, home), "~"+string(filepath.Separator)); ok {
+		if strings.HasPrefix(rel, ".") {
+			return filepath.Base(folder)
+		}
 		return rel
 	}
 	return folder
 }
 
-func registerAgyProjects(folders, include []string, home string, write bool) ([]string, error) {
+func planAgyProjects(folders, include []string, home string) ([]string, []plannedTrustWrite, error) {
 	registry := filepath.Join(home, ".gemini", "config", "projects")
 	listed, ok, err := loadAgyProjectFolders(registry, home)
 	if err != nil || !ok {
-		return nil, err
+		return nil, nil, err
 	}
 	patterns := make([]string, len(include))
 	for i, pat := range include {
 		patterns[i] = fsx.EvalRealAncestor(fsx.ExpandPath(pat, home))
 	}
-	chezmoi := fsx.EvalReal(filepath.Join(home, ".local", "share", "chezmoi"))
 	var added []string
+	var writes []plannedTrustWrite
 	for _, folder := range folders {
 		if _, err := os.Stat(filepath.Join(folder, ".git")); err != nil {
 			continue
@@ -340,33 +557,35 @@ func registerAgyProjects(folders, include []string, home string, write bool) ([]
 		if _, ok := listed[folder]; ok || !matchesAnyPattern(folder, patterns) {
 			continue
 		}
-		name := agyProjectName(folder, home, chezmoi)
+		name := agyProjectName(folder, home)
 		projectID, target, ok, err := resolveAgyProjectSlot(registry, folder, name)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !ok {
 			continue
 		}
-		if write {
-			u := url.URL{Scheme: "file", Path: folder}
-			payload := map[string]any{ //allow:dynamic-map edits arbitrary harness project JSONC objects via jsonc.FormatObject
-				"id":   projectID,
-				"name": name,
-				"projectResources": map[string]any{ //allow:dynamic-map edits arbitrary harness project JSONC objects via jsonc.FormatObject
-					"resources": []any{map[string]any{"folderUri": u.String()}}, //allow:dynamic-map edits arbitrary harness project JSONC objects via jsonc.FormatObject
-				},
-			}
-			rendered, err := jsonc.FormatObject(payload)
-			if err != nil {
-				return nil, err
-			}
-			if err := writeTrustText(target, rendered, home, 0, false); err != nil {
-				return nil, err
-			}
+		u := url.URL{Scheme: "file", Path: folder}
+		payload := agyProjectDoc{
+			ID:   projectID,
+			Name: name,
+			ProjectResources: &agyProjectResources{
+				Resources: []agyProjectResource{{FolderURI: u.String()}},
+			},
 		}
+		encoded, err := json.Marshal(payload, jsontext.WithIndent("  "), json.Deterministic(true))
+		if err != nil {
+			return nil, nil, err
+		}
+		writes = append(writes, plannedTrustWrite{
+			target:    target,
+			text:      string(encoded) + "\n",
+			mode:      0o600,
+			hasMode:   true,
+			exclusive: true,
+		})
 		listed[folder] = struct{}{}
 		added = append(added, folder)
 	}
-	return added, nil
+	return added, writes, nil
 }

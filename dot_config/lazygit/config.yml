@@ -5,7 +5,7 @@ git:
   diffContextSize: 7
   diffRenderers:
     - name: delta
-      command: delta --paging=never --side-by-side=hunk,120
+      command: delta --paging=never
     - name: delta unified
       command: delta --paging=never --side-by-side=false
 gui:

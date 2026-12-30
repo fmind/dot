@@ -149,12 +149,12 @@ func TestPullFastForwardQuietDirtyAndDiverged(t *testing.T) {
 	s := app.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
-	// Clean quiet pull prints summary.
+	// Clean quiet pull is silent on stdout.
 	if err := repo.RunPull(t.Context(), s, repo.PullOptions{Paths: []string{clean}, Quiet: true}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "All 1 repositories are up to date.") {
-		t.Fatalf("expected up-to-date summary, got %q", out.String())
+	if out.Len() != 0 {
+		t.Fatalf("expected silent stdout on clean quiet pull, got %q", out.String())
 	}
 
 	// Workspace scan exercises pullOne for clean, behind, dirty, and diverged.
@@ -258,15 +258,15 @@ func TestStatusFetchNeedsAttentionDetachedMergeAndGitdir(t *testing.T) {
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
-	// Quiet filters out clean repo.
+	// Quiet filters out clean repo and is silent on clean text pass.
 	if err := repo.RunStatus(t.Context(), s, repo.StatusOptions{
 		Paths: []string{clean},
 		Quiet: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "All 1 repositories are clean and in sync.") {
-		t.Fatalf("expected clean summary, got %q", out.String())
+	if out.Len() != 0 {
+		t.Fatalf("expected silent stdout on clean quiet status, got %q", out.String())
 	}
 
 	// Quiet + AsJSON filters .repositories[] while keeping top-level needs_attention true.
@@ -460,8 +460,8 @@ func TestRepoEdgeCasesNonGitUpstreamGoneAndEmptyWorkspace(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &goneDoc); err != nil {
 		t.Fatal(err)
 	}
-	if len(goneDoc.Repositories) != 1 || goneDoc.Repositories[0].Operation != "upstream gone" {
-		t.Fatalf("expected upstream gone operation, got %+v", goneDoc.Repositories)
+	if len(goneDoc.Repositories) != 1 || !goneDoc.Repositories[0].UpstreamGone || goneDoc.Repositories[0].Operation != "" {
+		t.Fatalf("expected upstream_gone=true and empty operation, got %+v", goneDoc.Repositories)
 	}
 	out.Reset()
 	if err := repo.RunPull(t.Context(), s, repo.PullOptions{Paths: []string{gone}}); err != nil {
@@ -890,5 +890,37 @@ func TestStatusStashesAndTimeouts(t *testing.T) {
 		if d <= 0 || d > 5*time.Second {
 			t.Fatalf("timeout %v exceeded custom 5s limit", d)
 		}
+	}
+}
+
+func TestDiscoverReposGlobAndSymlinkDir(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	cfgDir := filepath.Join(home, ".config")
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "dot.yaml"), []byte("pull:\n  directories:\n    - ~/customers/*\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	realRepo := filepath.Join(home, "real-repo")
+	if err := os.MkdirAll(filepath.Join(realRepo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	custA := filepath.Join(home, "customers", "alpha")
+	if err := os.MkdirAll(filepath.Join(custA, "svc", ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realRepo, filepath.Join(custA, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	s := app.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+	s.Home = home
+	got, err := repo.FindGitRepositories(t.Context(), s, nil)
+	if err != nil {
+		t.Fatalf("FindGitRepositories glob failed: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("expected 2 repos (regular + symlinked), got %v", got)
 	}
 }

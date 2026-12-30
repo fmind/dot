@@ -10,7 +10,7 @@ Audit this repository cold as a staff maintainer onboarding a fresh teammate and
 
 ## Audit Rubric
 
-1. **Agent Orientation, Safety & Context Signal**: Ask whether a fresh agent can orient safely in 60 seconds and needs every line of `AGENTS.md` on every turn. Catch conflicting safety rules, missing commands or footguns, context bloat or stale dumps, and duplicated docs or host files.
+1. **Agent Orientation, Safety & Context Signal**: Ask whether a fresh agent can orient safely in 60 seconds from a concise, vision-led `AGENTS.md` and needs every line on every turn. Catch missing or oversized `AGENTS.md`, conflicting safety rules, missing commands or footguns, context bloat or stale dumps, and duplicated docs or host files.
 2. **Governance & CI Proportionality**: Judge whether repository ceremony fits its tier. Catch boilerplate governance files unnecessary for the tier, CI pipelines duplicating the task runner instead of calling it, mismatched toolchain pins across configs, inapplicable scanners, and over-engineered inline glue.
 3. **Artifact Lane Separation**: Verify user docs, architectural specs, behavioral checks, and agent procedures live in their right lane. Catch heavy doc pipelines on lean repos, behavioral specs trapped in `AGENTS.md` instead of tests or skills, and committed generated reports or unverified spec walls duplicating tests.
 4. **Skill Modularity & Discovery**: Where local skills exist, judge whether they stay cohesive, discoverable, and lean at startup. Catch multi-step workflows trapped in `AGENTS.md`, dead or fragmented skills, oversized inline procedures needing progressive disclosure, and vague or overlapping activation triggers.

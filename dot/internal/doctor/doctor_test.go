@@ -16,7 +16,6 @@ import (
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/doctor"
 	"github.com/fmind/dot/dot/internal/errs"
-	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
@@ -70,16 +69,19 @@ func findCheck(checks []doctor.CheckResult, group, name string) (doctor.CheckRes
 }
 
 func TestHeadroomAndFlagConflicts(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("GOMODCACHE", filepath.Join(home, "go", "pkg", "mod"))
-	t.Setenv("GOCACHE", filepath.Join(home, ".cache", "go-build"))
-	t.Setenv("UV_CACHE_DIR", filepath.Join(home, ".cache", "uv"))
-	t.Setenv("MISE_DATA_DIR", filepath.Join(home, ".local", "share", "mise"))
 
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
+	s.Env = []string{
+		"HOME=" + home,
+		"GOMODCACHE=" + filepath.Join(home, "go", "pkg", "mod"),
+		"GOCACHE=" + filepath.Join(home, ".cache", "go-build"),
+		"UV_CACHE_DIR=" + filepath.Join(home, ".cache", "uv"),
+		"MISE_DATA_DIR=" + filepath.Join(home, ".local", "share", "mise"),
+	}
 
 	if _, ok := errors.AsType[*errs.UsageError](doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Fix: true})); !ok {
 		t.Fatal("expected usage error for --headroom --fix")
@@ -87,45 +89,8 @@ func TestHeadroomAndFlagConflicts(t *testing.T) {
 	if _, ok := errors.AsType[*errs.UsageError](doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Deep: true})); !ok {
 		t.Fatal("expected usage error for --headroom --deep")
 	}
-	if _, ok := errors.AsType[*errs.UsageError](doctor.Run(t.Context(), s, doctor.Options{Details: true})); !ok {
-		t.Fatal("expected usage error for --details without --headroom")
-	}
-	if _, ok := errors.AsType[*errs.UsageError](doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Details: true, Quiet: true})); !ok {
-		t.Fatal("expected usage error for --details with --quiet")
-	}
 
 	out.Reset()
-	s.Runner = &testkit.FakeRunner{
-		WhichFn: func(name string) (string, bool) { return "/usr/bin/" + name, name == "docker" },
-		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
-			if args[0] == "docker" {
-				return runner.CommandResult{Stdout: "Images\t1.2GB\t500MB\n"}, nil
-			}
-			return runner.CommandResult{ReturnCode: 1}, nil
-		},
-	}
-	if err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Details: true, AsJSON: true}); err != nil {
-		if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
-			t.Fatalf("unexpected headroom details error: %v", err)
-		}
-	}
-	var detDoc struct {
-		Caches []doctor.CacheUsage `json:"caches"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &detDoc); err != nil || len(detDoc.Caches) == 0 {
-		t.Fatalf("unexpected headroom details json: %v %s", err, out.String())
-	}
-	out.Reset()
-	if err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Details: true}); err != nil {
-		if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
-			t.Fatalf("unexpected headroom details text error: %v", err)
-		}
-	}
-	if !strings.Contains(out.String(), "CACHE") {
-		t.Fatalf("expected CACHE table in headroom --details text: %q", out.String())
-	}
-	out.Reset()
-
 	err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, AsJSON: true})
 	if err != nil {
 		if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
@@ -154,17 +119,17 @@ func TestHeadroomAndFlagConflicts(t *testing.T) {
 		if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 			t.Fatalf("unexpected headroom text error: %v", err)
 		}
-	}
-	if !strings.Contains(out.String(), "headroom:") {
-		t.Fatalf("expected headroom summary line, got %q", out.String())
+		if !strings.Contains(out.String(), "headroom:") {
+			t.Fatalf("expected headroom summary line on attention, got %q", out.String())
+		}
+	} else if out.Len() != 0 && !strings.Contains(out.String(), "headroom:") {
+		t.Fatalf("expected empty stdout or warn headroom summary line, got %q", out.String())
 	}
 }
 
 func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "")
-	t.Setenv("SONARQUBE_CLI_KEYCHAIN_FILE", "")
 
 	// Insecure signing key without .pub, insecure dual signing key, insecure dot/secrets, gws, and sonar dirs.
 	sshKey := filepath.Join(home, ".ssh/id_ed25519_signing")
@@ -216,6 +181,7 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
+	s.Env = []string{"HOME=" + home}
 	s.Runner = &testkit.FakeRunner{
 		WhichFn: func(cmd string) (string, bool) {
 			if cmd == "docker" {
@@ -335,10 +301,8 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 }
 
 func TestDoctorRejectsSymlinkedSecretAncestor(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "")
-	t.Setenv("SONARQUBE_CLI_KEYCHAIN_FILE", "")
 
 	outside := t.TempDir()
 	outsideSecrets := filepath.Join(outside, "secrets")
@@ -356,6 +320,7 @@ func TestDoctorRejectsSymlinkedSecretAncestor(t *testing.T) {
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
+	s.Env = []string{"HOME=" + home}
 	s.Runner = &testkit.FakeRunner{WhichFn: func(string) (string, bool) { return "", false }}
 
 	if err := doctor.Run(t.Context(), s, doctor.Options{Fix: true, AsJSON: true}); err == nil {
@@ -376,14 +341,8 @@ func TestDoctorRejectsSymlinkedSecretAncestor(t *testing.T) {
 }
 
 func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
-	t.Setenv("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", "")
-	t.Setenv("CLOUDSDK_AUTH_ACCESS_TOKEN", "")
-	t.Setenv("SSH_TTY", "")
-	t.Setenv("SSH_CONNECTION", "")
-	t.Setenv("DISPLAY", ":0")
 
 	// Plaintext hosts.yml triggers gh warn on desktop, while missing agents trigger fail.
 	ghPayload := `{"hosts":{"github.com":[{"active":true,"state":"success","scopes":"` + strings.Join(policy.GitHubScopes, ", ") + `","tokenSource":"/tmp/hosts.yml"}]}}`
@@ -391,6 +350,7 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
+	s.Env = []string{"HOME=" + home, "DISPLAY=:0"}
 	s.Runner = &testkit.FakeRunner{
 		WhichFn: func(cmd string) (string, bool) {
 			if cmd == "ast-grep" || cmd == "chezmoi" {
@@ -501,6 +461,7 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 	// When every tool passes, the collapsed row says "all checked tools ready".
 	sAll := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	sAll.Home = home
+	sAll.Env = []string{"HOME=" + home, "DISPLAY=:0"}
 	sAll.Runner = &testkit.FakeRunner{}
 	out.Reset()
 	_ = doctor.Run(t.Context(), sAll, doctor.Options{Deep: false, Quiet: false})
@@ -512,6 +473,18 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 	if !strings.Contains(out.String(), "doctor:") {
 		t.Fatalf("expected quiet doctor summary, got:\n%s", out.String())
 	}
+
+	// Clean quiet workstation pass emits 0 bytes on stdout.
+	cleanHome := t.TempDir()
+	setupConfiguredAgents(t, cleanHome)
+	sClean := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	sClean.Home = cleanHome
+	sClean.Env = []string{"HOME=" + cleanHome}
+	sClean.Runner = &testkit.FakeRunner{}
+	out.Reset()
+	if err := doctor.Run(t.Context(), sClean, doctor.Options{Only: []string{"agents"}, Quiet: true}); err != nil || out.Len() != 0 {
+		t.Fatalf("clean quiet doctor = (err=%v, out=%q), want nil/empty", err, out.String())
+	}
 }
 
 func TestDoctorToolsIncludesGoAndGolangciLint(t *testing.T) {
@@ -522,12 +495,6 @@ func TestDoctorToolsIncludesGoAndGolangciLint(t *testing.T) {
 	}
 	if !slices.IsSorted(policy.DoctorTools) {
 		t.Fatalf("DoctorTools must remain sorted: %v", policy.DoctorTools)
-	}
-	if got := fsx.ParseMiseBinPaths("/a/bin\n/b/bin\n"); got != "/a/bin:/b/bin" {
-		t.Fatalf("ParseMiseBinPaths = %q, want /a/bin:/b/bin", got)
-	}
-	if got := fsx.ParseMiseBinPaths("relative/bin\n"); got != "" {
-		t.Fatalf("ParseMiseBinPaths relative = %q, want empty", got)
 	}
 }
 
@@ -552,19 +519,18 @@ func TestMemoryParsersAndUnstampedOrMissingVersion(t *testing.T) {
 	}
 }
 
-func TestDoctorExpandsGWSEnvOverrideAgainstInjectedHome(t *testing.T) {
+func TestDoctorGWSEnvOverrideHonoredOnlyForRealHome(t *testing.T) {
+	t.Parallel()
 	realHome := t.TempDir()
-	injectedHome := t.TempDir()
-	t.Setenv("HOME", realHome)
-	t.Setenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "~/custom-gws")
-	t.Setenv("SONARQUBE_CLI_KEYCHAIN_FILE", "")
+	otherHome := t.TempDir()
 
-	gwsDir := filepath.Join(injectedHome, "custom-gws")
-	writeFileMode(t, filepath.Join(gwsDir, "token.json"), "{}\n", 0o644)
+	writeFileMode(t, filepath.Join(realHome, "custom-gws", "token.json"), "{}\n", 0o644)
+	writeFileMode(t, filepath.Join(otherHome, "custom-gws", "token.json"), "{}\n", 0o644)
 
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
-	s.Home = injectedHome
+	s.Home = realHome
+	s.Env = []string{"HOME=" + realHome, "GOOGLE_WORKSPACE_CLI_CONFIG_DIR=~/custom-gws"}
 	s.Runner = &testkit.FakeRunner{WhichFn: func(string) (string, bool) { return "", false }}
 
 	_ = doctor.Run(t.Context(), s, doctor.Options{AsJSON: true})
@@ -575,109 +541,54 @@ func TestDoctorExpandsGWSEnvOverrideAgainstInjectedHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c, ok := findCheck(doc.Checks, "secrets", "~/custom-gws"); !ok || c.Status != "fail" {
-		t.Fatalf("expected custom-gws under injectedHome to fail insecure perms, got %+v (%v) in %+v", c, ok, doc.Checks)
+		t.Fatalf("expected custom-gws under realHome to fail insecure perms, got %+v (%v) in %+v", c, ok, doc.Checks)
+	}
+
+	out.Reset()
+	s.Home = otherHome
+	_ = doctor.Run(t.Context(), s, doctor.Options{AsJSON: true})
+	doc.Checks = nil
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := findCheck(doc.Checks, "secrets", "~/custom-gws"); ok {
+		t.Fatalf("expected host GOOGLE_WORKSPACE_CLI_CONFIG_DIR not to leak into otherHome, got %+v", c)
 	}
 }
 
-func TestDoctorHeadroomDetailsDockerAndTimeout(t *testing.T) {
+func TestDoctorHeadroomCanceledAndExplicitTMPDIR(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("GOMODCACHE", filepath.Join(home, "go", "pkg", "mod"))
-	t.Setenv("GOCACHE", filepath.Join(home, ".cache", "go-build"))
-	t.Setenv("UV_CACHE_DIR", filepath.Join(home, ".cache", "uv"))
-	t.Setenv("MISE_DATA_DIR", filepath.Join(home, ".local", "share", "mise"))
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
-	s.Runner = &testkit.FakeRunner{
-		WhichFn: func(cmd string) (string, bool) { return "/usr/bin/" + cmd, cmd == "docker" },
-		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
-			if len(args) >= 3 && args[1] == "system" && args[2] == "df" {
-				return runner.CommandResult{Stdout: "Images\t2.0GB\t1.0GB (50%)\nBuild Cache\t9.5GB\t9.5GB\n"}, nil
-			}
-			return runner.CommandResult{}, nil
-		},
-	}
-	if err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Details: true, AsJSON: true}); err != nil {
-		// Disk headroom in sandbox may fail, so inspect JSON caches directly if SilentExitError.
-		if _, ok := errors.AsType[*errs.SilentExitError](err); !ok {
-			t.Fatalf("unexpected headroom details error: %v", err)
-		}
-	}
-	var doc struct {
-		Caches []doctor.CacheUsage `json:"caches"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatal(err)
-	}
-	var sawImages, sawBuildCache bool
-	for _, c := range doc.Caches {
-		if c.Name == "docker-images" && c.Human == "2.0GB" && c.Details == "reclaimable 1.0GB (50%)" {
-			sawImages = true
-		}
-		if c.Name == "docker-build-cache" && c.Human == "9.5GB" && c.Details == "reclaimable 9.5GB" {
-			sawBuildCache = true
-		}
-	}
-	if !sawImages || !sawBuildCache {
-		t.Fatalf("expected docker-images and docker-build-cache in %+v", doc.Caches)
-	}
+	s.Env = []string{"HOME=" + home}
 
-	out.Reset()
-	s.Runner = &testkit.FakeRunner{
-		WhichFn: func(cmd string) (string, bool) { return "/usr/bin/" + cmd, cmd == "docker" },
-		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
-			if len(args) >= 3 && args[1] == "system" && args[2] == "df" {
-				return runner.CommandResult{}, &errs.TimeoutError{Command: "docker"}
-			}
-			return runner.CommandResult{}, nil
-		},
-	}
-	if err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Details: true, AsJSON: true}); err != nil {
-		if _, ok := errors.AsType[*errs.SilentExitError](err); !ok {
-			t.Fatalf("unexpected timeout headroom error: %v", err)
-		}
-	}
-	doc.Caches = nil
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatal(err)
-	}
-	sawTimeout := false
-	for _, c := range doc.Caches {
-		if c.Name == "docker" && c.Human == "?" && c.Details == "timed out" {
-			sawTimeout = true
-		}
-	}
-	if !sawTimeout {
-		t.Fatalf("expected docker timeout cache entry in %+v", doc.Caches)
-	}
-
-	// Canceled context propagates context.Canceled without emitting output.
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	out.Reset()
-	if err := doctor.Run(ctx, s, doctor.Options{Headroom: true, Details: true, AsJSON: true}); !errors.Is(err, context.Canceled) || out.Len() != 0 {
+	if err := doctor.Run(ctx, s, doctor.Options{Headroom: true, AsJSON: true}); !errors.Is(err, context.Canceled) || out.Len() != 0 {
 		t.Fatalf("canceled headroom = (err=%v, out=%q), want (context.Canceled, empty)", err, out.String())
 	}
 
-	// Explicit s.Timeout propagates to docker system df and mise ls --prunable.
-	var gotDockerTimeout, gotMiseTimeout time.Duration
-	s.Timeout = 2 * time.Second
-	s.Runner = &testkit.FakeRunner{
-		WhichFn: func(cmd string) (string, bool) { return "/usr/bin/" + cmd, cmd == "docker" || cmd == "mise" },
-		RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
-			switch filepath.Base(args[0]) {
-			case "docker":
-				gotDockerTimeout = opts.Timeout
-			case "mise":
-				gotMiseTimeout = opts.Timeout
-			}
-			return runner.CommandResult{}, nil
-		},
-	}
+	// Explicit TMPDIR pointing to an inaccessible path surfaces as a disk warning.
+	missingTmp := filepath.Join(home, "no-such-tmp")
+	s.Env = []string{"HOME=" + home, "TMPDIR=" + missingTmp}
 	out.Reset()
-	_ = doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Details: true, AsJSON: true})
-	if gotDockerTimeout != 2*time.Second || gotMiseTimeout != 2*time.Second {
-		t.Fatalf("probe timeouts = (docker=%v, mise=%v), want (2s, 2s)", gotDockerTimeout, gotMiseTimeout)
+	if err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, AsJSON: true}); err != nil {
+		if _, ok := errors.AsType[*errs.SilentExitError](err); !ok {
+			t.Fatalf("unexpected headroom error: %v", err)
+		}
+	}
+	var doc struct {
+		Checks []doctor.CheckResult `json:"checks"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(doc.Checks, func(c doctor.CheckResult) bool {
+		return c.Name == "disk" && c.Status == "warn" && c.Path == missingTmp
+	}) {
+		t.Fatalf("expected explicit TMPDIR warning in %+v", doc.Checks)
 	}
 }
 

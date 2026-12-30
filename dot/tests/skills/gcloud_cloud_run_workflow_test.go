@@ -1,8 +1,10 @@
 package skills_test
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,7 +20,7 @@ import (
 
 func cloudRunWorkflowSteps(tb testing.TB) []map[string]any {
 	tb.Helper()
-	wf := readYAMLMap(tb, filepath.Join(testkit.RepoRoot(tb), "skills/gcloud/references/cloud-run/templates/deploy.yml"))
+	wf := testkit.ReadYAMLMap(tb, filepath.Join(testkit.RepoRoot(tb), "skills/gcloud/templates/cloud-run/deploy.yml"))
 	jobs, _ := wf["jobs"].(map[string]any)
 	job, _ := jobs["deploy-cloud-run"].(map[string]any)
 	rawSteps, _ := job["steps"].([]any)
@@ -35,8 +37,8 @@ func TestCloudRunInstallsExactImageToolsBeforePush(t *testing.T) {
 	t.Parallel()
 	steps := cloudRunWorkflowSteps(t)
 	setupIdx, pushIdx, firstUseIdx := -1, -1, -1
-	toolRe := regexp.MustCompile(`\b(?:cosign|trivy)\b`)
-	var sbomStep, resolveStep map[string]any
+	toolRe := regexp.MustCompile(`\btrivy\b`)
+	var sbomStep map[string]any
 	for i, s := range steps {
 		uses, _ := s["uses"].(string)
 		run, _ := s["run"].(string)
@@ -51,9 +53,6 @@ func TestCloudRunInstallsExactImageToolsBeforePush(t *testing.T) {
 		}
 		if s["name"] == "Scan image and generate SBOM" {
 			sbomStep = s
-		}
-		if s["id"] == "candidate" {
-			resolveStep = s
 		}
 	}
 	if setupIdx < 0 || pushIdx < 0 || firstUseIdx < 0 {
@@ -81,15 +80,23 @@ func TestCloudRunInstallsExactImageToolsBeforePush(t *testing.T) {
 	if run, _ := sbomStep["run"].(string); !strings.Contains(run, "--scanners ''") {
 		t.Fatalf("SBOM step missing --scanners '': %s", run)
 	}
-	if run, _ := resolveStep["run"].(string); !strings.Contains(run, "verify-private.jq") || !strings.Contains(run, "--arg mode resolve") {
-		t.Fatalf("candidate step missing verify-private.jq resolve mode: %s", run)
-	}
-	diBytes, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/infra/references/containerize/templates/.dockerignore"))
+
+	diPyBytes, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/infra/templates/.dockerignore.python"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(splitLines(string(diBytes)), ".python-version") {
-		t.Fatal(".dockerignore must keep .python-version")
+	if slices.Contains(testkit.SplitLines(string(diPyBytes)), ".python-version") {
+		t.Fatal(".dockerignore.python must keep .python-version")
+	}
+	diGoBytes, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/infra/templates/.dockerignore.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	diGoLines := testkit.SplitLines(string(diGoBytes))
+	for _, allow := range []string{"!pkg/", "!templates/", "!static/", "!web/", "!migrations/", "!sql/"} {
+		if !slices.Contains(diGoLines, allow) {
+			t.Fatalf(".dockerignore.go missing allowlist entry %q", allow)
+		}
 	}
 }
 
@@ -108,7 +115,6 @@ func TestSecretSeedValidatesBeforeStartingWriter(t *testing.T) {
 		t.Fatal("missing bash snippet in GUIDE.md")
 	}
 	snippet := m[1]
-	py := testkit.RequireNativeBinary(t, "python3")
 
 	cases := []struct {
 		name   string
@@ -135,12 +141,9 @@ func TestSecretSeedValidatesBeforeStartingWriter(t *testing.T) {
 			}
 			writerInput := filepath.Join(tmp, "writer-input")
 			writerArgv := filepath.Join(tmp, "writer-argv")
-			gcloud := fmt.Sprintf("#!%s\nimport json, os, pathlib, sys\npathlib.Path(os.environ['WRITER_ARGV']).write_text(json.dumps(sys.argv[1:]))\npathlib.Path(os.environ['WRITER_INPUT']).write_bytes(sys.stdin.buffer.read())\n", py)
-			testkit.WriteExecutable(t, filepath.Join(tools, "gcloud"), gcloud, 0o700)
+			testkit.WriteArgvStdinRecorder(t, filepath.Join(tools, "gcloud"), writerArgv, writerInput, "")
 			env := []string{
 				"PATH=" + tools + string(os.PathListSeparator) + "/usr/bin:/bin",
-				"WRITER_INPUT=" + writerInput,
-				"WRITER_ARGV=" + writerArgv,
 			}
 			if tc.hasKey {
 				env = append(env, "API_KEY="+tc.apiKey)
@@ -226,188 +229,267 @@ func TestCloudRunBuildReceiptAndRuntimeIdentityFailClosed(t *testing.T) {
 		{"missing-runtime", digest, "", 0, false},
 	}
 
-	for _, errexit := range []bool{false, true} {
-		mode := "no-errexit"
-		if errexit {
-			mode = "errexit"
-		}
-		t.Run(mode, func(t *testing.T) {
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			shellArgs := []string{"-o", "pipefail", "-c"}
-			if errexit {
-				shellArgs = []string{"-e", "-o", "pipefail", "-c"}
+			caseDir := t.TempDir()
+			output := writeFile(t, caseDir, "output", "")
+			envFile := writeFile(t, caseDir, "environment", "")
+			env := []string{
+				"PATH=/usr/bin:/bin",
+				"GCP_PROJECT_ID=fixture-project",
+				"GCP_REGION=europe-west1",
+				"GCP_WIF_PROVIDER=projects/123/locations/global/workloadIdentityPools/gh/providers/gh",
+				"GCP_DEPLOY_SA=deploy@example.iam.gserviceaccount.com",
+				"GCP_RUNTIME_SA=" + tc.runtime,
+				"CLOUD_RUN_SERVICE=fixture",
+				"DIGEST=" + tc.receipt,
+				"GITHUB_OUTPUT=" + output,
+				"GITHUB_ENV=" + envFile,
+				"IMAGE_REPOSITORY=europe-docker.pkg.dev/project/app/image",
+				"RUNNER_TEMP=" + caseDir,
 			}
-			for _, tc := range cases {
-				caseDir := filepath.Join(t.TempDir(), tc.name)
-				if err := os.MkdirAll(caseDir, 0o755); err != nil {
-					t.Fatal(err)
+			res := testkit.Run(t, testkit.RunOpts{Env: env}, "bash", "-c", inputsRun)
+			code := res.ExitCode
+			if code == 0 {
+				code = tc.buildExit
+			}
+			if code == 0 {
+				res2 := testkit.Run(t, testkit.RunOpts{Env: env}, "bash", "-c", imageRun)
+				code = res2.ExitCode
+			}
+			if (code == 0) != tc.wantOK {
+				t.Fatalf("%s: code=%d wantOK=%v", tc.name, code, tc.wantOK)
+			}
+			gotOut, _ := os.ReadFile(output)
+			wantOut := ""
+			if tc.wantOK {
+				wantOut = "ref=europe-docker.pkg.dev/project/app/image@" + digest + "\n"
+			}
+			if string(gotOut) != wantOut {
+				t.Fatalf("%s: output=%q want=%q", tc.name, string(gotOut), wantOut)
+			}
+			gotEnv, _ := os.ReadFile(envFile)
+			if tc.wantOK {
+				if !strings.Contains(string(gotEnv), "IMAGE=europe-docker.pkg.dev/project/app/image@"+digest) ||
+					!strings.Contains(string(gotEnv), "SBOM="+filepath.Join(caseDir, "sbom.cdx.json")) {
+					t.Fatalf("%s: unexpected env file: %q", tc.name, string(gotEnv))
 				}
-				output := writeFile(t, caseDir, "output", "")
-				envFile := writeFile(t, caseDir, "environment", "")
-				env := []string{
-					"PATH=/usr/bin:/bin",
-					"DIGEST=" + tc.receipt,
-					"GCP_RUNTIME_SA=" + tc.runtime,
-					"GITHUB_OUTPUT=" + output,
-					"GITHUB_ENV=" + envFile,
-					"IMAGE_REPOSITORY=europe-docker.pkg.dev/project/app/image",
-					"RUNNER_TEMP=" + caseDir,
-				}
-				res := testkit.Run(t, testkit.RunOpts{Env: env}, "bash", append(shellArgs, inputsRun)...)
-				code := res.ExitCode
-				if code == 0 {
-					code = tc.buildExit
-				}
-				if code == 0 {
-					res2 := testkit.Run(t, testkit.RunOpts{Env: env}, "bash", append(shellArgs, imageRun)...)
-					code = res2.ExitCode
-				}
-				if (code == 0) != tc.wantOK {
-					t.Fatalf("%s/%s: code=%d wantOK=%v", mode, tc.name, code, tc.wantOK)
-				}
-				gotOut, _ := os.ReadFile(output)
-				wantOut := ""
-				if tc.wantOK {
-					wantOut = "ref=europe-docker.pkg.dev/project/app/image@" + digest + "\n"
-				}
-				if string(gotOut) != wantOut {
-					t.Fatalf("%s/%s: output=%q want=%q", mode, tc.name, string(gotOut), wantOut)
-				}
-				gotEnv, _ := os.ReadFile(envFile)
-				if tc.wantOK {
-					if !strings.Contains(string(gotEnv), "IMAGE=europe-docker.pkg.dev/project/app/image@"+digest) ||
-						!strings.Contains(string(gotEnv), "SBOM="+filepath.Join(caseDir, "sbom.cdx.json")) {
-						t.Fatalf("%s/%s: unexpected env file: %q", mode, tc.name, string(gotEnv))
-					}
-				} else if len(gotEnv) != 0 {
-					t.Fatalf("%s/%s: expected empty env file, got %q", mode, tc.name, string(gotEnv))
-				}
+			} else if len(gotEnv) != 0 {
+				t.Fatalf("%s: expected empty env file, got %q", tc.name, string(gotEnv))
 			}
 		})
 	}
 }
 
+func stubCloudRunVerify(invokedPath string, args []string) int {
+	raw, err := os.ReadFile(os.Getenv("FIXTURE"))
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	var fixture struct {
+		Service    jsontext.Value `json:"service"`
+		IAM        jsontext.Value `json:"iam"`
+		UnauthCode string         `json:"unauth_code"`
+		AuthCode   string         `json:"auth_code"`
+		IAMFail    bool           `json:"iam_fail"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	switch filepath.Base(invokedPath) {
+	case "gcloud":
+		switch {
+		case slices.Contains(args, "describe"):
+			fmt.Println(string(fixture.Service))
+		case slices.Contains(args, "get-iam-policy"):
+			if fixture.IAMFail {
+				return 1
+			}
+			fmt.Println(string(fixture.IAM))
+		case slices.Contains(args, "print-identity-token"):
+			fmt.Println("fixture-id-token")
+		default:
+			return 1
+		}
+	case "curl":
+		if slices.Contains(args, "-K") {
+			stdinBytes, _ := io.ReadAll(os.Stdin)
+			if !strings.Contains(string(stdinBytes), "Authorization: Bearer fixture-id-token") {
+				return 1
+			}
+			fmt.Print(fixture.AuthCode)
+			return 0
+		}
+		fmt.Print(fixture.UnauthCode)
+	}
+	return 0
+}
+
 func TestPrivateDeploymentRequiresBothAccessPostconditions(t *testing.T) {
 	t.Parallel()
 	steps := cloudRunWorkflowSteps(t)
-	deployIdx, attestSBOMIdx, attestProvIdx, verifyIdx := -1, -1, -1, -1
+	attestIdx, deployIdx, verifyIdx, promoteIdx := -1, -1, -1, -1
 	for i, s := range steps {
-		uses, _ := s["uses"].(string)
-		if strings.HasPrefix(uses, "google-github-actions/deploy-cloudrun@") {
+		switch s["name"] {
+		case "Attest image provenance":
+			attestIdx = i
+		case "Deploy private candidate revision":
 			deployIdx = i
-		}
-		if s["name"] == "Sign, attest, and verify image" {
-			attestSBOMIdx = i
-		}
-		if s["name"] == "Attest build provenance" {
-			attestProvIdx = i
-		}
-		if s["name"] == "Verify private invocation" {
+		case "Verify private IAM and probe candidate":
 			verifyIdx = i
+		case "Promote verified revision":
+			promoteIdx = i
 		}
 	}
-	dw := fmt.Sprint(steps[deployIdx]["with"])
-	if !strings.Contains(dw, "--invoker-iam-check") || !strings.Contains(dw, "--no-allow-unauthenticated") {
-		t.Fatalf("deploy step missing private flags: %s", dw)
+	if attestIdx < 0 || deployIdx <= attestIdx || verifyIdx <= deployIdx || promoteIdx <= verifyIdx {
+		t.Fatalf("bad step ordering: attest=%d deploy=%d verify=%d promote=%d", attestIdx, deployIdx, verifyIdx, promoteIdx)
 	}
-	if attestSBOMIdx < 0 || attestProvIdx <= attestSBOMIdx || deployIdx <= attestProvIdx || verifyIdx <= deployIdx {
-		t.Fatalf("bad step ordering: sbom=%d prov=%d deploy=%d verify=%d", attestSBOMIdx, attestProvIdx, deployIdx, verifyIdx)
+	deployRun, _ := steps[deployIdx]["run"].(string)
+	if !strings.Contains(deployRun, "--invoker-iam-check") || !strings.Contains(deployRun, "--no-allow-unauthenticated") {
+		t.Fatalf("deploy step missing private flags: %s", deployRun)
 	}
 	verifyRun, _ := steps[verifyIdx]["run"].(string)
-	py := testkit.RequireNativeBinary(t, "python3")
 	jq := testkit.RequireNativeBinary(t, "jq")
-	helperPath := filepath.Join(testkit.RepoRoot(t), "skills/gcloud/references/cloud-run/templates/verify-private.jq")
 
-	problems := []string{
-		"none", "implicit-default", "etag-only-empty-policy", "disabled", "v2-disabled",
-		"unknown-setting", "wrong-service", "service-public", "project-public",
-		"empty-policy-object", "malformed-policy", "policy-read-fails", "conditional-custom-role",
+	baseSvc := func(invokerDisabledAnn string, v2Disabled bool) map[string]any {
+		svc := map[string]any{
+			"metadata": map[string]any{
+				"annotations": map[string]any{"run.googleapis.com/invoker-iam-disabled": invokerDisabledAnn},
+			},
+			"status": map[string]any{
+				"url": "https://fixture.run.app",
+				"traffic": []map[string]any{
+					{"tag": "candidate", "revisionName": "fixture-00002", "url": "https://candidate---fixture.run.app"},
+				},
+			},
+		}
+		if v2Disabled {
+			svc["invokerIamDisabled"] = true
+		}
+		return svc
 	}
-	for _, problem := range problems {
-		t.Run(problem, func(t *testing.T) {
+
+	cases := []struct {
+		name               string
+		invokerDisabledAnn string
+		v2Disabled         bool
+		iam                map[string]any
+		iamFail            bool
+		unauthCode         string
+		authCode           string
+		wantOK             bool
+	}{
+		{
+			name:               "private-ok",
+			invokerDisabledAnn: "false",
+			iam:                map[string]any{"bindings": []map[string]any{{"role": "roles/run.invoker", "members": []string{"serviceAccount:caller@example.iam.gserviceaccount.com"}}}},
+			unauthCode:         "403",
+			authCode:           "200",
+			wantOK:             true,
+		},
+		{
+			name:               "empty-bindings-ok",
+			invokerDisabledAnn: "false",
+			iam:                map[string]any{"etag": "Bw=="},
+			unauthCode:         "401",
+			authCode:           "200",
+			wantOK:             true,
+		},
+		{
+			name:               "invoker-iam-disabled-annotation",
+			invokerDisabledAnn: "true",
+			iam:                map[string]any{"etag": "Bw=="},
+			unauthCode:         "403",
+			authCode:           "200",
+			wantOK:             false,
+		},
+		{
+			name:               "v2-invoker-iam-disabled",
+			invokerDisabledAnn: "false",
+			v2Disabled:         true,
+			iam:                map[string]any{"etag": "Bw=="},
+			unauthCode:         "403",
+			authCode:           "200",
+			wantOK:             false,
+		},
+		{
+			name:               "public-allUsers",
+			invokerDisabledAnn: "false",
+			iam:                map[string]any{"bindings": []map[string]any{{"role": "roles/run.invoker", "members": []string{"allUsers"}}}},
+			unauthCode:         "403",
+			authCode:           "200",
+			wantOK:             false,
+		},
+		{
+			name:               "public-allAuthenticatedUsers",
+			invokerDisabledAnn: "false",
+			iam:                map[string]any{"bindings": []map[string]any{{"role": "roles/run.invoker", "members": []string{"allAuthenticatedUsers"}}}},
+			unauthCode:         "403",
+			authCode:           "200",
+			wantOK:             false,
+		},
+		{
+			name:               "iam-read-fails",
+			invokerDisabledAnn: "false",
+			iam:                map[string]any{},
+			iamFail:            true,
+			unauthCode:         "403",
+			authCode:           "200",
+			wantOK:             false,
+		},
+		{
+			name:               "unauth-returns-200",
+			invokerDisabledAnn: "false",
+			iam:                map[string]any{"etag": "Bw=="},
+			unauthCode:         "200",
+			authCode:           "200",
+			wantOK:             false,
+		},
+		{
+			name:               "auth-health-fails-500",
+			invokerDisabledAnn: "false",
+			iam:                map[string]any{"etag": "Bw=="},
+			unauthCode:         "403",
+			authCode:           "500",
+			wantOK:             false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			tmp := t.TempDir()
-			meta := map[string]any{
-				"name":        "fixture",
-				"annotations": map[string]any{"run.googleapis.com/invoker-iam-disabled": "false"},
-			}
-			service := map[string]any{"metadata": meta}
-			policies := map[string]any{
-				"service": map[string]any{"bindings": []any{}},
-				"project": map[string]any{"bindings": []any{}},
-			}
-			switch problem {
-			case "implicit-default":
-				delete(meta, "annotations")
-			case "etag-only-empty-policy":
-				policies["service"] = map[string]any{"etag": "ACAB"}
-			case "v2-disabled":
-				service["invokerIamDisabled"] = true
-			case "disabled":
-				meta["annotations"] = map[string]any{"run.googleapis.com/invoker-iam-disabled": "true"}
-			case "unknown-setting":
-				meta["annotations"] = map[string]any{"run.googleapis.com/invoker-iam-disabled": "unknown"}
-			case "wrong-service":
-				meta["name"] = "other"
-			case "service-public", "project-public", "conditional-custom-role":
-				role := "roles/run.invoker"
-				if problem == "conditional-custom-role" {
-					role = "projects/fixture/roles/customInvoker"
-				}
-				member := "allUsers"
-				key := "service"
-				if problem == "project-public" {
-					member = "allAuthenticatedUsers"
-					key = "project"
-				}
-				policies[key] = map[string]any{
-					"bindings": []any{
-						map[string]any{
-							"role":      role,
-							"members":   []string{member},
-							"condition": map[string]any{"expression": "false"},
-						},
-					},
-				}
-			case "empty-policy-object":
-				policies["service"] = map[string]any{}
-			case "malformed-policy":
-				policies["service"] = map[string]any{"bindings": "unknown"}
-			}
-			fixtureBytes, err := json.Marshal(map[string]any{
-				"service":  service,
-				"policies": policies,
-				"problem":  problem,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			fixturePath := writeFile(t, tmp, "fixture.json", string(fixtureBytes))
-			gcloud := fmt.Sprintf(`#!%s
-import json, os, sys
-from pathlib import Path
-fixture = json.loads(Path(os.environ["FIXTURE"]).read_text())
-if "describe" in sys.argv:
-    print(json.dumps(fixture["service"]))
-elif fixture["problem"] == "policy-read-fails":
-    sys.exit(1)
-else:
-    print(json.dumps(fixture["policies"]["project" if "projects" in sys.argv else "service"]))
-`, py)
-			testkit.WriteExecutable(t, filepath.Join(tmp, "gcloud"), gcloud, 0o755)
-			copyFile(t, helperPath, filepath.Join(tmp, ".github/scripts/verify-private.jq"))
+			svc := baseSvc(tc.invokerDisabledAnn, tc.v2Disabled)
+			fixturePath := writeFile(t, tmp, "fixture.json", mustJSON(t, map[string]any{
+				"service":     svc,
+				"iam":         tc.iam,
+				"iam_fail":    tc.iamFail,
+				"unauth_code": tc.unauthCode,
+				"auth_code":   tc.authCode,
+			}))
+			ghOut := writeFile(t, tmp, "github_output", "")
+			testkit.WriteStub(t, filepath.Join(tmp, "gcloud"), "cloudrun-verify")
+			testkit.WriteStub(t, filepath.Join(tmp, "curl"), "cloudrun-verify")
 			env := []string{
-				"PATH=" + tmp + string(os.PathListSeparator) + filepath.Dir(jq) + string(os.PathListSeparator) + filepath.Dir(py) + string(os.PathListSeparator) + "/usr/bin:/bin",
-				"RUNNER_TEMP=" + tmp,
+				"PATH=" + tmp + string(os.PathListSeparator) + filepath.Dir(jq) + string(os.PathListSeparator) + "/usr/bin:/bin",
+				"GITHUB_OUTPUT=" + ghOut,
 				"FIXTURE=" + fixturePath,
-				"GCP_PROJECT=fixture-project",
+				"GCP_PROJECT_ID=fixture-project",
 				"GCP_REGION=europe-west1",
-				"CLOUDRUN_SERVICE=fixture",
+				"CLOUD_RUN_SERVICE=fixture",
 			}
-			res := testkit.Run(t, testkit.RunOpts{Dir: tmp, Env: env, Timeout: 60 * time.Second}, "bash", "-e", "-o", "pipefail", "-c", verifyRun)
-			wantOK := problem == "none" || problem == "implicit-default" || problem == "etag-only-empty-policy"
-			if (res.ExitCode == 0) != wantOK {
-				t.Fatalf("problem=%s exit=%d wantOK=%v stderr=%s", problem, res.ExitCode, wantOK, res.Stderr)
+			res := testkit.Run(t, testkit.RunOpts{Dir: tmp, Env: env, Timeout: 60 * time.Second}, "bash", "-c", verifyRun)
+			if (res.ExitCode == 0) != tc.wantOK {
+				t.Fatalf("%s: exit=%d wantOK=%v stderr=%s", tc.name, res.ExitCode, tc.wantOK, res.Stderr)
+			}
+			if tc.wantOK {
+				gotOut, _ := os.ReadFile(ghOut)
+				if string(gotOut) != "revision=fixture-00002\n" {
+					t.Fatalf("%s: GITHUB_OUTPUT = %q, want revision=fixture-00002", tc.name, string(gotOut))
+				}
 			}
 		})
 	}

@@ -4,15 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
-
-	"github.com/urfave/cli/v3"
 
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
@@ -21,14 +18,6 @@ import (
 type errWriter struct{ err error }
 
 func (w errWriter) Write([]byte) (int, error) { return 0, w.err }
-
-func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string, flags *runFlags) *cli.Command {
-	return newCommandWithExit(stdin, stdout, stderr, unknownCmd, flags, nil)
-}
-
-func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	return runCLIWithExit(args, stdin, stdout, stderr, nil)
-}
 
 func TestRunCLIInProcess(t *testing.T) {
 	home := t.TempDir()
@@ -74,15 +63,11 @@ func TestRunCLIInProcess(t *testing.T) {
 		{"nonexistent"},
 		{"check"},
 		{"check", "bogus"},
-		{"check", "mise", "extra"},
-		{"check", "skill"},
-		{"check", "diff", "--base", "-bad"},
-		{"check", "diff", "a", "b"},
+		{"check", "diff"},
 		{"login", "bogus"},
 		{"context", "--quiet", "--details"},
 		{"doctor", "--headroom", "--fix"},
 		{"doctor", "--details"},
-		{"doctor", "--headroom", "--details", "--quiet"},
 		{"config", "unexpected"},
 		{"config", "show", "--check"},
 		{"config", "show", "extra"},
@@ -99,9 +84,6 @@ func TestRunCLIInProcess(t *testing.T) {
 		{"sync", "completions", "-c", "/tmp/x.yaml"},
 		{"context", "-c", "/tmp/x.yaml"},
 		{"secret", "-c", "/tmp/x.yaml", "list"},
-		{"check", "mise", "-c", "/tmp/x.yaml"},
-		{"check", "diff", "-c", "/tmp/x.yaml"},
-		{"check", "skill", "-c", "/tmp/x.yaml", "."},
 		{"tool"},
 		{"tool", "bogus"},
 		{"tool", "github"},
@@ -130,23 +112,6 @@ func TestRunCLIInProcess(t *testing.T) {
 	var out, errBuf bytes.Buffer
 	if rc := runCLI([]string{"dot", "--no-color", "config", "--no-color=false", "--json"}, strings.NewReader(""), &out, &errBuf); rc != 0 {
 		t.Fatalf("subcommand --no-color=false exit = %d, stderr = %s", rc, errBuf.String())
-	}
-
-	// Clean skill directory passes `dot check skill --json` with compact pipe JSON.
-	skillDir := t.TempDir()
-	skillOut, _, skillRC := execCLI("check", "skill", "--json", skillDir)
-	if skillRC != 0 || !strings.Contains(skillOut, `"finding_count":0`) || strings.Contains(strings.TrimSpace(skillOut), "\n") {
-		t.Fatalf("check skill clean = (%q, %d), want compact JSON with finding_count:0 / exit 0", skillOut, skillRC)
-	}
-
-	// Skill directory with a symlink finding still reports JSON on stdout and empty stderr (SilentExitError).
-	findingDir := t.TempDir()
-	if err := os.Symlink(filepath.Join(findingDir, "missing"), filepath.Join(findingDir, "link")); err != nil {
-		t.Fatal(err)
-	}
-	findOut, findErr, findRC := execCLI("check", "skill", "--json", findingDir)
-	if findRC != 1 || findOut == "" || findErr != "" {
-		t.Fatalf("check skill finding = (%q, %q, %d), want stdout JSON / empty stderr / exit 1", findOut, findErr, findRC)
 	}
 
 	// Usage error with --json exits 2 with empty stdout and structured JSON error envelope on stderr.
@@ -292,13 +257,19 @@ func TestRunCLIInProcess(t *testing.T) {
 	}
 
 	// Unknown flag followed by --json still emits structured JSON error envelope on stderr.
-	ordOut, ordErr, ordRC := execCLI("doctor", "--unknown-flag", "--json")
-	if ordRC != 2 || ordOut != "" {
-		t.Fatalf("doctor --unknown-flag --json = (%q, %q, %d), want empty/2", ordOut, ordErr, ordRC)
-	}
-	var ordEnv report.ErrorEnvelope
-	if err := json.Unmarshal([]byte(ordErr), &ordEnv); err != nil || ordEnv.ErrorCode != "usage_error" {
-		t.Fatalf("doctor --unknown-flag --json error envelope = %v %+v (%q)", err, ordEnv, ordErr)
+	for _, args := range [][]string{
+		{"doctor", "--unknown-flag", "--json"},
+		{"sync", "completions", "--source", "--json"},
+		{"secret", "check", "-c", "--json"},
+	} {
+		ordOut, ordErr, ordRC := execCLI(args...)
+		if ordRC != 2 || ordOut != "" {
+			t.Fatalf("dot %v = (%q, %q, %d), want empty/2", args, ordOut, ordErr, ordRC)
+		}
+		var ordEnv report.ErrorEnvelope
+		if err := json.Unmarshal([]byte(ordErr), &ordEnv); err != nil || ordEnv.ErrorCode != "usage_error" {
+			t.Fatalf("dot %v error envelope = %v %+v (%q)", args, err, ordEnv, ordErr)
+		}
 	}
 
 	// --json consumed as value of --config or on root --version must emit plain-text usage error.
@@ -353,31 +324,11 @@ func TestRunCLIInProcess(t *testing.T) {
 	}
 	t.Setenv("HOME", home)
 
-	// dot tool github baseline always emits structured JSON error envelopes on stderr failures.
-	for _, args := range [][]string{
-		{"tool", "github", "baseline"},
-		{"tool", "github", "baseline", "../escape", "--check"},
-		{"tool", "github", "baseline", "--owner", "fmind", "--workers", "0"},
-	} {
-		bOut, bErr, bRC := execCLI(args...)
-		if bRC != 2 || bOut != "" {
-			t.Fatalf("dot %v = (%q, %q, %d), want empty/2", args, bOut, bErr, bRC)
-		}
-		var env report.ErrorEnvelope
-		if err := json.Unmarshal([]byte(bErr), &env); err != nil || env.ErrorCode != "usage_error" {
-			t.Fatalf("dot %v baseline error envelope = %v %+v (%q)", args, err, env, bErr)
-		}
-	}
-
 	// Always-JSON tool subcommands emit JSON error envelopes with or without -j/--json.
 	for _, args := range [][]string{
-		{"tool", "gws", "chat-body"},
 		{"tool", "gws", "docs-text"},
-		{"tool", "gws", "mail-draft"},
-		{"tool", "github", "baseline", "--json"},
-		{"tool", "gws", "chat-body", "-j"},
+		{"tool", "gws", "docs-text", "-j"},
 		{"tool", "gws", "docs-text", "--json"},
-		{"tool", "gws", "mail-draft", "--json"},
 	} {
 		aOut, aErr, aRC := execCLI(args...)
 		if aRC != 2 || aOut != "" {
@@ -522,10 +473,7 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 		t.Fatalf("trust prune --dry-run --json = (%q, %q, %d)", tpOut, tpErr, tpRC)
 	}
 
-	// check diff --staged --base HEAD, doctor --only, review --fail-on.
-	if out, _, rc := execCLI("check", "diff", "--staged", "--base", "HEAD"); rc != 2 || out != "" {
-		t.Fatalf("check diff --staged --base HEAD = (%q, %d), want empty/2", out, rc)
-	}
+	// doctor --only, review --fail-on.
 	if out, _, rc := execCLI("doctor", "--only", "bogus"); rc != 2 || out != "" {
 		t.Fatalf("doctor --only bogus = (%q, %d), want empty/2", out, rc)
 	}
@@ -581,9 +529,9 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 
 	// Help text invariants: root subcommands, ArgsUsage, role aliases, and always-JSON flag usage.
 	if rootHelp, _, rc := execCLI("--help"); rc != 0 ||
-		!strings.Contains(rootHelp, "(diff, mise, repo, skill)") ||
+		!strings.Contains(rootHelp, "(repo)") ||
 		!strings.Contains(rootHelp, "(gcp, github, workspace)") ||
-		!strings.Contains(rootHelp, "(github, go, gws, mise)") {
+		!strings.Contains(rootHelp, "(gws)") {
 		t.Fatalf("root --help missing subcommand summaries: rc=%d\n%s", rc, rootHelp)
 	}
 	for _, tc := range []struct {
@@ -595,15 +543,10 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 		{[]string{"pull", "--help"}, "[PATH...]"},
 		{[]string{"status", "--help"}, "[PATH...]"},
 		{[]string{"trust", "--help"}, "[PATH...|all]"},
-		{[]string{"review", "--help"}, "code, design, factcheck, human, project, security, uiux, visuals"},
-		{[]string{"tool", "go", "covcheck", "--help"}, "Examples:"},
-		{[]string{"tool", "github", "baseline", "--help"}, "(default; no-op)"},
-		{[]string{"tool", "gws", "chat-body", "--help"}, "(default; no-op)"},
+		{[]string{"review", "--help"}, "--harness"},
 		{[]string{"tool", "gws", "docs-text", "--help"}, "(default; no-op)"},
-		{[]string{"tool", "gws", "mail-draft", "--help"}, "(default; no-op)"},
-		{[]string{"tool", "gws", "mail-draft", "--help"}, "Examples:"},
-		{[]string{"tool", "mise", "upgrade", "--help"}, "Examples:"},
-		{[]string{"check", "mise", "--help"}, "Examples:"},
+		{[]string{"tool", "gws", "docs-text", "--help"}, "Examples:"},
+		{[]string{"check", "repo", "--help"}, "Examples:"},
 		{[]string{"config", "show", "--help"}, "Examples:"},
 		{[]string{"sync", "completions", "--help"}, "Examples:"},
 		{[]string{"trust", "prune", "--help"}, "Examples:"},
@@ -622,8 +565,6 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 		{"-c", absentCfg, "sync", "completions", "--check"},
 		{"-c", absentCfg, "context"},
 		{"-c", absentCfg, "secret", "list"},
-		{"-c", absentCfg, "check", "diff"},
-		{"-c", absentCfg, "check", "mise"},
 		{"-c", absentCfg, "completion", "fish"},
 	} {
 		if out, errOut, rc := execCLI(args...); rc != 2 || out != "" || !strings.Contains(errOut, "--config is not supported") {
@@ -631,9 +572,7 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{
-		{"-c", absentCfg, "tool", "github", "baseline", "owner/repo"},
-		{"-c", absentCfg, "tool", "go", "covcheck", "--json"},
-		{"-c", absentCfg, "tool", "gws", "chat-body", "-"},
+		{"-c", absentCfg, "tool", "gws", "docs-text", "-"},
 		{"-c", absentCfg, "secret", "list", "--json"},
 	} {
 		out, errOut, rc := execCLI(args...)
@@ -671,7 +610,6 @@ func TestToolSubcommandDispatch(t *testing.T) {
 	}
 	bodyFile := writeFile("body.html", `<p>ok</p>`)
 	docJSON := writeFile("doc.json", `{"body":{"content":[{"paragraph":{"elements":[{"textRun":{"content":"hi"}}]}}]}}`)
-	mailHTML := writeFile("mail.html", `<p>Hello.</p>`)
 
 	// Usage paths across remaining tool groups and leaf commands.
 	for _, args := range [][]string{
@@ -679,7 +617,6 @@ func TestToolSubcommandDispatch(t *testing.T) {
 		{"tool", "gws", "drive-upload"},
 		{"tool", "mail"},
 		{"tool", "mise"},
-		{"check", "mise", "extra"},
 	} {
 		var out, errBuf bytes.Buffer
 		if rc := runCLI(append([]string{"dot"}, args...), strings.NewReader("hi"), &out, &errBuf); rc != 2 || out.Len() != 0 {
@@ -687,17 +624,13 @@ func TestToolSubcommandDispatch(t *testing.T) {
 		}
 	}
 
-	// Dispatch paths for all 6 leaf actions (offline, no live tools required).
+	// Dispatch paths for remaining leaf actions (offline, no live tools required).
 	cases := []struct {
 		args   []string
 		wantRC int
 	}{
-		{[]string{"tool", "github", "baseline", "owner/repo", "--check"}, 1},
-		{[]string{"tool", "gws", "chat-body", "-"}, 0},
 		{[]string{"tool", "gws", "docs-text", docJSON}, 0},
 		{[]string{"tool", "gws", "drive-upload", bodyFile, "--drive-folder", "folder_12345678", "--dry-run", "--json"}, 0},
-		{[]string{"tool", "gws", "mail-draft", mailHTML, "--to", "alice@example.com", "--subject", "Hi", "--dry-run"}, 1},
-		{[]string{"check", "mise", "--dir", tmp}, 1},
 	}
 	for _, tc := range cases {
 		var out, errBuf bytes.Buffer
@@ -705,5 +638,31 @@ func TestToolSubcommandDispatch(t *testing.T) {
 		if rc != tc.wantRC {
 			t.Fatalf("dot %v exit = %d (want %d), stdout=%q stderr=%q", tc.args, rc, tc.wantRC, out.String(), errBuf.String())
 		}
+	}
+}
+
+func TestParentFlagsPropagateBeforeSubcommand(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv("DOT_CONFIG_PATH", "")
+
+	for _, args := range [][]string{
+		{"config", "--json", "show"},
+		{"config", "--json", "init", "--dry-run"},
+		{"trust", "--json", "list"},
+		{"sync", "--json", "completions", "--check"},
+	} {
+		var out, errBuf bytes.Buffer
+		rc := runCLI(append([]string{"dot"}, args...), strings.NewReader(""), &out, &errBuf)
+		var decoded map[string]any
+		if err := json.Unmarshal(out.Bytes(), &decoded); err != nil {
+			t.Fatalf("dot %v (rc=%d) did not emit JSON: err=%v stdout=%q stderr=%q", args, rc, err, out.String(), errBuf.String())
+		}
+	}
+
+	var out, errBuf bytes.Buffer
+	if rc := runCLI([]string{"dot", "trust", "-q", "list"}, strings.NewReader(""), &out, &errBuf); rc != 0 || out.Len() != 0 {
+		t.Fatalf("dot trust -q list = (rc=%d, stdout=%q, stderr=%q), want silent rc=0", rc, out.String(), errBuf.String())
 	}
 }

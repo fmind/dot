@@ -1,6 +1,7 @@
 package review
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -12,31 +13,15 @@ import (
 const (
 	defaultCodeAgent      = "fmind-review-code"
 	defaultFactcheckAgent = "fmind-review-factcheck"
+	builtinAgentPrefix    = "fmind-review-"
 )
 
-var agentAliases = map[string]string{
-	"code":      "fmind-review-code",
-	"design":    "fmind-review-design",
-	"factcheck": "fmind-review-factcheck",
-	"human":     "fmind-review-human",
-	"project":   "fmind-review-project",
-	"security":  "fmind-review-security",
-	"uiux":      "fmind-review-uiux",
-	"visuals":   "fmind-review-visuals",
-}
-
-var builtinReviewerAgents = func() map[string]bool {
-	m := make(map[string]bool, len(agentAliases))
-	for _, full := range agentAliases {
-		m[full] = true
-	}
-	return m
-}()
+var shortAliasRe = regexp.MustCompile(`^[a-z0-9]+$`)
 
 // Options configures `dot review`.
 type Options struct {
+	Harness          string
 	Mode             string
-	Agent            string
 	Agents           []string
 	Base             string
 	Model            string
@@ -56,16 +41,13 @@ type Options struct {
 }
 
 func isBuiltinReviewerAgent(name string) bool {
-	return builtinReviewerAgents[name]
+	return strings.HasPrefix(name, builtinAgentPrefix) && len(name) > len(builtinAgentPrefix)
 }
 
 func resolveAgentList(opts Options) []string {
 	var raw []string
 	if len(opts.Agents) > 0 {
 		raw = append(raw, opts.Agents...)
-	}
-	if a := strings.TrimSpace(opts.Agent); a != "" {
-		raw = append(raw, a)
 	}
 	if len(raw) == 0 {
 		if opts.Mode == "factcheck" {
@@ -81,8 +63,9 @@ func resolveAgentList(opts Options) []string {
 			if name == "" {
 				continue
 			}
-			if mapped, ok := agentAliases[strings.ToLower(name)]; ok {
-				name = mapped
+			low := strings.ToLower(name)
+			if shortAliasRe.MatchString(low) {
+				name = builtinAgentPrefix + low
 			}
 			if _, dup := seen[name]; !dup {
 				seen[name] = struct{}{}
@@ -110,13 +93,16 @@ func validateFailOn(raw string) (string, error) {
 }
 
 func validatePrintSchemaFlags(opts Options) error {
-	if opts.Schema != "" || opts.Extract != "" || opts.Prompt != "" || strings.TrimSpace(opts.Base) != "" || len(opts.Agents) > 0 || strings.TrimSpace(opts.Agent) != "" || opts.DryRun || strings.TrimSpace(opts.FailOn) != "" {
+	if opts.Schema != "" || opts.Extract != "" || opts.Prompt != "" || strings.TrimSpace(opts.Base) != "" || len(opts.Agents) > 0 || opts.DryRun || strings.TrimSpace(opts.FailOn) != "" {
 		return errs.NewUsage("--print-schema cannot be combined with --schema, --extract, --prompt, --base, --agent, --dry-run, or --fail-on")
 	}
 	return nil
 }
 
-func validateModeFlags(mode, base, extract string, allowRepoMCP bool) error {
+func validateModeFlags(harness, mode, base, extract string, allowRepoMCP bool) error {
+	if mode == "factcheck" && harness != "" && harness != "agy" {
+		return errs.NewUsage("--mode factcheck is only supported with --harness agy (pi and copilot reviewers have no web search tool)")
+	}
 	if base != "" {
 		if mode == "factcheck" {
 			return errs.NewUsage("--base is only valid with --mode code")
@@ -158,15 +144,23 @@ func validateAgentNames(agents []string) error {
 	return nil
 }
 
-func validateOptionsShared(opts Options, requireModel bool) (Options, time.Duration, error) {
+func validateOptionsShared(opts Options, requireDefaults bool) (Options, time.Duration, error) {
+	opts.Harness = strings.ToLower(strings.TrimSpace(opts.Harness))
+	if requireDefaults && opts.Harness == "" {
+		opts.Harness = config.DefaultReviewHarness
+	}
+	if opts.Harness != "" && !config.IsValidReviewHarness(opts.Harness) {
+		return opts, 0, errs.NewUsage("invalid --harness: " + opts.Harness + " (expected agy, pi, or copilot)")
+	}
 	if opts.Mode == "" {
 		opts.Mode = "code"
 	}
 	if opts.Mode != "code" && opts.Mode != "factcheck" {
 		return opts, 0, errs.NewUsage("invalid --mode: " + opts.Mode + " (expected code or factcheck)")
 	}
+	isAgy := opts.Harness == "" || opts.Harness == "agy"
 	opts.Model = strings.TrimSpace(opts.Model)
-	if requireModel && opts.Model == "" {
+	if requireDefaults && isAgy && opts.Model == "" {
 		opts.Model = config.DefaultReviewModel
 	}
 	if opts.Model != "" && !config.IsValidReviewModel(opts.Model) {
@@ -180,12 +174,15 @@ func validateOptionsShared(opts Options, requireModel bool) (Options, time.Durat
 		if opts.Model != "" && config.HasModelEffortSuffix(opts.Model) {
 			return opts, 0, errs.NewUsage("cannot combine --effort with effort-suffixed --model " + opts.Model)
 		}
-	} else if requireModel && !config.HasModelEffortSuffix(opts.Model) {
+		if opts.Harness == "copilot" && (opts.Effort == "none" || opts.Effort == "max") {
+			return opts, 0, errs.NewUsage("copilot --effort must be low, medium, high, or xhigh")
+		}
+	} else if requireDefaults && isAgy && !config.HasModelEffortSuffix(opts.Model) {
 		opts.Effort = config.DefaultReviewEffort
 	}
 	var timeout time.Duration
 	rawTimeout := strings.TrimSpace(opts.Timeout)
-	if requireModel && rawTimeout == "" {
+	if requireDefaults && rawTimeout == "" {
 		rawTimeout = config.DefaultReviewTimeout
 	}
 	if rawTimeout != "" {
@@ -197,7 +194,7 @@ func validateOptionsShared(opts Options, requireModel bool) (Options, time.Durat
 		timeout = d
 	}
 	opts.Base = strings.TrimSpace(opts.Base)
-	if err := validateModeFlags(opts.Mode, opts.Base, opts.Extract, opts.AllowRepoMCP); err != nil {
+	if err := validateModeFlags(opts.Harness, opts.Mode, opts.Base, opts.Extract, opts.AllowRepoMCP); err != nil {
 		return opts, 0, err
 	}
 	var err error
@@ -209,7 +206,6 @@ func validateOptionsShared(opts Options, requireModel bool) (Options, time.Durat
 	if err := validateAgentNames(opts.Agents); err != nil {
 		return opts, 0, err
 	}
-	opts.Agent = opts.Agents[0]
 	if err := validateCodeModeAgents(opts); err != nil {
 		return opts, 0, err
 	}
@@ -228,11 +224,20 @@ func validateCLIFlags(opts Options) error {
 }
 
 func applyReviewConfig(opts Options, cfg config.ReviewConfig) Options {
-	cliModel := strings.TrimSpace(opts.Model)
-	cliEffort := strings.TrimSpace(opts.Effort)
+	if strings.TrimSpace(opts.Harness) == "" {
+		opts.Harness = cfg.Harness
+	}
+	if strings.TrimSpace(opts.Harness) == "" {
+		opts.Harness = config.DefaultReviewHarness
+	}
 	if strings.TrimSpace(opts.Timeout) == "" {
 		opts.Timeout = cfg.Timeout
 	}
+	if !strings.EqualFold(strings.TrimSpace(opts.Harness), "agy") {
+		return opts
+	}
+	cliModel := strings.TrimSpace(opts.Model)
+	cliEffort := strings.TrimSpace(opts.Effort)
 	if cliModel == "" {
 		opts.Model = cfg.Model
 		if cliEffort == "" {

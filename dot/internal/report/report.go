@@ -2,13 +2,13 @@
 package report
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -29,8 +29,7 @@ var styles = map[string]string{
 	"accent": "36",
 }
 
-// TTYWriter can be implemented by in-process test buffers to simulate a terminal.
-type TTYWriter interface {
+type ttyDetector interface {
 	IsTTY() bool
 }
 
@@ -67,7 +66,7 @@ type TableOptions struct {
 
 // IsTTY reports whether w refers to an interactive terminal device.
 func IsTTY(w io.Writer) bool {
-	if tw, ok := w.(TTYWriter); ok {
+	if tw, ok := w.(ttyDetector); ok {
 		return tw.IsTTY()
 	}
 	f, ok := w.(*os.File)
@@ -79,7 +78,7 @@ func IsTTY(w io.Writer) bool {
 
 // IsReaderTTY reports whether r refers to an interactive terminal device.
 func IsReaderTTY(r io.Reader) bool {
-	if tr, ok := r.(interface{ IsTTY() bool }); ok {
+	if tr, ok := r.(ttyDetector); ok {
 		return tr.IsTTY()
 	}
 	f, ok := r.(*os.File)
@@ -92,22 +91,30 @@ func IsReaderTTY(r io.Reader) bool {
 // UseColorMode resolves whether ANSI styling should be emitted for w under mode.
 // ColorAlways overrides NO_COLOR and non-TTY streams. ColorNever overrides FORCE_COLOR and TTYs.
 func UseColorMode(w io.Writer, mode ColorMode) bool {
+	return UseColorModeWith(w, mode, os.Getenv)
+}
+
+// UseColorModeWith resolves ANSI styling for w under mode using getenv (defaulting to os.Getenv).
+func UseColorModeWith(w io.Writer, mode ColorMode, getenv func(string) string) bool {
 	if mode == ColorNever {
 		return false
 	}
 	if mode == ColorAlways {
 		return true
 	}
-	if os.Getenv("NO_COLOR") != "" {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	if getenv("NO_COLOR") != "" {
 		return false
 	}
-	if v := os.Getenv("FORCE_COLOR"); v != "" && v != "0" {
+	if v := getenv("FORCE_COLOR"); v != "" && v != "0" {
 		return true
 	}
-	if v := os.Getenv("CLICOLOR_FORCE"); v != "" && v != "0" {
+	if v := getenv("CLICOLOR_FORCE"); v != "" && v != "0" {
 		return true
 	}
-	if os.Getenv("CLICOLOR") == "0" || os.Getenv("TERM") == "dumb" {
+	if getenv("CLICOLOR") == "0" || getenv("TERM") == "dumb" {
 		return false
 	}
 	return IsTTY(w)
@@ -134,7 +141,7 @@ func StatusLineMode(w io.Writer, msg string, mode ColorMode) func() {
 	if !isInteractiveTTY(w) {
 		return func() {}
 	}
-	text := Style(msg, "dim", UseColorMode(w, mode))
+	text := Style(SanitizeText(msg), "dim", UseColorMode(w, mode))
 	_, _ = io.WriteString(w, "\r"+text)
 	return func() {
 		_, _ = io.WriteString(w, "\r\x1b[K")
@@ -180,15 +187,19 @@ func WriteTable(w io.Writer, headers []string, rows [][]string, opts TableOption
 	color := UseColorMode(w, mode)
 	safeHeaders := make([]string, len(headers))
 	for i, h := range headers {
-		safeHeaders[i] = SanitizeText(h)
+		safeHeaders[i] = strings.ReplaceAll(SanitizeText(h), "\t", " ")
 	}
 	safeRows := make([][]string, len(rows))
 	for rIdx, row := range rows {
 		clean := make([]string, len(row))
 		for cIdx, cell := range row {
-			clean[cIdx] = SanitizeText(cell)
+			clean[cIdx] = strings.ReplaceAll(SanitizeText(cell), "\t", " ")
 		}
 		safeRows[rIdx] = clean
+	}
+	rightCol := make(map[int]bool, len(opts.RightCols))
+	for _, idx := range opts.RightCols {
+		rightCol[idx] = true
 	}
 	widths := computeColWidths(safeHeaders, safeRows)
 	last := len(safeHeaders) - 1
@@ -199,7 +210,7 @@ func WriteTable(w io.Writer, headers []string, rows [][]string, opts TableOption
 
 	headParts := make([]string, len(safeHeaders))
 	for i, h := range safeHeaders {
-		headParts[i] = formatCell(h, widths[i], slices.Contains(opts.RightCols, i), i == last, "header", color)
+		headParts[i] = formatCell(h, widths[i], rightCol[i], i == last, "header", color)
 	}
 	if err := emit(strings.Join(headParts, "  ")); err != nil {
 		return err
@@ -215,7 +226,7 @@ func WriteTable(w io.Writer, headers []string, rows [][]string, opts TableOption
 			if opts.CellStyle != nil {
 				tone = opts.CellStyle(rIdx, cIdx, cell)
 			}
-			parts[cIdx] = formatCell(cell, widths[cIdx], slices.Contains(opts.RightCols, cIdx), cIdx == last, tone, color)
+			parts[cIdx] = formatCell(cell, widths[cIdx], rightCol[cIdx], cIdx == last, tone, color)
 		}
 		if err := emit(strings.Join(parts, "  ")); err != nil {
 			return err
@@ -256,16 +267,18 @@ func resolveNoErr(p string) string {
 
 // WriteJSON emits one deterministic UTF-8 JSON document (indented on interactive TTYs, compact on pipes and dumb terminals) followed by a newline.
 func WriteJSON(w io.Writer, v any) error {
+	var buf bytes.Buffer
 	var err error
 	if isInteractiveTTY(w) {
-		err = json.MarshalWrite(w, v, json.Deterministic(true), jsontext.WithIndent("  "), jsontext.EscapeForHTML(false))
+		err = json.MarshalWrite(&buf, v, json.Deterministic(true), jsontext.WithIndent("  "))
 	} else {
-		err = json.MarshalWrite(w, v, json.Deterministic(true), jsontext.EscapeForHTML(false))
+		err = json.MarshalWrite(&buf, v, json.Deterministic(true))
 	}
 	if err != nil {
 		return fmt.Errorf("marshal json: %w", err)
 	}
-	_, err = io.WriteString(w, "\n")
+	buf.WriteByte('\n')
+	_, err = w.Write(buf.Bytes())
 	return err
 }
 

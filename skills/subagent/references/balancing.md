@@ -21,13 +21,9 @@ Unreadable or missing primary review targets also emit `BLOCK` (fail closed), an
 
 ## Five Tenets & Reviewer Map
 
-Never let simplicity weaken security, solidity, or factual truth. Role lenses are defined in [SKILL.md](../SKILL.md#core-roles).
+Never let simplicity weaken security, solidity, or factual truth.
 
-- **Simple**: `project`, `design`, `code`, `human`, `uiux`.
-- **Secure**: `security`.
-- **Solid**: `code`, `design`, `project`.
-- **Supportive**: `human`, `visuals`, `uiux`, `design`.
-- **Skeptical**: `factcheck`, `code`, `security`.
+Active role lenses live in [SKILL.md](../SKILL.md#core-roles) and `dot_agents/supagents/`.
 
 ## Coordinator Arbitration Rules
 

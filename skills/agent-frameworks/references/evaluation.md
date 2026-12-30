@@ -7,7 +7,7 @@ description: "Evaluate prompts, retrieval, and agents with graded multi-trial ru
 
 Test whether a stochastic candidate beats a baseline under comparable conditions ([background](https://www.anthropic.com/research/demystifying-evals-for-ai-agents)).
 
-[python/testing](../../python/references/testing/GUIDE.md) and [go/testing](../../go/references/testing.md) own deterministic proof, and [ai-red-team](../../code-security/references/ai-red-team/GUIDE.md) owns adversarial attacks.
+[go/testing](../../go/references/testing.md) and [python/testing](../../python/references/testing.md) own deterministic unit/integration tests, and [ai-red-team](../../code-security/references/ai-red-team.md) owns adversarial attacks.
 
 ## Workflow
 
@@ -20,21 +20,14 @@ Test whether a stochastic candidate beats a baseline under comparable conditions
 
 ### 2. Grade outcomes, retrieval, and trajectories
 
-- Prefer executable checks, tool-trajectory assertions, resulting state, and schema, linter, or render checks.
+- Prefer executable checks (`go test` / `pytest`), tool-trajectory assertions, resulting state, and schema or linter checks.
 - Pair RAG LLM evals with an offline retrieval suite scoring `Recall@1`, `Recall@3`, `MRR`, and `must_contain_all`/`must_contain_any` over natural symptom queries.
 - Keep judges independent from the candidate, calibrate same-family judges on labeled examples, blind identity, and escalate key disagreements to a human.
 
-### 3. Run paired trials and track in MLflow
+### 3. Run paired trials and report honestly
 
-- Run fresh-state trials via `adk eval --num_runs` (reports `pass@k`, `pass^k`, and `tool_parameter_match`) or `mlflow.genai.evaluate`.
+- Run fresh-state trials via Go table benchmarks/harnesses, `adk eval --num_runs` (`pass@k`, `pass^k`, `tool_parameter_match`), or `mlflow.genai.evaluate` ([mlflow](../../mlops/references/mlflow.md)).
 - Keep failures, timeouts, and refusals without cherry-picking retries, recording per-case outcomes, cost, latency, and uncertainty.
-- Set `MLFLOW_DISABLE_AGENT_HINT=1` and `MLFLOW_ALLOW_MODEL_CODE_EXECUTION=false`, wrap calls with `@mlflow.trace`, and grade via `@mlflow.genai.scorer`.
-- Group recurring failures with Automatic Issue Detection and diff regressions via `mlflow.genai.compare_evaluations(...)` ([mlflow](../../mlops/references/mlflow.md)).
-
-### 4. Opt-in ratchet loop
-
-- Use an autonomous loop only for a fast deterministic metric with strict spend caps, keeping scripts, datasets, and rubrics outside the editable target.
-- Edit one target file per trial, commit only when beating baseline with zero blocking regressions, and otherwise run `git restore <target>`.
 
 ## Evaluation Brief
 
@@ -54,11 +47,9 @@ Store with the project's evaluation artifacts (no separate eval service or globa
 - Account for every planned trial (completed, failed, or not run with reason) and group results by task and risk segment.
 - Classify outcome as adopt, iterate, reject, or inconclusive (adoption never authorizes production changes).
 - A critical regression overrides an improved average, and an underpowered budget returns inconclusive instead of moving the bar.
-- Document plan deviations, judge limits, and whether held-out cases leaked, linking only privacy-safe redacted artifacts.
 
 ## Gotchas
 
 - **Bound authority and spend**: Use offline fakes or deny-by-default tools locally, gating paid models, real writes, customer data, and external traces.
 - **Transcript is not result**: Verify files, DB state, or provider status directly, and count forbidden attempted actions even when blocked.
 - **Evidence is untrusted**: Prevent model output, retrieved content, or grader text from altering frozen rules or tool authority.
-- **Upstream MLflow skill**: Vet `mlflow-evaluation` from [mlflow/skills](https://github.com/mlflow/skills) per [vendor-skills](../../agent-harnesses/references/vendor-skills.md).

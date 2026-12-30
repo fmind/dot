@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 
@@ -52,6 +51,7 @@ type checkProvider struct {
 
 type dryRunProvider struct {
 	Provider     string     `json:"provider"`
+	Host         string     `json:"host,omitempty"`
 	Commands     [][]string `json:"commands"`
 	Scopes       []string   `json:"scopes,omitempty"`
 	RemoveScopes []string   `json:"remove_scopes,omitempty"`
@@ -107,9 +107,9 @@ func writeDryRun(s *app.State, commands [][]string, quiet bool) error {
 	return nil
 }
 
-func rejectEnv(names []string, msg string) error {
+func rejectEnv(s *app.State, names []string, msg string) error {
 	for _, n := range names {
-		if os.Getenv(n) != "" {
+		if s.Getenv(n) != "" {
 			return errors.New(msg)
 		}
 	}
@@ -117,6 +117,9 @@ func rejectEnv(names []string, msg string) error {
 }
 
 func validateLoginOptions(opts Options) error {
+	if opts.Provider != "" && !slices.Contains(LoginOrder, opts.Provider) {
+		return errs.NewUsage("unknown provider: " + opts.Provider)
+	}
 	if opts.Check && (opts.Force || opts.DryRun) {
 		return errs.NewUsage("--check cannot be combined with --force or --dry-run")
 	}
@@ -166,6 +169,11 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 	if err := validateLoginOptions(opts); err != nil {
 		return err
 	}
+	if s.ConfigExplicit {
+		if _, err := s.Config(); err != nil {
+			return err
+		}
+	}
 	providers, remedy, err := resolveLoginProviders(s, opts.Provider)
 	if err != nil {
 		return err
@@ -196,29 +204,19 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 func planProviderDryRun(s *app.State, p string, grants []string) (dryRunProvider, error) {
 	switch p {
 	case "github":
-		cmds, extra, err := planGitHub(grants, len(grants) == 0)
+		plan, err := planGitHub(s, grants, len(grants) == 0, nil)
 		if err != nil {
 			return dryRunProvider{}, err
 		}
-		scopes := append(slices.Clone(policy.GitHubScopes), extra...)
-		var rem []string
-		if len(grants) == 0 {
-			rem = slices.Clone(policy.GitHubRemoveScopes)
-		}
-		return dryRunProvider{Provider: p, Commands: cmds, Scopes: scopes, RemoveScopes: rem}, nil
+		return dryRunProvider{Provider: p, Host: GitHubHost, Commands: plan.cmds, Scopes: plan.scopes, RemoveScopes: plan.removeScopes}, nil
 	case "workspace":
-		cmds, extra, err := planWorkspace(s, grants)
+		plan, err := planWorkspace(s, grants)
 		if err != nil {
 			return dryRunProvider{}, err
 		}
-		cfg, err := s.Config()
-		if err != nil {
-			return dryRunProvider{}, err
-		}
-		scopes := append(slices.Clone(cfg.Auth.Workspace.Scopes()), extra...)
-		return dryRunProvider{Provider: p, Commands: cmds, Scopes: scopes}, nil
+		return dryRunProvider{Provider: p, Commands: plan.cmds, Scopes: plan.scopes}, nil
 	case "gcp":
-		return dryRunProvider{Provider: p, Commands: planGCP(), Scopes: slices.Clone(policy.GCPADCScopes)}, nil
+		return dryRunProvider{Provider: p, Commands: planGCP(s), Scopes: slices.Clone(policy.GCPADCScopes)}, nil
 	default:
 		return dryRunProvider{}, errs.NewUsage("unknown provider: " + p)
 	}
@@ -294,7 +292,7 @@ func inspectCheckProvider(ctx context.Context, s *app.State, p string) (checkPro
 			return checkProvider{}, err
 		}
 		diff := WorkspaceScopeDiff(granted, cfg.Auth.Workspace.Scopes(), nil)
-		if len(diff.Missing) == 0 && len(diff.Forbidden) == 0 {
+		if !diff.HasGap() {
 			return checkProvider{Provider: p, Status: "ready", Account: user}, nil
 		}
 		return checkProvider{
@@ -437,10 +435,10 @@ func formatScopeSummary(r checkProvider) string {
 func formatProviderDetail(r checkProvider, scopeSummary string) string {
 	var parts []string
 	if r.Account != "" {
-		parts = append(parts, r.Account)
+		parts = append(parts, report.SanitizeText(r.Account))
 	}
 	if r.Project != "" {
-		parts = append(parts, "project: "+r.Project)
+		parts = append(parts, "project: "+report.SanitizeText(r.Project))
 	}
 	idPart := strings.Join(parts, ", ")
 	if idPart != "" && scopeSummary != "" {
@@ -465,7 +463,7 @@ func writeCheckText(s *app.State, shown []checkProvider, passed bool, remedy str
 			verdict = "login needed" + formatProviderDetail(r, formatScopeSummary(r))
 			tone = "warn"
 		case "unknown":
-			verdict = "unknown (" + r.Error + ")"
+			verdict = "unknown (" + report.SanitizeText(r.Error) + ")"
 			tone = "fail"
 		}
 		line := report.Style(r.Provider, "bold", color) + ": " + report.Style(verdict, tone, color) + "\n"

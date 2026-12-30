@@ -10,33 +10,29 @@ case "${pid}" in
 '' | *[!0-9]* | 0) exit 0 ;;
 *) ;;
 esac
-if [ ! -e "/proc/${pid}/exe" ] || [ ! -x "${bin}" ]; then
-  exit 0
-fi
+[ -x "${bin}" ] || exit 0
 
-# -ef compares device:inode via stat(), following /proc/PID/exe even when unlinked.
-if [ "/proc/${pid}/exe" -ef "${bin}" ]; then
+# stat -Lc compares device:inode across symlinks, even when /proc/PID/exe is unlinked.
+exe_id="$(stat -Lc '%d:%i' "/proc/${pid}/exe" 2>/dev/null)" || exit 0
+bin_id="$(stat -Lc '%d:%i' "${bin}" 2>/dev/null)" || exit 0
+if [ "${exe_id}" = "${bin_id}" ]; then
   exit 0
 fi
 
 # Defer restart unless agy's shared server confirms zero active turns or not running.
-status_err="$(mktemp)"
-trap 'rm -f -- "${status_err}"' EXIT
-status_ok=0
+rc=0
 if command -v timeout >/dev/null 2>&1; then
-  server_status="$(timeout 15 "${bin}" server status 2>"${status_err}")" && status_ok=1
+  server_status="$(timeout 15 "${bin}" server status </dev/null 2>&1)" || rc=$?
 else
-  server_status="$("${bin}" server status 2>"${status_err}")" && status_ok=1
+  server_status="$("${bin}" server status </dev/null 2>&1)" || rc=$?
 fi
-if [ "${status_ok}" -eq 0 ]; then
-  err_detail="$(tr '\n' ' ' <"${status_err}")"
-  echo "antigravity-cli-daemon-update: server status failed (${err_detail}); skipping restart" >&2
+if [ "${rc}" -ne 0 ]; then
+  err_detail="$(printf '%s' "${server_status}" | tr '\n' ' ')"
+  printf 'antigravity-cli-daemon-update: server status failed (exit %d: %s); skipping restart\n' "${rc}" "${err_detail}" >&2
   exit 0
 fi
-rm -f -- "${status_err}"
-trap - EXIT
 if ! printf '%s\n' "${server_status}" | grep -Eq '^(Active turns: 0|Status: not running)$'; then
-  echo "antigravity-cli-daemon-update: deferring restart (server busy or status unrecognized)" >&2
+  printf 'antigravity-cli-daemon-update: deferring restart (server busy or status unrecognized)\n' >&2
   exit 0
 fi
 

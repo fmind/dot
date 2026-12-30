@@ -17,7 +17,7 @@ import (
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
-func TestGCEVMPaths(t *testing.T) {
+func TestGCEVMPaths(t *testing.T) { //nolint:paralleltest // mutates package-level gceDMIProductPath
 	orig := gceDMIProductPath
 	t.Cleanup(func() { gceDMIProductPath = orig })
 
@@ -27,14 +27,10 @@ func TestGCEVMPaths(t *testing.T) {
 	}
 	gceDMIProductPath = dmiFile
 
-	t.Setenv("SSH_TTY", "/dev/pts/0")
-	t.Setenv("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", "")
-	t.Setenv("CLOUDSDK_AUTH_ACCESS_TOKEN", "")
-	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
-
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("CLOUDSDK_CONFIG", "")
+	s := app.New("", true, strings.NewReader(""), nil, nil)
+	s.Home = home
+	s.Env = []string{"HOME=" + home, "SSH_TTY=/dev/pts/0"}
 
 	if !IsGCEVM() {
 		t.Fatal("expected IsGCEVM() == true")
@@ -46,19 +42,17 @@ func TestGCEVMPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := &GitHubEntry{TokenSource: hosts}
-	if !GitHubPlaintextHeadlessOK(entry) {
+	if !GitHubPlaintextHeadlessOK(entry, s.Getenv) {
 		t.Fatal("expected 0600 owned hosts.yml to be accepted on headless GCE VM")
 	}
 	if err := os.Chmod(hosts, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if GitHubPlaintextHeadlessOK(entry) {
+	if GitHubPlaintextHeadlessOK(entry, s.Getenv) {
 		t.Fatal("expected 0644 hosts.yml to be rejected on headless GCE VM")
 	}
 
 	// activeGcloudIsServiceAccount identifies .gserviceaccount.com and allows normal user accounts.
-	s := app.New("", true, strings.NewReader(""), nil, nil)
-	s.Home = home
 	s.Runner = &testkit.FakeRunner{RunFn: func([]string, runner.RunOptions) (runner.CommandResult, error) {
 		return runner.CommandResult{Stdout: "123-compute@example.iam.gserviceaccount.com\n"}, nil
 	}}
@@ -94,8 +88,8 @@ func TestGCEVMPaths(t *testing.T) {
 }
 
 func TestIdentityAndTimeoutInLoginCheck(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
 
 	var seenTimeout atomic.Int64
 	ghPayload := `{"hosts":{"github.com":[{"active":true,"state":"success","login":"fmind","scopes":"` + strings.Join(policy.GitHubScopes, ", ") + `","tokenSource":"keyring"}]}}`
@@ -107,6 +101,7 @@ func TestIdentityAndTimeoutInLoginCheck(t *testing.T) {
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
+	s.Env = []string{"HOME=" + home}
 	s.Timeout = 7 * time.Second
 	s.Runner = &testkit.FakeRunner{RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
 		seenTimeout.Store(int64(opts.Timeout))
@@ -201,5 +196,14 @@ func TestGCPCheckCallsGcloudAuthListAtMostOnce(t *testing.T) {
 	}
 	if got := listCalls.Load(); got != 1 {
 		t.Fatalf("gcloud auth list called %d times, want 1", got)
+	}
+}
+
+func TestGitHubScopeDiffCaseInsensitive(t *testing.T) {
+	t.Parallel()
+	entry := &GitHubEntry{Scopes: strings.Join(append(slices.Clone(policy.GitHubScopes), "read:project"), ", ")}
+	diff, err := GitHubScopeDiff(entry, false, []string{"Read:Project"})
+	if err != nil || diff.HasGap() {
+		t.Fatalf("expected case-insensitive match, got diff=%+v err=%v", diff, err)
 	}
 }

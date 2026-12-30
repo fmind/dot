@@ -4,7 +4,6 @@ package buildinfo
 import (
 	"debug/buildinfo"
 	"fmt"
-	"reflect"
 	"regexp"
 	"runtime/debug"
 	"strings"
@@ -13,13 +12,6 @@ import (
 const defaultVersion = "dev"
 
 var versionRe = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]*$`)
-
-type pkgAnchor struct{}
-
-var pkgPath = reflect.TypeFor[pkgAnchor]().PkgPath()
-
-// VersionTarget is the linker variable path populated by release and local builds.
-var VersionTarget = pkgPath + ".Version"
 
 // Version embeds the release or tag version via -ldflags -X.
 var Version = ""

@@ -32,7 +32,7 @@ var (
 	gcloudActiveProject = []string{"gcloud", "config", "get-value", "project"}
 	gcpProjectIDRe      = regexp.MustCompile(`^[a-z][a-z0-9:.-]{2,62}$`)
 	gceDMIProductPath   = "/sys/class/dmi/id/product_name"
-	githubStatusCmd     = []string{"gh", "auth", "status", "--active", "--hostname", GitHubHost, "--json", "hosts"}
+	githubStatusCmd     = []string{"gh", "auth", "status", "--active", "--hostname", GitHubHost, "--no-refresh", "--json", "hosts"}
 	workspaceStatusCmd  = []string{"gws", "auth", "status"}
 )
 
@@ -59,7 +59,11 @@ func probe(ctx context.Context, s *app.State, args []string) (runner.CommandResu
 	if err := s.RequireTools([][]string{args}); err != nil {
 		return runner.CommandResult{}, err
 	}
-	return s.Runner.Run(ctx, args, runner.RunOptions{Timeout: probeTimeoutFor(s), Check: false})
+	return s.Runner.Run(ctx, args, runner.RunOptions{
+		Env:     map[string]string{"LC_ALL": "C"},
+		Timeout: probeTimeoutFor(s),
+		Check:   false,
+	})
 }
 
 func probeJSON(ctx context.Context, s *app.State, args []string) ([]byte, error) {
@@ -134,7 +138,7 @@ func WorkspaceGranted(ctx context.Context, s *app.State) (map[string]struct{}, b
 	return scopes, ok, err
 }
 
-// WorkspaceReady reports whether Workspace holds all configured plus extra scopes and no forbidden scopes.
+// WorkspaceReady reports whether Workspace holds all configured plus extra scopes and no excess/forbidden scopes.
 func WorkspaceReady(ctx context.Context, s *app.State, grants []string) (bool, error) {
 	granted, ok, err := WorkspaceGranted(ctx, s)
 	if err != nil || !ok {
@@ -145,6 +149,9 @@ func WorkspaceReady(ctx context.Context, s *app.State, grants []string) (bool, e
 		return false, err
 	}
 	diff := WorkspaceScopeDiff(granted, cfg.Auth.Workspace.Scopes(), grants)
+	if len(grants) == 0 {
+		return !diff.HasGap(), nil
+	}
 	return len(diff.Missing) == 0 && len(diff.Forbidden) == 0, nil
 }
 
@@ -252,14 +259,14 @@ func parseGitHubScopeSets(rawList string) (scopes, granted map[string]struct{}) 
 	scopes = make(map[string]struct{})
 	granted = make(map[string]struct{})
 	for raw := range strings.SplitSeq(rawList, ",") {
-		sc := strings.TrimSpace(raw)
+		sc := strings.ToLower(strings.TrimSpace(raw))
 		if sc == "" {
 			continue
 		}
 		scopes[sc] = struct{}{}
 		granted[sc] = struct{}{}
 		for _, imp := range policy.GitHubImpliedScopes[sc] {
-			granted[imp] = struct{}{}
+			granted[strings.ToLower(imp)] = struct{}{}
 		}
 	}
 	return scopes, granted
@@ -278,12 +285,16 @@ func GitHubScopeDiff(entry *GitHubEntry, reconcile bool, grants []string) (Scope
 	seenMissing := make(map[string]struct{})
 	addMissing := func(items []string) {
 		for _, req := range items {
-			if _, ok := granted[req]; ok {
+			key := strings.ToLower(strings.TrimSpace(req))
+			if key == "" {
 				continue
 			}
-			if _, dup := seenMissing[req]; !dup {
-				seenMissing[req] = struct{}{}
-				d.Missing = append(d.Missing, req)
+			if _, ok := granted[key]; ok {
+				continue
+			}
+			if _, dup := seenMissing[key]; !dup {
+				seenMissing[key] = struct{}{}
+				d.Missing = append(d.Missing, key)
 			}
 		}
 	}
@@ -295,9 +306,19 @@ func GitHubScopeDiff(entry *GitHubEntry, reconcile bool, grants []string) (Scope
 		}
 	}
 	if reconcile {
-		for _, rem := range policy.GitHubRemoveScopes {
-			if _, ok := scopes[rem]; ok {
-				d.Excess = append(d.Excess, rem)
+		allowSet := make(map[string]struct{}, len(policy.GitHubScopes)+len(grants))
+		for _, req := range policy.GitHubScopes {
+			allowSet[strings.ToLower(strings.TrimSpace(req))] = struct{}{}
+		}
+		for _, g := range grants {
+			allowSet[strings.ToLower(strings.TrimSpace(g))] = struct{}{}
+		}
+		for sc := range scopes {
+			if _, bad := policy.GitHubForbiddenScopes[sc]; bad {
+				continue
+			}
+			if _, allowed := allowSet[sc]; !allowed {
+				d.Excess = append(d.Excess, sc)
 			}
 		}
 	}
@@ -328,8 +349,8 @@ func GitHubTokenPlaintext(entry *GitHubEntry) bool {
 }
 
 // GitHubPlaintextHeadlessOK reports whether plaintext hosts.yml is acceptable on a headless GCE VM (0600, owned).
-func GitHubPlaintextHeadlessOK(entry *GitHubEntry) bool {
-	if !IsGCEVM() || !IsHeadlessSSH() || entry == nil || entry.TokenSource == "" {
+func GitHubPlaintextHeadlessOK(entry *GitHubEntry, getenv func(string) string) bool {
+	if !IsGCEVM() || !IsHeadlessSSH(getenv) || entry == nil || entry.TokenSource == "" {
 		return false
 	}
 	info, err := os.Lstat(entry.TokenSource)
@@ -352,11 +373,15 @@ func IsGCEVM() bool {
 }
 
 // IsHeadlessSSH reports whether no desktop browser can handle local OAuth callbacks.
-func IsHeadlessSSH() bool {
-	if os.Getenv("SSH_TTY") != "" || os.Getenv("SSH_CONNECTION") != "" {
+// A nil getenv defaults to os.Getenv.
+func IsHeadlessSSH(getenv func(string) string) bool {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	if getenv("SSH_TTY") != "" || getenv("SSH_CONNECTION") != "" {
 		return true
 	}
-	return runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == ""
+	return runtime.GOOS == "linux" && getenv("DISPLAY") == "" && getenv("WAYLAND_DISPLAY") == ""
 }
 
 func evalGcloudServiceAccount(res runner.CommandResult, err error, provider string) (bool, error) {
@@ -371,7 +396,7 @@ func evalGcloudServiceAccount(res runner.CommandResult, err error, provider stri
 }
 
 func activeGcloudIsServiceAccount(ctx context.Context, s *app.State, provider string) (bool, error) {
-	if !IsGCEVM() || os.Getenv("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE") != "" || os.Getenv("CLOUDSDK_AUTH_ACCESS_TOKEN") != "" {
+	if !IsGCEVM() || s.Getenv("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE") != "" || s.Getenv("CLOUDSDK_AUTH_ACCESS_TOKEN") != "" {
 		return false, nil
 	}
 	res, err := probe(ctx, s, gcloudActiveAccount)
@@ -394,7 +419,7 @@ func evalGcloudTokenProbe(ctx context.Context, s *app.State, args []string, res 
 	if strings.TrimSpace(res.Stdout) == "" {
 		return false, unknownProvider("gcp")
 	}
-	if !slices.Equal(args, gcloudCLIToken) || !IsGCEVM() || os.Getenv("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE") != "" || os.Getenv("CLOUDSDK_AUTH_ACCESS_TOKEN") != "" {
+	if !slices.Equal(args, gcloudCLIToken) || !IsGCEVM() || s.Getenv("CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE") != "" || s.Getenv("CLOUDSDK_AUTH_ACCESS_TOKEN") != "" {
 		return true, nil
 	}
 	var isSA bool
@@ -415,21 +440,28 @@ func GcloudReady(ctx context.Context, s *app.State, args []string) (bool, error)
 	return evalGcloudTokenProbe(ctx, s, args, res, err, runner.CommandResult{}, nil, false)
 }
 
+func hasLocalADCFile(s *app.State) (bool, error) {
+	home, err := s.ResolveHome()
+	if err != nil {
+		return false, err
+	}
+	gcloudDir := fsx.EnvPathWith("CLOUDSDK_CONFIG", filepath.Join(home, ".config", "gcloud"), home, s.Getenv)
+	info, err := os.Lstat(filepath.Join(gcloudDir, "application_default_credentials.json"))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	return info.Mode().IsRegular(), nil
+}
+
 // ADCReady reports whether Application Default Credentials satisfy bundled GCP scopes.
 func ADCReady(ctx context.Context, s *app.State) (bool, error) {
-	if IsGCEVM() && os.Getenv("GOOGLE_APPLICATION_CREDENTIALS") == "" {
-		home, err := s.ResolveHome()
-		if err != nil {
+	if IsGCEVM() && s.Getenv("GOOGLE_APPLICATION_CREDENTIALS") == "" {
+		ok, err := hasLocalADCFile(s)
+		if err != nil || !ok {
 			return false, err
-		}
-		fallback := ""
-		if os.Getenv("CLOUDSDK_CONFIG") == "" {
-			fallback = filepath.Join(home, ".config", "gcloud")
-		}
-		gcloudDir := fsx.EnvPath("CLOUDSDK_CONFIG", fallback, home)
-		adcFile := filepath.Join(gcloudDir, "application_default_credentials.json")
-		if info, err := os.Stat(adcFile); err != nil || !info.Mode().IsRegular() {
-			return false, nil //nolint:nilerr // missing ADC file means login needed
 		}
 	}
 	return GcloudReady(ctx, s, ADCCmd("print-access-token"))

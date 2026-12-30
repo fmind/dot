@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -43,7 +44,7 @@ var noAliasPlugin = func() *aliasdata.Plugin {
 }()
 
 // DecodeSingleDocument parses exactly one YAML document with parse-time depth and alias limits,
-// rejecting non-string mapping keys, duplicate mapping keys, and excessive node counts.
+// rejecting non-string mapping keys, duplicate mapping keys, alias nodes, and excessive node counts.
 func DecodeSingleDocument(data []byte, path string) (*yaml.Node, bool, error) {
 	loader, err := yaml.NewLoader(
 		bytes.NewReader(data),
@@ -97,50 +98,61 @@ func yamlLocation(err error) string {
 	return ""
 }
 
-func appendPath(base []string, segment string) []string {
-	out := make([]string, len(base)+1)
-	copy(out, base)
-	out[len(base)] = segment
-	return out
-}
-
 func validateTree(node *yaml.Node) error {
 	nodes := 0
-	return checkNode(node, nil, &nodes)
+	var path []string
+	return checkNode(node, &path, &nodes)
 }
 
-func checkMapping(node *yaml.Node, path []string, nodes *int) error {
+func checkMapping(node *yaml.Node, path *[]string, nodes *int) error {
 	seen := make(map[string]struct{}, len(node.Content)/2)
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		k, v := node.Content[i], node.Content[i+1]
-		if k.Kind != yaml.ScalarNode || k.Tag != "!!str" {
-			return &TreeError{Path: path, Reason: "keys must be strings"}
+		*nodes++
+		if *nodes > MaxNodes {
+			return &TreeError{Path: slices.Clone(*path), Reason: fmt.Sprintf("exceeds maximum YAML node count (%d)", MaxNodes)}
 		}
+		if k.Kind == yaml.AliasNode {
+			return &TreeError{Path: slices.Clone(*path), Reason: "YAML aliases are not supported"}
+		}
+		if k.Kind != yaml.ScalarNode || k.Tag != "!!str" {
+			return &TreeError{Path: slices.Clone(*path), Reason: "keys must be strings"}
+		}
+		*path = append(*path, k.Value)
 		if _, dup := seen[k.Value]; dup {
-			return &TreeError{Path: appendPath(path, k.Value), Reason: "duplicate YAML key"}
+			err := &TreeError{Path: slices.Clone(*path), Reason: "duplicate YAML key"}
+			*path = (*path)[:len(*path)-1]
+			return err
 		}
 		seen[k.Value] = struct{}{}
-		if err := checkNode(v, appendPath(path, k.Value), nodes); err != nil {
+		err := checkNode(v, path, nodes)
+		*path = (*path)[:len(*path)-1]
+		if err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func checkNode(node *yaml.Node, path []string, nodes *int) error {
+func checkNode(node *yaml.Node, path *[]string, nodes *int) error {
 	if node == nil {
 		return nil
 	}
 	*nodes++
 	if *nodes > MaxNodes {
-		return &TreeError{Path: path, Reason: fmt.Sprintf("exceeds maximum YAML node count (%d)", MaxNodes)}
+		return &TreeError{Path: slices.Clone(*path), Reason: fmt.Sprintf("exceeds maximum YAML node count (%d)", MaxNodes)}
 	}
 	switch node.Kind {
+	case yaml.AliasNode:
+		return &TreeError{Path: slices.Clone(*path), Reason: "YAML aliases are not supported"}
 	case yaml.MappingNode:
 		return checkMapping(node, path, nodes)
 	case yaml.SequenceNode:
 		for i, item := range node.Content {
-			if err := checkNode(item, appendPath(path, strconv.Itoa(i)), nodes); err != nil {
+			*path = append(*path, strconv.Itoa(i))
+			err := checkNode(item, path, nodes)
+			*path = (*path)[:len(*path)-1]
+			if err != nil {
 				return err
 			}
 		}

@@ -2,7 +2,6 @@ package skills_test
 
 import (
 	"encoding/json/v2"
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -19,7 +18,7 @@ func TestSecretScanCoversUntrackedFiles(t *testing.T) {
 	for _, starter := range starterNames {
 		t.Run(starter, func(t *testing.T) {
 			t.Parallel()
-			cfg := readTOMLMap(t, filepath.Join(root, starters[starter]))
+			cfg := composeStarterMise(t, root, starter)
 			tasks, _ := cfg["tasks"].(map[string]any)
 			chk, _ := tasks["check"].(map[string]any)
 			runs, _ := chk["run"].([]any)
@@ -35,6 +34,13 @@ func TestSecretScanCoversUntrackedFiles(t *testing.T) {
 			}
 			tmp := t.TempDir()
 			env := testkit.CleanGitEnv(tmp, filepath.Dir(betterleaks)+string(os.PathListSeparator)+"/usr/bin:/bin")
+			if chkEnv, ok := chk["env"].(map[string]any); ok {
+				for k, v := range chkEnv {
+					if s, ok := v.(string); ok {
+						env = append(env, k+"="+s)
+					}
+				}
+			}
 			if res := runStarterCmd(t, tmp, env, "git", "init", "-q"); res.ExitCode != 0 {
 				t.Fatalf("git init failed: %s", res.Stderr)
 			}
@@ -62,10 +68,7 @@ func TestPythonStagedFormattersPreserveFileArguments(t *testing.T) {
 	writeFile(t, tmp, filepath.Base(selected), src)
 	writeFile(t, tmp, filepath.Base(unrelated), src)
 
-	lh := readYAMLMap(t, filepath.Join(root, "skills/python/references/foundation/templates/lefthook.yml"))
-	pc, _ := lh["pre-commit"].(map[string]any)
-	rawJobs, _ := pc["jobs"].([]any)
-	jobs := flattenLefthookJobs(rawJobs, "", "")
+	jobs := flattenLefthookJobs(parseLefthookDeltaJobs(t, root), "", "")
 	var found int
 	for _, j := range jobs {
 		glob, _ := j["glob"].(string)
@@ -78,7 +81,7 @@ func TestPythonStagedFormattersPreserveFileArguments(t *testing.T) {
 		if !strings.Contains(run, "{staged_files}") || !stageFixed {
 			t.Fatalf("bad python formatter hook: %v", j)
 		}
-		cmd := strings.ReplaceAll(run, "{staged_files}", shellSingleQuote(filepath.Base(selected)))
+		cmd := strings.ReplaceAll(run, "{staged_files}", testkit.ShellSingleQuote(filepath.Base(selected)))
 		if res := runStarterCmd(t, tmp, env, "sh", "-c", cmd); res.ExitCode != 0 {
 			t.Fatalf("hook %q failed: %s%s", cmd, res.Stdout, res.Stderr)
 		}
@@ -110,7 +113,7 @@ func TestGoStagedFormatterPreservesUnselectedFiles(t *testing.T) {
 	env = testkit.PrependPath(env, filepath.Dir(gci))
 	env = testkit.EnvWith(env, goToolCacheEnv(t, tmp)...)
 	writeFile(t, tmp, "go.mod", "module example.com/fmttest\n\ngo 1.27\n")
-	gciCfgBytes, err := os.ReadFile(filepath.Join(root, "skills/go/references/foundation/templates/golangci.yml"))
+	gciCfgBytes, err := os.ReadFile(filepath.Join(root, "skills/go/templates/golangci.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,10 +126,7 @@ func TestGoStagedFormatterPreservesUnselectedFiles(t *testing.T) {
 	selected := writeFile(t, tmp, selName, src)
 	unrelated := writeFile(t, tmp, "unrelated.go", src)
 
-	lh := readYAMLMap(t, filepath.Join(root, "skills/go/references/foundation/templates/lefthook.yml"))
-	pc, _ := lh["pre-commit"].(map[string]any)
-	rawJobs, _ := pc["jobs"].([]any)
-	jobs := flattenLefthookJobs(rawJobs, "", "")
+	jobs := flattenLefthookJobs(parseLefthookDeltaJobs(t, root), "", "")
 	var goHook map[string]any
 	for _, j := range jobs {
 		if j["name"] == "Go" {
@@ -139,7 +139,7 @@ func TestGoStagedFormatterPreservesUnselectedFiles(t *testing.T) {
 	if !strings.Contains(run, "{staged_files}") || !stageFixed {
 		t.Fatalf("bad go hook: %v", goHook)
 	}
-	cmd := strings.ReplaceAll(run, "{staged_files}", shellSingleQuote(selName))
+	cmd := strings.ReplaceAll(run, "{staged_files}", testkit.ShellSingleQuote(selName))
 	if res := runStarterCmd(t, tmp, env, "sh", "-c", cmd); res.ExitCode != 0 {
 		t.Fatalf("go hook failed: %s%s", res.Stdout, res.Stderr)
 	}
@@ -188,11 +188,11 @@ func flattenLefthookJobs(rawJobs []any, parentGlob, parentRoot string) []map[str
 func TestRepositoryLefthookFormattersPreserveUnselectedFiles(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	miseCfg := readTOMLMap(t, filepath.Join(root, "mise.toml"))
+	miseCfg := testkit.ReadTOMLMap(t, filepath.Join(root, "mise.toml"))
 	tasks, _ := miseCfg["tasks"].(map[string]any)
 	fmtTask, _ := tasks["format"].(map[string]any)
 	fmtRuns, _ := fmtTask["run"].([]any)
-	lh := readYAMLMap(t, filepath.Join(root, "lefthook.yml"))
+	lh := testkit.ReadYAMLMap(t, filepath.Join(root, "lefthook.yml"))
 	pc, _ := lh["pre-commit"].(map[string]any)
 	rawJobs, _ := pc["jobs"].([]any)
 
@@ -247,7 +247,7 @@ func TestRepositoryLefthookFormattersPreserveUnselectedFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.kind == "go" {
-				copyFile(t, filepath.Join(root, "dot/.golangci.yml"), filepath.Join(targetDir, ".golangci.yml"))
+				testkit.CopyFile(t, filepath.Join(root, "dot/.golangci.yml"), filepath.Join(targetDir, ".golangci.yml"))
 				writeFile(t, targetDir, "go.mod", "module example.com/fixture\n\ngo 1.27\n")
 				env = testkit.PrependPath(env, filepath.Dir(testkit.RequireNativeBinary(t, "go")))
 				env = testkit.EnvWith(env, append([]string{"GOTOOLCHAIN=local"}, goToolCacheEnv(t, tmp)...)...)
@@ -290,7 +290,7 @@ func TestRepositoryLefthookFormattersPreserveUnselectedFiles(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				cmd := strings.ReplaceAll(run, "{staged_files}", shellSingleQuote(relArg))
+				cmd := strings.ReplaceAll(run, "{staged_files}", testkit.ShellSingleQuote(relArg))
 				if res := runStarterCmd(t, hookDir, env, "sh", "-c", cmd); res.ExitCode != 0 {
 					t.Fatalf("hook failed: %s%s", res.Stdout, res.Stderr)
 				}
@@ -339,17 +339,12 @@ func TestTerraformFormatterForwardsFilesAndFailures(t *testing.T) {
 	root := testkit.RepoRoot(t)
 	tmp := t.TempDir()
 	env := materializeStarter(t, tmp, "terraform", "")
-	py := testkit.RequireNativeBinary(t, "python3")
 	binDir := filepath.Join(tmp, "bin")
 	for _, name := range []string{"tofu", "dprint"} {
-		shim := fmt.Sprintf("#!%s\nimport json, os, sys\nfrom pathlib import Path\nPath(%q).write_text(json.dumps(sys.argv[1:]))\nsys.exit(int(os.environ.get(%q, '0')))\n", py, name+"_args.json", strings.ToUpper(name)+"_EXIT")
-		testkit.WriteExecutable(t, filepath.Join(binDir, name), shim, 0o755)
+		testkit.WriteArgvRecorder(t, filepath.Join(binDir, name), name+"_args.json", strings.ToUpper(name)+"_EXIT")
 	}
 	env = testkit.PrependPath(env, binDir)
-	lh := readYAMLMap(t, filepath.Join(root, "skills/infra/references/opentofu/templates/lefthook.yml"))
-	pc, _ := lh["pre-commit"].(map[string]any)
-	rawJobs, _ := pc["jobs"].([]any)
-	jobs := flattenLefthookJobs(rawJobs, "", "")
+	jobs := flattenLefthookJobs(parseLefthookDeltaJobs(t, root), "", "")
 	var tofuHook map[string]any
 	for _, j := range jobs {
 		if j["name"] == "OpenTofu" {
@@ -362,7 +357,7 @@ func TestTerraformFormatterForwardsFilesAndFailures(t *testing.T) {
 	}
 	selected := "selected space.tf"
 	run, _ := tofuHook["run"].(string)
-	cmd := strings.ReplaceAll(run, "{staged_files}", shellSingleQuote(selected))
+	cmd := strings.ReplaceAll(run, "{staged_files}", testkit.ShellSingleQuote(selected))
 	if res := runStarterCmd(t, tmp, env, "sh", "-c", cmd); res.ExitCode != 0 {
 		t.Fatalf("tofu hook failed: %s%s", res.Stdout, res.Stderr)
 	}
@@ -399,7 +394,7 @@ func TestTerraformFormatterForwardsFilesAndFailures(t *testing.T) {
 func TestStagedBetterleaksHookCatchesSecretAndPassesCleanDiff(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	lh := readYAMLMap(t, filepath.Join(root, "lefthook.yml"))
+	lh := testkit.ReadYAMLMap(t, filepath.Join(root, "lefthook.yml"))
 	pc, _ := lh["pre-commit"].(map[string]any)
 	jobs, _ := pc["jobs"].([]any)
 	cmdTmpl := ""
@@ -453,8 +448,8 @@ func TestStagedBetterleaksHookCatchesSecretAndPassesCleanDiff(t *testing.T) {
 			t.Fatalf("git %v failed: %s", args, res.Stderr)
 		}
 	}
-	copyFile(t, filepath.Join(root, ".betterleaks.toml"), filepath.Join(repo, ".betterleaks.toml"))
-	copyFile(t, filepath.Join(root, "lefthook.yml"), filepath.Join(repo, "lefthook.yml"))
+	testkit.CopyFile(t, filepath.Join(root, ".betterleaks.toml"), filepath.Join(repo, ".betterleaks.toml"))
+	testkit.CopyFile(t, filepath.Join(root, "lefthook.yml"), filepath.Join(repo, "lefthook.yml"))
 	writeFile(t, repo, "init.txt", "init\n")
 	if res := runStarterCmd(t, repo, gitEnv, "git", "add", "init.txt"); res.ExitCode != 0 {
 		t.Fatalf("git add init.txt failed: %s", res.Stderr)
@@ -526,12 +521,13 @@ func TestBetterleaksTemplatePrefilterSkipsSiteAndDist(t *testing.T) {
 	writeFile(t, tmp, ".betterleaks.toml", cfg)
 	writeFile(t, tmp, "site/built.html", "fixture-credential-11111\n")
 	writeFile(t, tmp, "dist/out.txt", "fixture-credential-22222\n")
+	writeFile(t, tmp, "infra/.terraform/providers/fake.txt", "fixture-credential-44444\n")
 	env := testkit.CleanGitEnv(tmp, filepath.Dir(betterleaks)+string(os.PathListSeparator)+"/usr/bin:/bin")
 	if res := runStarterCmd(t, tmp, env, "git", "init", "-q"); res.ExitCode != 0 {
 		t.Fatalf("git init failed: %s", res.Stderr)
 	}
 	if res := runStarterCmd(t, tmp, env, betterleaks, "fs", ".", "--config", ".betterleaks.toml", "--redact=100", "--no-banner"); res.ExitCode != 0 {
-		t.Fatalf("expected site/ and dist/ skipped by prefilter, got: %+v", res)
+		t.Fatalf("expected site/, dist/, and nested .terraform/ skipped by prefilter, got: %+v", res)
 	}
 	writeFile(t, tmp, ".cache/leak.txt", "fixture-credential-33333\n")
 	if res := runStarterCmd(t, tmp, env, betterleaks, "fs", ".", "--config", ".betterleaks.toml", "--redact=100", "--no-banner"); res.ExitCode == 0 {

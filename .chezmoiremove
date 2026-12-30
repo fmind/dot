@@ -2,3 +2,5 @@
 .config/nvim/lua/plugins/python.lua
 .config/vale/styles/Fmind/StatusEmoji.yml
 .agents/themes/eza/theme.yml
+.local/bin/dot-harness
+.local/bin/dot-fish

@@ -77,15 +77,11 @@ func runFishNoCfg(tb testing.TB, command string, opts fishOpts) testkit.Result {
 	return runFish(tb, command, opts)
 }
 
-func splitLines(s string) []string { return testkit.SplitLines(s) }
-
-func shellSingleQuote(s string) string { return testkit.ShellSingleQuote(s) }
-
 func readFileLines(tb testing.TB, path string) []string {
 	tb.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		tb.Fatal(err)
 	}
-	return splitLines(string(data))
+	return testkit.SplitLines(string(data))
 }

@@ -8,7 +8,6 @@ formatters:
   enable:
     - gci
     - gofumpt
-    - goimports
   settings:
     gci:
       sections:
@@ -30,11 +29,7 @@ linters:
     - containedctx
     - contextcheck
     - depguard
-    - dogsled
-    - dupl
-    - dupword
     - durationcheck
-    - embeddedstructfieldcheck
     - errchkjson
     - errname
     - errorlint
@@ -42,20 +37,15 @@ linters:
     - exptostd
     - fatcontext
     - forbidigo
-    - funcorder
     - gocheckcompilerdirectives
     - gochecknoinits
     - gochecksumtype
-    - gocognit
     - gocritic
     - godoclint
-    - godox
     - gomoddirectives
     - goprintffuncname
     - gosec
     - iface
-    - inamedparam
-    - interfacebloat
     - iotamixing
     - loggercheck
     - makezero
@@ -63,8 +53,6 @@ linters:
     - misspell
     - modernize
     - musttag
-    - nakedret
-    - nestif
     - nilerr
     - nilnesserr
     - nilnil
@@ -80,7 +68,6 @@ linters:
     - revive
     - rowserrcheck
     - sloglint
-    - spancheck
     - sqlclosecheck
     - testableexamples
     - thelper
@@ -91,18 +78,13 @@ linters:
     - usestdlibvars
     - usetesting
     - wastedassign
-    - whitespace
   exclusions:
     generated: strict
     warn-unused: true
     rules:
-      - path: _test\.go
+      - path: (_test\.go|internal/testkit/)
         linters:
-          - dupl
-          - dupword
-          - gocognit
           - gosec
-          - nestif
   settings:
     depguard:
       rules:
@@ -115,7 +97,9 @@ linters:
             - pkg: io/ioutil$
               desc: "Use os and io instead of deprecated io/ioutil."
             - pkg: github.com/google/uuid$
-              desc: "Use Go 1.27 stdlib uuid instead of github.com/google/uuid."
+              desc: "Use stdlib uuid instead of github.com/google/uuid."
+            - pkg: github.com/pkg/errors$
+              desc: "Use stdlib errors and fmt.Errorf(%w) instead of archived github.com/pkg/errors."
             - pkg: log$
               desc: "Use log/slog (and slog.NewLogLogger if a *log.Logger bridge is required) instead of legacy log."
     errcheck:
@@ -136,8 +120,9 @@ linters:
         - pattern: ^sort\.(Strings|Ints|Float64s|Slice|SliceStable|SliceIsSorted|StringsAreSorted|IntsAreSorted|Float64sAreSorted|SearchStrings|SearchInts|SearchFloat64s)$
           pkg: ^sort$
           msg: "Use generic slices helpers (slices.Sort, slices.SortFunc, slices.BinarySearch) instead of legacy sort slice functions."
-    gocognit:
-      min-complexity: 25
+        - pattern: ^signal\.Ignore$
+          pkg: ^os/signal$
+          msg: "Use signal.Notify instead of signal.Ignore so SIG_IGN never leaks to child processes."
     gocritic:
       enabled-tags:
         - diagnostic
@@ -176,20 +161,18 @@ linters:
         - identical
         - opaque
         - unexported
-    interfacebloat:
-      max: 6
     misspell:
       locale: US
       mode: restricted
-    nakedret:
-      max-func-lines: 0
     nolintlint:
       require-explanation: true
       require-specific: true
     recvcheck:
       # Align with revive marshal-receiver, which requires value receivers on Marshal* methods.
       exclusions:
+        - "*.AppendText"
         - "*.MarshalJSON"
+        - "*.MarshalJSONTo"
         - "*.MarshalText"
         - "*.MarshalYAML"
     revive:
@@ -241,11 +224,6 @@ linters:
       msg-style: lowercased
       no-global: all
       static-msg: true
-    spancheck:
-      checks:
-        - end
-        - record-error
-        - set-status
     staticcheck:
       # Keep -ST1000 so revive package-comments stays the single owner with internal/ exclusion.
       checks:

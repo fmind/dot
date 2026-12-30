@@ -3,6 +3,7 @@ package configsync_test
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -165,7 +166,7 @@ func TestUnifiedDiffLargeFallbackBounded(t *testing.T) {
 	newB.WriteString("suffix\n")
 
 	got := configsync.UnifiedDiff(oldB.String(), newB.String(), "a/big", "b/big")
-	// Exceeding maxMyersD emits a coarse single block (-mid-anchor/+mid-anchor) instead of splitting on mid-anchor.
+	// Exceeding maxLCSCells emits a coarse single block (-mid-anchor/+mid-anchor) instead of splitting on mid-anchor.
 	if !strings.Contains(got, "-mid-anchor\n") || !strings.Contains(got, "+mid-anchor\n") ||
 		!strings.Contains(got, "@@ -1,703 +1,703 @@\n prefix\n-old-line-0\n") ||
 		!strings.Contains(got, "+new-line-699\n suffix\n") {
@@ -195,7 +196,7 @@ func TestUnifiedDiffMatchesSystemDiff(t *testing.T) {
 			newPath := filepath.Join(tmp, "new")
 			writeFile := func(p, s string) {
 				t.Helper()
-				if err := exec.CommandContext(t.Context(), "sh", "-c", "printf '%s' \"$1\" > \"$2\"", "--", s, p).Run(); err != nil {
+				if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}

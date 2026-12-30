@@ -20,7 +20,7 @@ rg -m1 '^description:' ~/.agents/skills/*/SKILL.md .agents/skills/*/SKILL.md
 
 ### 2. Choose scope
 
-- Put global reusable skills in `skills/<name>/` (linked via `dot-skills`) and repo-only skills in `.agents/skills/<name>/` per [project-setup](../agent-harnesses/references/project-setup.md).
+- Put global reusable skills in the shared catalog and repo-only skills in `.agents/skills/<name>/` per [project-setup](../agent-harnesses/references/project-setup.md).
 - Keep personal defaults in global `AGENTS.md`, keep repo invariants in project `AGENTS.md`, and extract procedures via [docs/repository](../docs/references/repository/GUIDE.md).
 
 ### 3. Author from template
@@ -30,11 +30,9 @@ rg -m1 '^description:' ~/.agents/skills/*/SKILL.md .agents/skills/*/SKILL.md
 
 ### 4. Validate and probe
 
-- Run repo skill checks and verify behavior per [evaluation and probes](references/package-rules.md#evaluation-and-probes), then report path, description, and scope.
+- Run the repo's skill validation gate and verify behavior per [evaluation and probes](references/package-rules.md#evaluation-and-probes), then report path, description, and scope.
 
 ```bash
-mise run check:agents
-# outside fmind/dot:
 gh skill publish --dry-run .agents/skills
 ```
 

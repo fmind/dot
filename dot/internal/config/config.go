@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,12 +16,20 @@ import (
 
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/policy"
+	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/yamlx"
 )
 
 const maxConfigBytes = 1024 * 1024
 
 var loginProviders = []string{"gcp", "github", "workspace"}
+
+var (
+	workspacePathRe = regexp.MustCompile(`^(?:~|(?:~/|/)\S(?:[^\r\n]*\S)?)$`)
+	gitHubOwnerRe   = regexp.MustCompile(`^[A-Za-z0-9](?:-?[A-Za-z0-9])*$`)
+	pathPatternRe   = regexp.MustCompile(`^(?:~/|/)\S(?:[^\r\n]*\S)?$`)
+	emailDomainRe   = regexp.MustCompile(`^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$`)
+)
 
 // PullConfig holds repository workspace discovery directories.
 type PullConfig struct {
@@ -63,13 +72,16 @@ type AuthConfig struct {
 	Workspace WorkspaceConfig `json:"workspace"`
 }
 
-// PrivacyConfig holds allowlisted workstation tokens exempted from privacy checks.
+// PrivacyConfig holds allowlisted, explicitly denied, and approved email domains for privacy checks.
 type PrivacyConfig struct {
-	AllowedTokens []string `json:"allowed_tokens"`
+	AllowedTokens       []string `json:"allowed_tokens"`
+	DenyTokens          []string `json:"deny_tokens"`
+	AllowedEmailDomains []string `json:"allowed_email_domains"`
 }
 
 // ReviewConfig holds default settings for `dot review`.
 type ReviewConfig struct {
+	Harness string `json:"harness"`
 	Model   string `json:"model"`
 	Effort  string `json:"effort"`
 	Timeout string `json:"timeout"`
@@ -96,8 +108,12 @@ func (c Config) Clone() Config {
 			GitHubOwners: slices.Clone(c.Trust.GitHubOwners),
 			AgyProjects:  slices.Clone(c.Trust.AgyProjects),
 		},
-		Privacy: PrivacyConfig{AllowedTokens: slices.Clone(c.Privacy.AllowedTokens)},
-		Review:  c.Review,
+		Privacy: PrivacyConfig{
+			AllowedTokens:       slices.Clone(c.Privacy.AllowedTokens),
+			DenyTokens:          slices.Clone(c.Privacy.DenyTokens),
+			AllowedEmailDomains: slices.Clone(c.Privacy.AllowedEmailDomains),
+		},
+		Review: c.Review,
 	}
 }
 
@@ -146,8 +162,13 @@ func Default() Config {
 			GitHubOwners: []string{"fmind"},
 			AgyProjects:  []string{"~/.local/share/chezmoi"},
 		},
-		Privacy: PrivacyConfig{AllowedTokens: []string{}},
+		Privacy: PrivacyConfig{
+			AllowedTokens:       []string{},
+			DenyTokens:          []string{},
+			AllowedEmailDomains: []string{"fmind.dev", "fmind.ai"},
+		},
 		Review: ReviewConfig{
+			Harness: DefaultReviewHarness,
 			Model:   DefaultReviewModel,
 			Effort:  DefaultReviewEffort,
 			Timeout: DefaultReviewTimeout,
@@ -189,13 +210,13 @@ func checkNotExistConfig(resolved string, implicit bool, origErr error) error {
 func readConfigFile(resolved string, implicit bool) ([]byte, bool, error) {
 	data, err := fsx.ReadRegularFollowingSafe(resolved, "config file", maxConfigBytes)
 	if err != nil {
+		if errors.Is(err, fsx.ErrTooLarge) {
+			return nil, false, fmt.Errorf("failed to read config file at %s: exceeds maximum config size (1 MiB)", resolved)
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, false, checkNotExistConfig(resolved, implicit, err)
 		}
 		return nil, false, fmt.Errorf("failed to read config file at %s: %w", resolved, err)
-	}
-	if len(data) > maxConfigBytes {
-		return nil, false, fmt.Errorf("failed to read config file at %s: exceeds maximum config size (1 MiB)", resolved)
 	}
 	return data, true, nil
 }
@@ -236,6 +257,13 @@ func decodeStrictString(v *yaml.Node, path []string) (string, error) {
 		return "", &ValidationError{Path: path, Reason: "must be a string"}
 	}
 	return v.Value, nil
+}
+
+func appendPath(base []string, segment string) []string {
+	out := make([]string, len(base)+1)
+	copy(out, base)
+	out[len(base)] = segment
+	return out
 }
 
 func decodeStrictStringList(v *yaml.Node, path []string) ([]string, error) {
@@ -305,10 +333,15 @@ func parseConfigNode(node *yaml.Node) (Config, map[string]bool, error) {
 			"login":     {list: &cfg.Auth.Login},
 			"workspace": {nested: map[string]fieldSpec{"extra_scopes": {list: &cfg.Auth.Workspace.ExtraScopes}}},
 		}},
-		"pull":    {nested: map[string]fieldSpec{"directories": {list: &cfg.Pull.Directories}}},
-		"trust":   {nested: map[string]fieldSpec{"github_owners": {list: &cfg.Trust.GitHubOwners}, "agy_projects": {list: &cfg.Trust.AgyProjects}}},
-		"privacy": {nested: map[string]fieldSpec{"allowed_tokens": {list: &cfg.Privacy.AllowedTokens}}},
+		"pull":  {nested: map[string]fieldSpec{"directories": {list: &cfg.Pull.Directories}}},
+		"trust": {nested: map[string]fieldSpec{"github_owners": {list: &cfg.Trust.GitHubOwners}, "agy_projects": {list: &cfg.Trust.AgyProjects}}},
+		"privacy": {nested: map[string]fieldSpec{
+			"allowed_tokens":        {list: &cfg.Privacy.AllowedTokens},
+			"deny_tokens":           {list: &cfg.Privacy.DenyTokens},
+			"allowed_email_domains": {list: &cfg.Privacy.AllowedEmailDomains},
+		}},
 		"review": {nested: map[string]fieldSpec{
+			"harness": {str: &cfg.Review.Harness},
 			"model":   {str: &cfg.Review.Model},
 			"effort":  {str: &cfg.Review.Effort},
 			"timeout": {str: &cfg.Review.Timeout},
@@ -323,7 +356,7 @@ func parseConfigNode(node *yaml.Node) (Config, map[string]bool, error) {
 	return cfg, overrides, nil
 }
 
-func validatePatternList(items, path []string, pattern interface{ MatchString(s string) bool }, maxLen int) error {
+func validatePatternList(items, path []string, pattern *regexp.Regexp, maxLen int) error {
 	for i, s := range items {
 		ip := appendPath(path, strconv.Itoa(i))
 		if maxLen > 0 && len(s) > maxLen {
@@ -336,17 +369,18 @@ func validatePatternList(items, path []string, pattern interface{ MatchString(s 
 	return nil
 }
 
-func validateAllowedTokens(tokens []string) error {
+func validatePrivacyTokens(field string, tokens []string, minLen int) error {
 	seen := make(map[string]struct{}, len(tokens))
 	for i, tok := range tokens {
-		ip := []string{"privacy", "allowed_tokens", strconv.Itoa(i)}
+		ip := []string{"privacy", field, strconv.Itoa(i)}
 		if tok == "" || tok != strings.TrimSpace(tok) {
 			return &ValidationError{Path: ip, Reason: "must be non-empty without surrounding whitespace"}
 		}
-		for _, r := range tok {
-			if r < 0x20 || r == 0x7f {
-				return &ValidationError{Path: ip, Reason: "must not contain control characters"}
-			}
+		if len(tok) < minLen {
+			return &ValidationError{Path: ip, Reason: fmt.Sprintf("must be at least %d characters", minLen)}
+		}
+		if report.HasASCIIControl(tok) {
+			return &ValidationError{Path: ip, Reason: "must not contain control characters"}
 		}
 		key := strings.ToLower(tok)
 		if _, dup := seen[key]; dup {
@@ -357,7 +391,27 @@ func validateAllowedTokens(tokens []string) error {
 	return nil
 }
 
+func validateEmailDomains(domains []string) error {
+	seen := make(map[string]struct{}, len(domains))
+	for i, dom := range domains {
+		ip := []string{"privacy", "allowed_email_domains", strconv.Itoa(i)}
+		cleaned := strings.ToLower(strings.TrimSpace(dom))
+		if dom != cleaned || !emailDomainRe.MatchString(cleaned) {
+			return &ValidationError{Path: ip, Reason: "must be a lowercase domain name like example.com"}
+		}
+		if _, dup := seen[cleaned]; dup {
+			return &ValidationError{Path: ip, Reason: "duplicate domain"}
+		}
+		seen[cleaned] = struct{}{}
+	}
+	return nil
+}
+
 func validateReviewConfig(cfg *ReviewConfig, overrides map[string]bool) error {
+	cfg.Harness = strings.ToLower(strings.TrimSpace(cfg.Harness))
+	if !IsValidReviewHarness(cfg.Harness) {
+		return &ValidationError{Path: []string{"review", "harness"}, Reason: "must be one of agy, pi, copilot"}
+	}
 	if !IsValidReviewModel(cfg.Model) {
 		return &ValidationError{Path: []string{"review", "model"}, Reason: "must be a non-empty model name without leading '-' or control characters"}
 	}
@@ -409,7 +463,13 @@ func validateConfig(cfg *Config, overrides map[string]bool) error {
 	if err := validatePatternList(cfg.Trust.AgyProjects, []string{"trust", "agy_projects"}, pathPatternRe, 0); err != nil {
 		return err
 	}
-	if err := validateAllowedTokens(cfg.Privacy.AllowedTokens); err != nil {
+	if err := validatePrivacyTokens("allowed_tokens", cfg.Privacy.AllowedTokens, 1); err != nil {
+		return err
+	}
+	if err := validatePrivacyTokens("deny_tokens", cfg.Privacy.DenyTokens, 2); err != nil {
+		return err
+	}
+	if err := validateEmailDomains(cfg.Privacy.AllowedEmailDomains); err != nil {
 		return err
 	}
 	return validateReviewConfig(&cfg.Review, overrides)
@@ -418,20 +478,21 @@ func validateConfig(cfg *Config, overrides map[string]bool) error {
 func validateWorkspaceScopes(ws WorkspaceConfig) error {
 	p := []string{"auth", "workspace", "extra_scopes"}
 	for i, s := range ws.ExtraScopes {
+		ip := appendPath(p, strconv.Itoa(i))
 		if s == "" {
-			return &ValidationError{Path: appendPath(p, strconv.Itoa(i)), Reason: "must not be empty"}
+			return &ValidationError{Path: ip, Reason: "must not be empty"}
 		}
 		if !policy.ScopeRe.MatchString(s) {
-			return &ValidationError{Path: appendPath(p, strconv.Itoa(i)), Reason: "does not match required format"}
+			return &ValidationError{Path: ip, Reason: "does not match required format"}
 		}
 		exp := policy.ExpandGoogleScope(s)
 		if !policy.IsValidGoogleScope(exp) {
-			return &ValidationError{Path: p, Reason: "contains an invalid Google OAuth scope"}
+			return &ValidationError{Path: ip, Reason: "contains an invalid Google OAuth scope"}
 		}
 		if _, forbidden := policy.WorkspaceForbiddenScopes[strings.ToLower(exp)]; forbidden {
 			names := slices.Sorted(maps.Keys(policy.WorkspaceForbiddenScopes))
 			return &ValidationError{
-				Path:   p,
+				Path:   ip,
 				Reason: "contains a forbidden high-risk scope (" + strings.Join(names, ", ") + ")",
 			}
 		}
@@ -443,11 +504,4 @@ func validateWorkspaceScopes(ws WorkspaceConfig) error {
 		}
 	}
 	return nil
-}
-
-func appendPath(base []string, part string) []string {
-	out := make([]string, len(base)+1)
-	copy(out, base)
-	out[len(base)] = part
-	return out
 }

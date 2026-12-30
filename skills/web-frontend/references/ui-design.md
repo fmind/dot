@@ -42,7 +42,8 @@ Pair visible copy with [humanize](../../humanize/SKILL.md), keeping targeting br
 ## Four-Pass Autonomous Site Workflow
 
 1. **Copy and IA freeze**: Draft the section map, exact headlines, CTAs, and FAQ/legal triage through this firewall and [humanize](../../humanize/SKILL.md) before HTML or CSS.
-2. **Design and build**: Apply `~/.agents/DESIGN.md` tokens with real visuals (use [design-mcp](design-mcp.md) for Material Symbols, client M3 palettes, or Stitch variants).
+2. **Design and build**: Apply `~/.agents/DESIGN.md` tokens with real visuals.
+   - Opt-in: project-scoped Google Design or Stitch MCP via [mcp-setup](../../agent-harnesses/references/mcp-setup.md) for Material Symbols, M3 palettes, or prototypes.
 3. **Browser render verify**: Capture `1440x900` and `390x844` via [playwright](playwright.md) or [chrome-devtools](chrome-devtools.md) and inspect pixels directly.
 4. **Dual cold-reader gate**: Run `fmind-review-uiux` on captures and templates plus `fmind-review-human` on visible copy, fixing every `P0` and `P1` before delivery.
 

@@ -10,11 +10,16 @@ dot
 dprint.jsonc
 install.sh
 lefthook.yml
+lychee.toml
 mise.lock
 mise.toml
 ruff.toml
 skills
 ty.toml
+
+# Machine-specific agent context and local skills stay local.
+.agents/LOCAL.md
+.agents/skills/local-*
 
 # Machine-specific CLI configuration stays local.
 .config/dot.yaml

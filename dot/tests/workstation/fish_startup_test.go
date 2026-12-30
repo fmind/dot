@@ -21,7 +21,7 @@ func TestFishAliasesLoadWithoutErrors(t *testing.T) {
 		interactive: true,
 		timeout:     10 * time.Second,
 	})
-	if res.Stderr != "" || res.ExitCode != 0 || len(splitLines(res.Stdout)) == 0 {
+	if res.Stderr != "" || res.ExitCode != 0 || len(testkit.SplitLines(res.Stdout)) == 0 {
 		t.Fatalf("aliases failed: exit=%d stderr=%q stdout=%q", res.ExitCode, res.Stderr, res.Stdout)
 	}
 }
@@ -55,7 +55,7 @@ func TestFishPathsKeepHomebrewAheadOfUsrLocal(t *testing.T) {
 		if res.ExitCode != 0 {
 			t.Fatalf("env.fish failed: %s", res.Stderr)
 		}
-		paths := splitLines(res.Stdout)
+		paths := testkit.SplitLines(res.Stdout)
 		li, hi, ui := slices.Index(paths, localBin), slices.Index(paths, userBrew), slices.Index(paths, usrLocal)
 		if li < 0 || hi < 0 || ui < 0 || li >= hi || hi >= ui {
 			t.Fatalf("expected %s before %s before %s in %v", localBin, userBrew, usrLocal, paths)
@@ -79,7 +79,7 @@ func TestFishPathsKeepHomebrewAheadOfUsrLocal(t *testing.T) {
 				if res.ExitCode != 0 {
 					t.Fatalf("env.fish failed: %s", res.Stderr)
 				}
-				paths := splitLines(res.Stdout)
+				paths := testkit.SplitLines(res.Stdout)
 				hi, ui := slices.Index(paths, homebrew), slices.Index(paths, usrLocal)
 				if hi < 0 || ui < 0 || hi >= ui {
 					t.Fatalf("expected %s before %s in %v", homebrew, usrLocal, paths)
@@ -216,7 +216,7 @@ func TestThemeFishLoadsFmindColorsWithoutErrors(t *testing.T) {
 	if res.ExitCode != 0 || res.Stderr != "" {
 		t.Fatalf("theme failed: %+v", res)
 	}
-	if diff := cmp.Diff([]string{"cmd=174ea6", "kw=174ea6,--bold"}, splitLines(res.Stdout)); diff != "" {
+	if diff := cmp.Diff([]string{"cmd=174ea6", "kw=174ea6,--bold"}, testkit.SplitLines(res.Stdout)); diff != "" {
 		t.Fatalf("theme output mismatch (-want +got):\n%s", diff)
 	}
 	if err := os.Remove(themeFile); err != nil {
@@ -278,7 +278,7 @@ func TestFzfFishSetsThemeFileOnlyWhenPresent(t *testing.T) {
 func TestFishEnvExportsShellDefaultsAndTelemetryOptOuts(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	baseMise := readTOMLMap(t, filepath.Join(root, "dot_config/mise/config.toml"))
+	baseMise := testkit.ReadTOMLMap(t, filepath.Join(root, "dot_config/mise/config.toml"))
 	baseEnv, _ := baseMise["env"].(map[string]any)
 	if _, ok := baseEnv["GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND"]; ok {
 		t.Fatal("GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND must live only in macos.toml")
@@ -286,7 +286,7 @@ func TestFishEnvExportsShellDefaultsAndTelemetryOptOuts(t *testing.T) {
 	if _, ok := baseEnv["EZA_CONFIG_DIR"]; ok {
 		t.Fatal("EZA_CONFIG_DIR must live only in macos.toml")
 	}
-	macMise := readTOMLMap(t, filepath.Join(root, "dot_config/mise/conf.d/macos.toml"))
+	macMise := testkit.ReadTOMLMap(t, filepath.Join(root, "dot_config/mise/conf.d/macos.toml"))
 	macEnv, _ := macMise["env"].(map[string]any)
 	if len(macEnv) != 2 || macEnv["EZA_CONFIG_DIR"] != "{{env.HOME}}/.config/eza" || macEnv["GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND"] != "file" {
 		t.Fatalf("unexpected macos env: %v", macEnv)
@@ -297,10 +297,10 @@ func TestFishEnvExportsShellDefaultsAndTelemetryOptOuts(t *testing.T) {
 	}
 	linuxIgn := testkit.RunChezmoi(t, root, "", string(ignoreBytes), testkit.BaseEnv(t, t.TempDir()), "execute-template", "--override-data", `{"chezmoi":{"os":"linux"}}`)
 	darwinIgn := testkit.RunChezmoi(t, root, "", string(ignoreBytes), testkit.BaseEnv(t, t.TempDir()), "execute-template", "--override-data", `{"chezmoi":{"os":"darwin"}}`)
-	if !slices.Contains(splitLines(linuxIgn), ".config/mise/conf.d/macos.toml") {
+	if !slices.Contains(testkit.SplitLines(linuxIgn), ".config/mise/conf.d/macos.toml") {
 		t.Fatal("linux must ignore macos.toml")
 	}
-	if slices.Contains(splitLines(darwinIgn), ".config/mise/conf.d/macos.toml") {
+	if slices.Contains(testkit.SplitLines(darwinIgn), ".config/mise/conf.d/macos.toml") {
 		t.Fatal("darwin must not ignore macos.toml")
 	}
 
@@ -317,8 +317,17 @@ func TestFishEnvExportsShellDefaultsAndTelemetryOptOuts(t *testing.T) {
 		}
 		return m
 	}
-	before := parseNull(runFishNoCfg(t, "env -0", fishOpts{env: base, timeout: 10 * time.Second}).Stdout)
-	after := parseNull(runFishNoCfg(t, fmt.Sprintf("source %s; env -0", shellSingleQuote(envFile)), fishOpts{env: base, timeout: 10 * time.Second}).Stdout)
+	dumpEnv := `for k in (set -xn); printf '%s=%s\0' $k (string join : -- $$k); end`
+	beforeRes := runFishNoCfg(t, dumpEnv, fishOpts{env: base, timeout: 10 * time.Second})
+	if beforeRes.ExitCode != 0 {
+		t.Fatalf("fish env dump before failed (%d): %s", beforeRes.ExitCode, beforeRes.Stderr)
+	}
+	afterRes := runFishNoCfg(t, fmt.Sprintf("source %s; %s", testkit.ShellSingleQuote(envFile), dumpEnv), fishOpts{env: base, timeout: 10 * time.Second})
+	if afterRes.ExitCode != 0 {
+		t.Fatalf("fish env dump after failed (%d): %s", afterRes.ExitCode, afterRes.Stderr)
+	}
+	before := parseNull(beforeRes.Stdout)
+	after := parseNull(afterRes.Stdout)
 	exported := make(map[string]string)
 	for k, v := range after {
 		if before[k] != v {
@@ -344,7 +353,7 @@ func TestFishEnvRepairsBrokenShellAndPreservesValidLoginShell(t *testing.T) {
 	t.Parallel()
 	tmp := t.TempDir()
 	envFile := filepath.Join(testkit.RepoRoot(t), "dot_config/fish/conf.d/env.fish")
-	repaired := runFishNoCfg(t, fmt.Sprintf("source %s; printf '%%s' $SHELL", shellSingleQuote(envFile)), fishOpts{
+	repaired := runFishNoCfg(t, fmt.Sprintf("source %s; printf '%%s' $SHELL", testkit.ShellSingleQuote(envFile)), fishOpts{
 		env:     []string{"HOME=" + tmp, "PATH=/usr/bin:/bin", "SHELL=" + filepath.Join(tmp, "missing-fish")},
 		timeout: 10 * time.Second,
 	})
@@ -352,39 +361,11 @@ func TestFishEnvRepairsBrokenShellAndPreservesValidLoginShell(t *testing.T) {
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&0o111 == 0 {
 		t.Fatalf("repaired SHELL %q not executable: %v", repaired.Stdout, err)
 	}
-	preserved := runFishNoCfg(t, fmt.Sprintf("source %s; printf '%%s' $SHELL", shellSingleQuote(envFile)), fishOpts{
+	preserved := runFishNoCfg(t, fmt.Sprintf("source %s; printf '%%s' $SHELL", testkit.ShellSingleQuote(envFile)), fishOpts{
 		env:     []string{"HOME=" + tmp, "PATH=/usr/bin:/bin", "SHELL=/bin/sh"},
 		timeout: 10 * time.Second,
 	})
 	if preserved.Stdout != "/bin/sh" {
 		t.Fatalf("preserved SHELL = %q, want /bin/sh", preserved.Stdout)
-	}
-}
-
-func TestDotFishLauncherLayoutsAndFallback(t *testing.T) {
-	t.Parallel()
-	launcher := filepath.Join(testkit.RepoRoot(t), "dot_local/bin/executable_dot-fish")
-	for _, tc := range []struct {
-		name string
-		rel  string
-	}{
-		{"linux_binary", "installs/fish/latest/fish"},
-		{"macos_usr_local", "installs/fish/latest/usr/local/bin/fish"},
-		{"shim_fallback", "shims/fish"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			tmp := t.TempDir()
-			dataDir := filepath.Join(tmp, "mise")
-			target := filepath.Join(dataDir, filepath.FromSlash(tc.rel))
-			testkit.WriteExecutable(t, target, "#!/bin/sh\nprintf '%s:%s\\n' "+tc.name+" \"$*\"\n", 0o755)
-			res := testkit.Run(t, testkit.RunOpts{
-				Env:     []string{"HOME=" + tmp, "MISE_DATA_DIR=" + dataDir, "PATH=/usr/bin:/bin"},
-				Timeout: 10 * time.Second,
-			}, launcher, "-c", "true")
-			if res.ExitCode != 0 || strings.TrimSpace(res.Stdout) != tc.name+":-c true" {
-				t.Fatalf("%s launcher = %+v", tc.name, res)
-			}
-		})
 	}
 }

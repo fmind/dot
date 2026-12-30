@@ -1,11 +1,11 @@
 ---
 name: github
-description: "GitHub via gh (issues, PRs, repos, Actions), repo bootstrap, LICENSE, CI/CD, Dependabot."
+description: "GitHub via gh (issues, PRs, repos, Actions), repo bootstrap, ignores, CI/CD, Dependabot, arbitre."
 ---
 
 # GitHub & Actions
 
-Use `gh` for authenticated GitHub reads and writes, repository bootstrap, licenses, pinned GitHub Actions CI/CD, Dependabot, and arbitre.
+Use `gh` for authenticated GitHub reads and writes, repository bootstrap, ignores, pinned GitHub Actions CI/CD, Dependabot, and arbitre.
 
 [git-delivery](../git-delivery/SKILL.md) owns commits, branches, pushes, hooks, and releases.
 
@@ -46,7 +46,7 @@ gh run view <run-id> --job <job-id> --log-failed
 - Re-read modified fields before retrying any failed or partial write.
 
 ```bash
-betterleaks stdin --redact < body.md
+betterleaks stdin --redact=100 --no-banner < body.md
 ```
 
 ## Task guides
@@ -54,13 +54,12 @@ betterleaks stdin --redact < body.md
 <!-- guides:start -->
 
 - [arbitre](references/arbitre.md): Lint and audit GitHub Actions workflows and Dependabot with arbitre.
-- [bootstrap](references/bootstrap.md): Create a new repository: location, visibility, stack composition, shared layer, checks, and first push.
-- [ci-cd](references/ci-cd/GUIDE.md): Wire Python and Go CI, scheduled security scans, and OIDC PyPI/OCI/Pages/GoReleaser CD.
+- [bootstrap](references/bootstrap.md): Create a new repository: location, visibility, license, stack composition, shared layer, and first push.
+- [ci-cd](references/ci-cd/GUIDE.md): Wire Go and Python CI, scheduled security scans, and GoReleaser CD.
 - [dependabot](references/dependabot.md): Configure Dependabot for monthly Actions bumps and security-only lockfile PRs.
-- [issues](references/issues.md): Plan, draft, deduplicate, update, link, and close GitHub issues.
-- [project-license](references/project-license/GUIDE.md): Choose, write, and declare a repository LICENSE (MIT, CC-BY-4.0, or proprietary) by namespace and content.
+- [issues](references/issues.md): Plan, draft, deduplicate, update, and close GitHub issues.
 - [pull-request](references/pull-request.md): Open, update, verify, comment on, and merge GitHub pull requests.
-- [repository](references/repository.md): Set GitHub repo description, homepage, topics, merge policy, and security settings.
+- [repository](references/repository.md): Set GitHub repo description, homepage, topics, and repository settings.
 - [update-ignores](references/update-ignores.md): Audit and fix .gitignore, .ignore, .dockerignore, and tool excludes for the stack.
 
 <!-- guides:end -->

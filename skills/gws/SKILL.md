@@ -7,7 +7,7 @@ description: "Read/search/export/upload Google Workspace (Gmail, Drive, Docs, Sl
 
 Read, search, export, upload, and administer Drive, Docs, Slides, Sheets, Gmail, Calendar, and Chat via `gws`.
 
-Use [write/draft](../write/references/draft.md) for wireframes and [write](../write/SKILL.md) for finished deliverables.
+Use [write](../write/SKILL.md) to draft and build finished Workspace deliverables.
 
 ## Workflow
 
@@ -23,7 +23,7 @@ gws auth status
 
 ### 2. Inspect schema and run bounded reads
 
-- Use `--help` and unexpanded `gws schema` per [cli-and-requests](references/cli-and-requests.md), which also documents all four `dot tool gws` helpers.
+- Use `--help` and unexpanded `gws schema` per [cli-and-requests](references/cli-and-requests.md), which also documents the `dot tool gws` helpers.
 - Constrain filters, date windows, and `fields` in `--params`, adding `--page-all --page-limit <n>` only when needed and retaining `nextPageToken` and `incompleteSearch`.
 
 ```bash
@@ -50,6 +50,5 @@ gws drive files list --params '{"pageSize":10,"q":"trashed = false","fields":"ne
 ## Documentation
 
 - [write](../write/SKILL.md)
-- [cloud-ops/saas-ops](../cloud-ops/references/saas-ops.md#atlassian)
 - [mcp-setup](../agent-harnesses/references/mcp-setup.md)
 - [vendor-skills](../agent-harnesses/references/vendor-skills.md)

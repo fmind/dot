@@ -1,30 +1,27 @@
 ---
 name: infra
-description: "OpenTofu/Terraform modules, state/KMS/SOPS, Docker/Compose/Colima, distroless image builds/scans, and Kubernetes/Helm."
+description: "Distroless Go/Python Docker builds, Compose/Colima runtimes, Trivy scans, and minimal OpenTofu modules."
 ---
 
-# Infrastructure, Containers & Kubernetes
+# Infrastructure & Containers
 
-Provision cloud infrastructure, encrypt state and secrets, build and sign container images, and operate local runtimes and Kubernetes clusters.
+Build minimal distroless Go and Python container images, operate local Docker/Compose/Colima runtimes, and manage lean OpenTofu infrastructure.
 
 ## Shared Guardrails
 
-- **Explicit targets**: Pass `--context` and `--namespace` (`--kube-context` for Helm, `--context` for Docker) on every call.
-- Never auto-start daemons or mutate default contexts.
-- **Inspect before mutating**: Validate offline first, check `dot doctor --headroom` before builds, and inspect plans or diffs before applying.
-- **Gate high-impact changes**: Require approval before destroys, IAM or KMS edits, registry pushes, cluster mutations, or spend.
-- **GCP baselines live in `gcloud`**: Pair OpenTofu modules with [data-resilience.tf](../gcloud/references/data-resilience/templates/data-resilience.tf), [edge-lb.tf](../gcloud/references/networking-edge/templates/edge-lb.tf), and [monitoring.tf](../gcloud/references/observability-sre/templates/monitoring.tf).
+- **Explicit targets**: Pass `--context` on Docker commands and explicit `-chdir` / `--project` on OpenTofu calls.
+- **No implicit state**: Never mutate default contexts or auto-start daemons.
+- **Inspect before mutating**: Validate offline first (`trivy config`, `tofu validate`) and review plans before applying.
+- **Check local headroom**: Run `dot doctor --headroom` before heavy builds.
+- **Gate high-impact changes**: Require explicit approval before destroys, IAM or KMS edits, registry pushes, or cloud spend.
 
 ## Task guides
 
 <!-- guides:start -->
 
-- [containerize](references/containerize/GUIDE.md): Build, scan, sign, and verify Python and Go container images with Docker, ko, Trivy, and Cosign.
-- [cosign](references/cosign.md): Sign, attest, and verify OCI @sha256: digests keylessly via Sigstore OIDC.
-- [docker](references/docker.md): Run Docker, Compose, and Colima runtimes, and clean up container artifacts.
-- [kubernetes](references/kubernetes.md): Operate Kubernetes: kubectl, Helm, kustomize, kubeconform, stern, k3d.
-- [opentofu](references/opentofu/GUIDE.md): Manage OpenTofu/Terraform modules, providers, plans, cost diffs, and tests (tofu, tflint, terraform-docs, tftest).
-- [state-encryption](references/state-encryption.md): Configure OpenTofu client-side state/plan encryption with GCP KMS, SOPS YAML/JSON, and age file encryption.
+- [containerize](references/containerize.md): Build, scan, and verify distroless Go and Python container images with Docker Buildx and Trivy.
+- [docker](references/docker.md): Run local Docker, Compose, and macOS Colima runtimes and clean up container artifacts.
+- [opentofu](references/opentofu.md): Manage minimal app-repo or standalone OpenTofu modules, remote state, plans, and mocked tests.
 
 <!-- guides:end -->
 

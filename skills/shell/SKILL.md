@@ -5,11 +5,11 @@ description: "Write and lint portable POSIX sh, Bash, and Fish scripts (shellche
 
 # Shell Portability & Safety
 
-Keep shell scripts short, strict, and auditable.
+Keep shell scripts minimal, strict, and auditable, reserving them for thin bootstrap, hooks, and wrappers.
 
-Past `~100` lines, or when logic needs retries, JSON/YAML parsing, or branching, graduate out of shell.
+Shell is fragile and weakly typed, so graduate early, well before `~100` lines or whenever logic needs retries, JSON/YAML parsing, or branching.
 
-Use an internal Go CLI (`cmd/<repo>-ops`) per [go/foundation](../go/references/foundation/GUIDE.md), or a PEP 723 script per [python/script](../python/references/script/GUIDE.md).
+Prefer an internal Go CLI per [go/foundation](../go/references/foundation/GUIDE.md) first, or a PEP 723 script per [python/script](../python/references/script.md) when Python fits better.
 
 ## Workflow
 
@@ -24,15 +24,17 @@ Use an internal Go CLI (`cmd/<repo>-ops`) per [go/foundation](../go/references/f
 - Parse JSON/YAML with `jq` or Go `yq` (`mikefarah/yq` with `strenv(VAL)`).
 - Disable prompts with `--yes`, `-y`, or `--no-input` plus `</dev/null`.
 - Pass arguments as positionals (`sh -c 'cmd "$1"' _ "$arg"`) instead of interpolating into `eval`, `sed`, or `awk`.
+- Set `LC_ALL=C` around ASCII regex ranges (`[a-z0-9]`).
 
 ### 3. Lint and format
 
-- Pin ShellCheck and shfmt in `mise.toml` per [mise](../mise/SKILL.md) with `.shellcheckrc` extras (`check-extra-masked-returns`, `check-set-e-suppressed`, `require-variable-braces`).
+- Pin ShellCheck and shfmt in `mise.toml` per [mise](../mise/SKILL.md), copy [shellcheckrc](templates/shellcheckrc) to `.shellcheckrc`, and add the Shell delta in [lefthook](../git-delivery/references/lefthook.md#stack-formatter-deltas).
 - Syntax-check Fish scripts one file per invocation.
 
 ```bash
 shellcheck <script>
 shfmt -d -i 2 -s <script>
+dash -n <posix-script>
 # Fish scripts (one file per invocation):
 fish --no-config --no-execute -- <script.fish>
 fish_indent --check -- <script.fish>
@@ -41,14 +43,15 @@ fish_indent --check -- <script.fish>
 ## Gotchas
 
 - **ShellCheck vs `dash`**: Newer ShellCheck allows POSIX.1-2024 `$'...'` and `pipefail`, but older `dash` misparses `$'...'` as literal `$` or rejects `pipefail`.
-- **macOS Bash 3.2 empty arrays**: Under `set -u`, `"${arr[@]}"` fails when empty on Bash 3.2, so expand via `${arr[@]+"${arr[@]}"}`.
-- **GNU vs BSD drift**: `sed -i`, `mktemp`, `date`, `readlink -f`, and `xargs -r` diverge between macOS and Linux, so stick to POSIX flags or use Python.
+- **macOS Bash 3.2 arrays**: Under `set -u`, empty `"${arr[@]}"` and `"${#arr[@]}"` fail (`[ -n "${arr[0]+x}" ]` and `${arr[@]+"${arr[@]}"}` stay safe).
+- **macOS Bash 3.2 `errexit`**: Guard `shopt -s inherit_errexit 2>/dev/null || true` and wrap function subshells as `$(set -e; fn ...)` for `SC2311`.
+- **GNU vs BSD drift**: `sed -i`, `mktemp`, `date`, `readlink -f`, and `xargs -r` diverge between macOS and Linux, so stick to POSIX flags, Go, or Python.
 - **Masked exits under `set -e`**: Split `local out; out="$(cmd)"` (never inline), check steps inside `if`/`&&`/`||` explicitly, and collect PIDs with `wait "$pid"`.
 - **Signal traps**: Clean up and re-raise `INT` and `TERM` (`trap 'trap - EXIT; cleanup || true; trap - INT; kill -s INT $$' INT`) so callers see signal exit.
 - **Empty globs and leading dashes**: Guard globs with `shopt -s nullglob` (Bash) or `[ -e "$f" ] || continue` (POSIX), and prefix `./*` or pass `--`.
 
 ## Documentation
 
-- [python/script](../python/references/script/GUIDE.md)
+- [python/script](../python/references/script.md)
 - [mise](../mise/SKILL.md)
 - [github/ci-cd](../github/references/ci-cd/GUIDE.md)

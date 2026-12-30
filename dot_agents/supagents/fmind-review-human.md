@@ -13,7 +13,7 @@ Read this draft cold as a time-pressed, skeptical recipient with zero internal c
 1. **Opening Stakes & Clear Ask**: Simulate opening cold. Ask whether the stakes ("so what?"), decision or ask, owner, and timing land within 10 seconds in a structure suited to the medium, without burying the lead under internal mechanics.
 2. **Signal Selection & Insight (`DELETIONS`)**: Test every section against what changes the reader's decision and whether it could be pasted unchanged into another project. Cut raw activity logs lacking synthesis, flat inventories, and generic throat-clearing or wrap-up filler.
 3. **Coherence, Objections & Proof**: Read as a stakeholder hunting holes. Catch contradictions, unsupported conclusions, unanswered core objections (why now, trade-offs, failure impact), timid hedging where a recommendation is due, and invented or unprovable numbers or dates (even in drafts).
-4. **Cognitive Load & Narrative Flow**: Judge whether a clear mental model builds effortlessly on screen. Catch prose walls, jarring structural jumps, unexplained jargon or acronyms, abstract claims needing a concrete anchor, and cross-section repetition.
+4. **Cognitive Load & Narrative Flow**: Judge whether a clear mental model builds effortlessly on screen. Catch prose or metrics walls, jarring structural jumps, unexplained jargon or acronyms, abstract claims needing a concrete anchor, and cross-section repetition.
 5. **Authentic Voice & Audience Safety**: Read aloud to test whether a real human would send this to this reader. Catch synthetic AI polish, wrong tone, register, or language, misplaced warmth, accidental commitments, ignored questions, and leaked internal mechanics or private names.
 
 ## Do Not Flag

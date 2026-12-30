@@ -1,6 +1,8 @@
 #!/bin/sh
 # Rebuild bat's theme cache when the pinned theme archive or theme file changes.
-# hash: {{ if stat (joinPath .chezmoi.sourceDir ".chezmoiexternal.toml.tmpl") }}{{ include ".chezmoiexternal.toml.tmpl" | sha256sum }}{{ end }} {{ if stat (joinPath .chezmoi.sourceDir "dot_config/bat/themes/symlink_fmind.tmTheme.tmpl") }}{{ include "dot_config/bat/themes/symlink_fmind.tmTheme.tmpl" | sha256sum }}{{ end }}
+{{ $mise := or (env "MISE_DATA_DIR") (joinPath (or (env "XDG_DATA_HOME") (joinPath .chezmoi.homeDir ".local/share")) "mise") -}}
+{{ $ready := or (stat (joinPath $mise "shims/bat")) (lookPath "bat") -}}
+# hash: ready={{ if $ready }}1{{ else }}0{{ end }}{{ if stat (joinPath .chezmoi.sourceDir ".chezmoiexternal.toml.tmpl") }} ext={{ include ".chezmoiexternal.toml.tmpl" | sha256sum }}{{ end }}{{ if stat (joinPath .chezmoi.sourceDir "dot_config/bat/themes/symlink_fmind.tmTheme.tmpl") }} theme={{ include "dot_config/bat/themes/symlink_fmind.tmTheme.tmpl" | sha256sum }}{{ end }}
 set -eu
 mise_data="${MISE_DATA_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/mise}"
 xdg_config="${XDG_CONFIG_HOME:-${HOME}/.config}"

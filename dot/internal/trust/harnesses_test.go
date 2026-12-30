@@ -55,7 +55,8 @@ func TestAgyProjectHelpersAndPiTrustEdges(t *testing.T) {
 		t.Fatalf("double collision should return ok=false, got (%v, %v)", ok, err)
 	}
 
-	// syncPiTrust rejects non-boolean entries and flips false -> true when applied.
+	// Pi harnessStore rejects non-boolean entries and flips false -> true when applied.
+	piStore := harnessStore{name: "pi", rel: "trust.json", mode: 0o600}
 	piFile := filepath.Join(home, "trust.json")
 	folder := filepath.Join(home, "app")
 	if err := os.MkdirAll(folder, 0o700); err != nil {
@@ -64,15 +65,18 @@ func TestAgyProjectHelpersAndPiTrustEdges(t *testing.T) {
 	if err := os.WriteFile(piFile, []byte(`{"`+folder+`":"yes"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := syncPiTrust(piFile, []string{folder}, home, false); err == nil {
+	if _, _, err := piStore.planAdd(home, []string{folder}); err == nil {
 		t.Fatal("expected non-boolean Pi trust error")
 	}
 	if err := os.WriteFile(piFile, []byte(`{"`+folder+`":false}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	changed, err := syncPiTrust(piFile, []string{folder}, home, true)
-	if err != nil || len(changed) != 1 {
-		t.Fatalf("syncPiTrust false->true = (%v, %v)", changed, err)
+	changed, pw, err := piStore.planAdd(home, []string{folder})
+	if err != nil || len(changed) != 1 || pw == nil {
+		t.Fatalf("piStore.planAdd false->true = (%v, %v, %v)", changed, pw, err)
+	}
+	if err := pw.apply(home); err != nil {
+		t.Fatalf("apply Pi trust write: %v", err)
 	}
 	data, err := os.ReadFile(piFile)
 	if err != nil || !strings.Contains(string(data), "true") {
@@ -93,12 +97,13 @@ func TestAgyProjectHelpersAndPiTrustEdges(t *testing.T) {
 		t.Fatal("expected non-object resource item error")
 	}
 
-	// syncTrustedList rejects non-array value.
+	// Array harnessStore rejects non-array value.
+	agyStore := harnessStore{name: "agy", rel: "bad-list.json", arrayKey: "trustedWorkspaces"}
 	badList := filepath.Join(home, "bad-list.json")
 	if err := os.WriteFile(badList, []byte(`{"trustedWorkspaces":"nope"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := syncTrustedList(badList, "trustedWorkspaces", []string{folder}, home, false, false); err == nil {
+	if _, _, err := agyStore.planAdd(home, []string{folder}); err == nil {
 		t.Fatal("expected non-array trustedWorkspaces error")
 	}
 

@@ -1,55 +1,40 @@
 ---
 name: testing
-description: "Write Go tests with testing stdlib, go-cmp, gotestsum, -race, testing/synctest, fuzzing, and black-box acceptance suites."
+description: "Write Go tests and benchmarks with testing stdlib, go-cmp, -race, synctest, fuzzing, benchstat, and pprof."
 ---
 
-# Go Testing & Black-Box Acceptance
+# Go Testing, Benchmarks & Profiling
 
-Apply [engineering/testing](../../engineering/references/testing.md) for red-green-refactor, characterization, frozen tests, diff audits, and the proof ladder.
+Apply [engineering/craft](../../engineering/references/craft.md#testing-discipline--proof-ladder) for real collaborators, literal expectations, and the proof ladder.
 
-## Test Layers and Workflow
+## Unit, Concurrency & Fuzz Tests
 
-- **External `_test` packages first**: Prefer `package <pkg>_test` to test public contracts, reserving internal `package <pkg>` tests for small private algorithms.
+- **External `_test` packages first**: Prefer `package <pkg>_test` for public contracts, reserving internal `package <pkg>` tests for small private algorithms.
 - **Modern `testing` helpers**: Use `t.Parallel()`, `t.TempDir()`, `t.Chdir()`, `t.Setenv()`, `t.Cleanup()`, `t.Context()`, `t.Output()`, and `t.ArtifactDir()`.
-- **Artifact and output capture**: Use `t.Output()` for test-scoped `slog` diagnostics and `t.ArtifactDir()` to keep failure artifacts under `go test -artifacts`.
-- **Deterministic clocks (`testing/synctest`)**: Test timers, retries, and cancellation inside `synctest.Test` with `t.Context()` instead of `time.Sleep()`.
-- **Work counters over wall-clock gates**: Assert deterministic counters or `testing.B` benchmarks instead of fixed duration budgets under `-race`.
+- **Deterministic clocks**: Run timer, retry, and cancellation tests inside `synctest.Test` with `synctest.Sleep` and `t.Context()`.
+- **Assertions**: Use `google/go-cmp` (`cmp.Diff(want, got)`) in `_test.go` only (never runtime code), or stdlib `slices.Equal`/`maps.Equal` in zero-dep public libraries.
+- **Real collaborators**: Use real `os.Root`, temp SQLite DBs, `httptest.NewTestServer(t, handler)` (in-memory, `synctest`-safe), or `httptest.NewServer` for TCP sockets.
+- **Table-driven tests and fuzzing**: Name `t.Run(tc.name, ...)` rows across happy, boundary, and error paths, committing crash inputs under `testdata/fuzz/`.
+- **Acceptance recipes**: Compile CLIs into `t.TempDir()` and test HTTP APIs via `httptest` on `/health`, errors, and headers.
+- **Workers and specs**: Test workers via deterministic cancel/idempotency suites, with optional living specs via [go-claims](https://github.com/fmind/go-claims).
+- **Reproduce flakes**: Never hide flakes with sleeps or retries. Re-run concurrent suites with `-race -count=5 -shuffle=on`.
 
 ```bash
-gotestsum --format pkgname --format-hide-empty-pkg -- -race -count=1 -shuffle=on ./...
+go test -race -count=1 -shuffle=on -cover ./...
 go test -race -count=1 -run TestName ./pkg
 go test -race -count=5 -shuffle=on ./pkg
 go test -fuzz=FuzzParse -fuzztime=30s ./...
 ```
 
-## Assertions, Collaborators, and Fuzzing
+## Benchmarks & Profiling
 
-- **Stdlib `testing` + `google/go-cmp`**: Use `cmp.Diff(want, got)` in `_test.go` only (apps/CLIs, never runtime code), formatting `Func(%v) mismatch (-want +got):\n%s`.
-- **Zero-dep public libraries**: Prefer `slices.Equal`, `maps.Equal`, and `reflect.DeepEqual` over `go-cmp` or `testify` so downstream `go.mod` graphs stay minimal.
-- **Fakes and real collaborators**: Use lightweight fakes, real `os.Root`, temp SQLite DBs, and `httptest.NewServer` (Beyoncé Rule per [SWE at Google](https://abseil.io/resources/swe-book)).
-- **Table-driven tests and fuzzing**: Name `t.Run(tc.name, ...)` rows across happy, boundary, and error paths, committing crash inputs under `testdata/fuzz/` for replay.
-- **CI output and flakes**: Pass `--junitfile tmp/junit.xml` when needed, and never silence flakes with retries or sleeps.
+- **Micro-benchmarks**: Use `for b.Loop()` with `-benchmem` and compare `-count=10` runs statistically with `benchstat`.
+- **External benchmarks**: Use [http-probing](../../engineering/references/http-probing.md) for CLI `hyperfine` and HTTP `oha`.
+- **Profiles**: Capture CPU (`-cpuprofile=cpu.prof`) and heap (`-memprofile=mem.prof`) profiles.
+- **Safe `pprof`**: Keep `net/http/pprof` strictly on loopback or authenticated admin ports.
 
-## Black-Box Acceptance and `go-claims`
-
-- **CLIs**: Build into `t.TempDir()`, run via `exec.CommandContext` with clean `cmd.Env`, and assert stdout, stderr, exit code, and disk effects.
-- **CLI coverage**: Use `dot tool go covcheck` only in `~/brain/*`, and `tools/covcheck` or `go tool uai covcheck --claims` in standalone repos.
-- **Architecture boundaries (`architecture_test.go`)**: Enforce package layering with a stdlib `go/parser` import-DAG test (`TestPackageImportDAG`) and zero deps.
-- **HTTP and Web UIs**: Mount `NewHandler(...)` behind `httptest.NewServer` or `NewRecorder` to verify RFC 9457, `CrossOriginProtection`, HTML, and `/static/` headers.
-- **MCP servers**: Test in-process via `mcp.NewInMemoryTransports()` and over a real stdio child via `mcp.CommandTransport`.
-- **Databases**: Test real `modernc.org/sqlite` temp files (reopen and WAL contention), gating Postgres `testcontainers-go` tests behind `//go:build integration`.
-- **Living context**: Hand-author `claims/CONTEXT.md` matching [spec](../../docs/references/spec/GUIDE.md), pairing happy paths with refusal and malformed-input literals.
-- **`go-claims` wiring**: Add `claim_<domain>_test.go` in `package <pkg>_test` using `claims.Module`, `claims.Spec`, `claims.Todo`, and `claims.Mask`.
-- **Claim test isolation**: Call `c.*` instead of outer `t.*` so `Todo` isolation and `<tmp>/` scrubbing work cleanly.
-
-```toml
-[tasks.claims]
-description = "Regenerate living specifications under claims/"
-env.TZ = "UTC"
-run = "go tool go-claims generate -race ./..."
-
-[tasks.test]
-description = "Run offline tests and verify claims/ drift in one pass"
-env.TZ = "UTC"
-run = "gotestsum --format pkgname --format-hide-empty-pkg --raw-command -- go tool go-claims check -test-json -race ./... -- -shuffle=on"
+```bash
+go test -run='^$' -bench=. -benchmem -count=10 ./... > old.txt
+go run golang.org/x/perf/cmd/benchstat@latest old.txt new.txt
+go tool pprof -top -cum mem.prof
 ```
