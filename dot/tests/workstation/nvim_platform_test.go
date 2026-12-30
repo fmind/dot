@@ -58,7 +58,7 @@ for _, tc in ipairs(cases) do
   end
   dofile(vim.env.OPTIONS_CONFIG)
   assert(vim.g.clipboard == nil, tc.name .. ": configuration overrode the native clipboard provider")
-  if tc.platform == "linux" and vim.fn.has("linux") == 1 then
+  if tc.platform == "linux" and orig_has("linux") == 1 then
     assert(vim.fn["provider#clipboard#Executable"]() == "wl-copy", tc.name .. ": Wayland provider was lost")
   end
 end

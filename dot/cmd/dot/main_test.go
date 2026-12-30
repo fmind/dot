@@ -144,14 +144,24 @@ func TestDotBinaryContracts(t *testing.T) {
 	if err := sigCmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	if err := fifo.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	var ready [2]byte
-	if _, err := io.ReadFull(fifo, ready[:]); err != nil {
+	readDone := make(chan error, 1)
+	go func() {
+		var ready [2]byte
+		_, rerr := io.ReadFull(fifo, ready[:])
+		readDone <- rerr
+	}()
+	select {
+	case rerr := <-readDone:
+		if rerr != nil {
+			_ = sigCmd.Process.Kill()
+			_ = sigCmd.Wait()
+			t.Fatalf("blocking stub never started: %v", rerr)
+		}
+	case <-time.After(5 * time.Second):
+		_ = fifo.Close()
 		_ = sigCmd.Process.Kill()
 		_ = sigCmd.Wait()
-		t.Fatalf("blocking stub never started: %v", err)
+		t.Fatal("blocking stub never started: timed out waiting for fifo")
 	}
 	if err := sigCmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
