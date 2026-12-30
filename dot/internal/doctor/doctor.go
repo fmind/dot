@@ -76,7 +76,7 @@ func buildDoctorTasks(s *app.State, cfg config.Config, home, src string, hasChez
 		}
 		return append(out, gs), nil
 	})
-	add("sync", func(c context.Context) ([]CheckResult, error) { return syncResults(c, home, src, s.Getenv) })
+	add("sync", func(c context.Context) ([]CheckResult, error) { return syncResults(c, s, home, src, hasChezmoi) })
 	add("systemd", func(c context.Context) ([]CheckResult, error) { return systemdResults(c, s) })
 	add("docker", func(c context.Context) ([]CheckResult, error) { return dockerResults(c, s) })
 	add("resources", func(_ context.Context) ([]CheckResult, error) {
@@ -89,7 +89,7 @@ func buildDoctorTasks(s *app.State, cfg config.Config, home, src string, hasChez
 		}
 		return disk, nil
 	})
-	add("tools", func(c context.Context) ([]CheckResult, error) { return toolResults(c, s, src, deep) })
+	add("tools", func(c context.Context) ([]CheckResult, error) { return toolResults(c, s, home, src, deep) })
 	add("install", func(c context.Context) ([]CheckResult, error) { return installResults(c, s, home, src, hasChezmoi) })
 	add("agents", func(c context.Context) ([]CheckResult, error) {
 		names := []string{"agy", "copilot", "pi"}

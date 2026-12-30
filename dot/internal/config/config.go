@@ -412,10 +412,19 @@ func validateReviewConfig(cfg *ReviewConfig, overrides map[string]bool) error {
 	if !IsValidReviewHarness(cfg.Harness) {
 		return &ValidationError{Path: []string{"review", "harness"}, Reason: "must be one of agy, pi, copilot"}
 	}
-	if !IsValidReviewModel(cfg.Model) {
+	isAgy := cfg.Harness == DefaultReviewHarness
+	if !isAgy {
+		if !overrides["review.model"] {
+			cfg.Model = ""
+		}
+		if !overrides["review.effort"] {
+			cfg.Effort = ""
+		}
+	}
+	if (isAgy || overrides["review.model"]) && !IsValidReviewModel(cfg.Model) {
 		return &ValidationError{Path: []string{"review", "model"}, Reason: "must be a non-empty model name without leading '-' or control characters"}
 	}
-	hasSuffix := HasModelEffortSuffix(cfg.Model)
+	hasSuffix := cfg.Model != "" && HasModelEffortSuffix(cfg.Model)
 	if hasSuffix && overrides["review.effort"] {
 		return &ValidationError{Path: []string{"review", "effort"}, Reason: "cannot be set when review.model has an effort suffix"}
 	}
@@ -425,7 +434,7 @@ func validateReviewConfig(cfg *ReviewConfig, overrides map[string]bool) error {
 	if cfg.Effort != "" && !IsValidReviewEffort(cfg.Effort) {
 		return &ValidationError{Path: []string{"review", "effort"}, Reason: "must be one of none, low, medium, high, xhigh, max"}
 	}
-	if cfg.Effort == "" && !hasSuffix {
+	if (isAgy || overrides["review.effort"]) && cfg.Effort == "" && !hasSuffix {
 		return &ValidationError{Path: []string{"review", "effort"}, Reason: "must not be empty unless review.model has an effort suffix"}
 	}
 	canon, _, err := ParseReviewTimeout(cfg.Timeout)

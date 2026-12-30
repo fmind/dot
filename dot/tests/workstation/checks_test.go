@@ -14,7 +14,6 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/fmind/dot/dot/internal/configsync"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -284,58 +283,52 @@ func TestShellScriptsAndTemplates(t *testing.T) {
 	}
 }
 
-func TestShellYAMLBlocks(t *testing.T) {
+func TestShellModifyTemplates(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	scBin := testkit.RequireNativeBinary(t, "shellcheck")
-	shellPath := filepath.Join(root, "configs", "shell.yaml")
-	entries, err := configsync.LoadShellSpecs(shellPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	chezmoiBin := testkit.RequireNativeBinary(t, "chezmoi")
 	rcfile := filepath.Join(root, "dot_config", "shellcheckrc")
 	tmp := t.TempDir()
-	labels := make(map[string]string, len(entries))
-	remap := func(s string) string {
-		for p, lbl := range labels {
-			s = strings.ReplaceAll(s, p, lbl)
-		}
-		return s
+	src := filepath.Join(tmp, "src")
+	dest := filepath.Join(tmp, "dest")
+	if err := os.MkdirAll(filepath.Join(src, ".chezmoitemplates"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	var bashFiles []string
-	for idx, entry := range entries {
-		isSH := entry.Target != "~/.bashrc"
-		stem := strings.ReplaceAll(strings.TrimLeft(strings.TrimPrefix(entry.Target, "~/"), "."), "/", "_")
-		ext := ".bash"
-		if isSH {
-			ext = ".sh"
-		}
-		out := filepath.Join(tmp, fmt.Sprintf("%02d_%s%s", idx, stem, ext))
-		labels[out] = "configs/shell.yaml (" + entry.Target + ")"
-		var buf strings.Builder
-		for i, b := range entry.Blocks {
-			if i > 0 {
-				buf.WriteByte('\n')
-			}
-			buf.WriteString(b.Body)
-		}
-		if err := os.WriteFile(out, []byte(buf.String()), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if isSH {
-			res := testkit.Run(t, testkit.RunOpts{Timeout: 30 * time.Second}, scBin, "--format=gcc", "--rcfile", rcfile, "--shell=sh", out)
-			if res.ExitCode != 0 {
-				t.Fatalf("shellcheck %s failed (%d):\n%s\n%s", labels[out], res.ExitCode, remap(res.Stdout), remap(res.Stderr))
-			}
-		} else {
-			bashFiles = append(bashFiles, out)
-		}
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if len(bashFiles) > 0 {
-		args := append([]string{"--format=gcc", "--rcfile", rcfile}, bashFiles...)
-		res := testkit.Run(t, testkit.RunOpts{Timeout: 30 * time.Second}, scBin, args...)
+	testkit.CopyFile(t, filepath.Join(root, ".chezmoitemplates/shell-blocks.tmpl"), filepath.Join(src, ".chezmoitemplates/shell-blocks.tmpl"))
+	targets := []struct {
+		srcName  string
+		destName string
+		shell    string
+	}{
+		{"modify_dot_bashrc", ".bashrc", "bash"},
+		{"modify_dot_profile", ".profile", "sh"},
+		{"modify_dot_zprofile", ".zprofile", "sh"},
+		{"modify_dot_zshrc", ".zshrc", "sh"},
+	}
+	for _, tc := range targets {
+		testkit.CopyFile(t, filepath.Join(root, tc.srcName), filepath.Join(src, tc.srcName))
+	}
+	cfg := filepath.Join(tmp, "chezmoi.toml")
+	if err := os.WriteFile(cfg, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(tmp, "state.boltdb")
+	env := []string{"HOME=" + dest, "PATH=" + os.Getenv("PATH")}
+	applyRes := testkit.Run(t, testkit.RunOpts{Env: env, Timeout: 30 * time.Second},
+		chezmoiBin, "apply", "--force", "--source", src, "--destination", dest, "--config", cfg, "--persistent-state", state)
+	if applyRes.ExitCode != 0 {
+		t.Fatalf("chezmoi apply shell templates failed (%d):\n%s\n%s", applyRes.ExitCode, applyRes.Stdout, applyRes.Stderr)
+	}
+	for _, tc := range targets {
+		out := filepath.Join(dest, tc.destName)
+		res := testkit.Run(t, testkit.RunOpts{Timeout: 30 * time.Second},
+			scBin, "--format=gcc", "--rcfile", rcfile, "--shell="+tc.shell, out)
 		if res.ExitCode != 0 {
-			t.Fatalf("shellcheck configs/shell.yaml failed (%d):\n%s\n%s", res.ExitCode, remap(res.Stdout), remap(res.Stderr))
+			t.Fatalf("shellcheck %s (%s) failed (%d):\n%s\n%s", tc.srcName, tc.destName, res.ExitCode, res.Stdout, res.Stderr)
 		}
 	}
 }

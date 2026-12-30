@@ -1,11 +1,11 @@
 ---
 name: dot-cli
-description: "Operate workstation dot CLI: repo checks, doctor, login, secrets, trust, sync, context budgets, and timers."
+description: "Operate workstation dot CLI: repo checks, doctor, login, trust, gws, context budgets, and timers."
 ---
 
 # Dot CLI
 
-Use `dot` for workstation checks, provider login, scoped secrets, folder trust, headless reviews, context budgets, `dot tool` helpers, and local schedulers.
+Use `dot` for workstation checks, provider login, folder trust, headless reviews, context budgets, `dot gws` helpers, and local schedulers.
 
 Installed `dot --help` owns exact subcommands and flags, and native CLIs own stored credentials.
 

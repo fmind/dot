@@ -17,6 +17,31 @@ import (
 	"github.com/fmind/dot/dot/internal/report"
 )
 
+const (
+	metaAlwaysJSON              = "always_json"
+	metaStopPrescanAtPositional = "stop_prescan_at_positional"
+)
+
+func alwaysJSONMeta() map[string]any {
+	return map[string]any{metaAlwaysJSON: true}
+}
+
+func visibleSubcommands(cmds []*cli.Command) []*cli.Command {
+	var out []*cli.Command
+	for _, c := range cmds {
+		if c.Hidden || c.Name == "help" {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func isLocalFlag(f cli.Flag) bool {
+	lf, ok := f.(cli.LocalFlag)
+	return ok && lf.IsLocal()
+}
+
 func noArgs(c *cli.Command, hint string) error {
 	if c.Args().Len() == 0 {
 		return nil

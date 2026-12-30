@@ -15,7 +15,6 @@ import (
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/miseutil"
-	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
@@ -39,18 +38,42 @@ var (
 
 var baseDoctorTools = []string{"agy", "file", "git", "mise"}
 
-func resolveDoctorTools(src string) []string {
-	if src == "" {
-		return policy.DoctorTools
+func deployedMiseConfigPath(home string, getenv func(string) string) string {
+	if fsx.IsRealHomeWith(home, getenv) && getenv != nil {
+		if cfg := strings.TrimSpace(getenv("MISE_GLOBAL_CONFIG_FILE")); cfg != "" {
+			return fsx.ExpandPath(cfg, home)
+		}
+		if cfgDir := strings.TrimSpace(getenv("MISE_CONFIG_DIR")); cfgDir != "" {
+			return filepath.Join(fsx.ExpandPath(cfgDir, home), "config.toml")
+		}
+		if xdg := strings.TrimSpace(getenv("XDG_CONFIG_HOME")); xdg != "" && filepath.IsAbs(xdg) {
+			return filepath.Join(xdg, "mise", "config.toml")
+		}
 	}
-	raw, err := fsx.ReadRootFile(src, filepath.Join("dot_config", "mise", "config.toml"))
-	if err != nil {
-		return policy.DoctorTools
+	return filepath.Join(home, ".config", "mise", "config.toml")
+}
+
+func loadMiseTools(home, src string, getenv func(string) string) []string {
+	if home != "" {
+		cfgPath := deployedMiseConfigPath(home, getenv)
+		if raw, err := fsx.ReadRegularFollowingSafe(cfgPath, "mise config", 1<<20); err == nil {
+			if fromMise, perr := miseutil.GlobalToolBinaries(raw, runtime.GOOS); perr == nil && len(fromMise) > 0 {
+				return fromMise
+			}
+		}
 	}
-	fromMise, err := miseutil.GlobalToolBinaries(raw, runtime.GOOS)
-	if err != nil || len(fromMise) == 0 {
-		return policy.DoctorTools
+	if src != "" {
+		if raw, err := fsx.ReadRootFile(src, filepath.Join("dot_config", "mise", "config.toml")); err == nil {
+			if fromMise, perr := miseutil.GlobalToolBinaries(raw, runtime.GOOS); perr == nil && len(fromMise) > 0 {
+				return fromMise
+			}
+		}
 	}
+	return nil
+}
+
+func resolveDoctorTools(home, src string, getenv func(string) string) []string {
+	fromMise := loadMiseTools(home, src, getenv)
 	merged := make([]string, 0, len(fromMise)+len(baseDoctorTools))
 	merged = append(merged, fromMise...)
 	merged = append(merged, baseDoctorTools...)
@@ -145,8 +168,8 @@ func checkSingleTool(ctx context.Context, s *app.State, tool, resolvedMiseBin, m
 	return CheckResult{Name: tool, Status: "fail", Details: "capability probe failed" + suffix, Path: p, Condition: "broken"}, nil
 }
 
-func toolResults(ctx context.Context, s *app.State, src string, deep bool) ([]CheckResult, error) {
-	tools := resolveDoctorTools(src)
+func toolResults(ctx context.Context, s *app.State, home, src string, deep bool) ([]CheckResult, error) {
+	tools := resolveDoctorTools(home, src, s.Getenv)
 	if !deep {
 		out := make([]CheckResult, len(tools))
 		for i, tool := range tools {
@@ -154,7 +177,6 @@ func toolResults(ctx context.Context, s *app.State, src string, deep bool) ([]Ch
 		}
 		return out, nil
 	}
-	home, _ := s.ResolveHome()
 	shimsDir := fsx.EvalReal(miseutil.ShimsDir(home, s.Getenv))
 	miseBin, misePath, err := resolveMiseBinPaths(ctx, s, home)
 	if err != nil {

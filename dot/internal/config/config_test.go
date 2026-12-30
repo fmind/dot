@@ -308,6 +308,22 @@ func TestReviewConfigValidationAndEffortSuffixSemantics(t *testing.T) {
 		t.Fatalf("expected review overrides recorded, got %+v", custom.Overrides)
 	}
 
+	// Non-agy harness without explicit model/effort leaves them empty (harness default) instead of leaking agy defaults.
+	piDef, err := config.LoadInHome(write("pi_def", "review:\n  harness: pi\n"), home)
+	if err != nil {
+		t.Fatalf("pi default load: %v", err)
+	}
+	if diff := cmp.Diff(config.ReviewConfig{Harness: "pi", Model: "", Effort: "", Timeout: "20m"}, piDef.Config.Review); diff != "" {
+		t.Fatalf("pi default review diff:\n%s", diff)
+	}
+	copilotExplicit, err := config.LoadInHome(write("copilot_explicit", "review:\n  harness: copilot\n  model: gpt-5\n  effort: max\n"), home)
+	if err != nil {
+		t.Fatalf("copilot explicit load: %v", err)
+	}
+	if diff := cmp.Diff(config.ReviewConfig{Harness: "copilot", Model: "gpt-5", Effort: "max", Timeout: "20m"}, copilotExplicit.Config.Review); diff != "" {
+		t.Fatalf("copilot explicit review diff:\n%s", diff)
+	}
+
 	badCases := []struct {
 		name string
 		body string

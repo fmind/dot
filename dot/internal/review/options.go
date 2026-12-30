@@ -174,9 +174,6 @@ func validateOptionsShared(opts Options, requireDefaults bool) (Options, time.Du
 		if opts.Model != "" && config.HasModelEffortSuffix(opts.Model) {
 			return opts, 0, errs.NewUsage("cannot combine --effort with effort-suffixed --model " + opts.Model)
 		}
-		if opts.Harness == "copilot" && (opts.Effort == "none" || opts.Effort == "max") {
-			return opts, 0, errs.NewUsage("copilot --effort must be low, medium, high, or xhigh")
-		}
 	} else if requireDefaults && isAgy && !config.HasModelEffortSuffix(opts.Model) {
 		opts.Effort = config.DefaultReviewEffort
 	}
@@ -224,16 +221,18 @@ func validateCLIFlags(opts Options) error {
 }
 
 func applyReviewConfig(opts Options, cfg config.ReviewConfig) Options {
-	if strings.TrimSpace(opts.Harness) == "" {
-		opts.Harness = cfg.Harness
+	cfgHarness := strings.ToLower(strings.TrimSpace(cfg.Harness))
+	if cfgHarness == "" {
+		cfgHarness = config.DefaultReviewHarness
 	}
 	if strings.TrimSpace(opts.Harness) == "" {
-		opts.Harness = config.DefaultReviewHarness
+		opts.Harness = cfgHarness
 	}
+	opts.Harness = strings.ToLower(strings.TrimSpace(opts.Harness))
 	if strings.TrimSpace(opts.Timeout) == "" {
 		opts.Timeout = cfg.Timeout
 	}
-	if !strings.EqualFold(strings.TrimSpace(opts.Harness), "agy") {
+	if opts.Harness != cfgHarness {
 		return opts
 	}
 	cliModel := strings.TrimSpace(opts.Model)
@@ -257,7 +256,9 @@ func applyReviewConfig(opts Options, cfg config.ReviewConfig) Options {
 		opts.Effort = cfg.Effort
 		return opts
 	}
-	opts.Effort = config.DefaultReviewEffort
+	if opts.Harness == config.DefaultReviewHarness {
+		opts.Effort = config.DefaultReviewEffort
+	}
 	return opts
 }
 

@@ -94,17 +94,17 @@ func TestPluginsRunsLiveInteractiveInit(t *testing.T) {
 	tmp := t.TempDir()
 	binDir := filepath.Join(tmp, "bin")
 	calls := filepath.Join(tmp, "calls")
-	for _, name := range []string{"mise", "fzf", "atuin", "starship", "zoxide"} {
+	for _, name := range []string{"mise", "fzf", "atuin", "starship", "zoxide", "carapace"} {
 		script := fmt.Sprintf("#!/bin/sh\nprintf \"%%s %%s\\n\" %q \"$*\" >> \"$PLUGIN_TEST_CALLS\"\nprintf \"set -g stub_%s live\\n\"\n", name, name)
 		testkit.WriteExecutable(t, filepath.Join(binDir, name), script, 0o755)
 	}
 	env := cleanFishEnv(t, tmp, "PLUGIN_TEST_CALLS="+calls, "ZELLIJ=0")
-	cmd := fmt.Sprintf("set -gx PATH %q $PATH; source dot_config/fish/config.fish; printf \"mise=%%s atuin=%%s fzf=%%s starship=%%s zoxide=%%s\\n\" \"$stub_mise\" \"$stub_atuin\" \"$stub_fzf\" \"$stub_starship\" \"$stub_zoxide\"", binDir)
+	cmd := fmt.Sprintf("set -gx PATH %q $PATH; source dot_config/fish/config.fish; printf \"mise=%%s atuin=%%s fzf=%%s starship=%%s zoxide=%%s carapace=%%s\\n\" \"$stub_mise\" \"$stub_atuin\" \"$stub_fzf\" \"$stub_starship\" \"$stub_zoxide\" \"$stub_carapace\"", binDir)
 	res := runFishNoCfg(t, cmd, fishOpts{env: env, interactive: true, timeout: 30 * time.Second})
 	if res.ExitCode != 0 || res.Stderr != "" {
 		t.Fatalf("plugins init failed: %+v", res)
 	}
-	if strings.TrimSpace(res.Stdout) != "mise=live atuin=live fzf=live starship=live zoxide=live" {
+	if strings.TrimSpace(res.Stdout) != "mise=live atuin=live fzf=live starship=live zoxide=live carapace=live" {
 		t.Fatalf("stdout = %q", res.Stdout)
 	}
 	wantCalls := []string{
@@ -113,6 +113,7 @@ func TestPluginsRunsLiveInteractiveInit(t *testing.T) {
 		"atuin init fish",
 		"starship init fish --print-full-init",
 		"zoxide init fish",
+		"carapace _carapace fish",
 	}
 	if diff := cmp.Diff(wantCalls, readFileLines(t, calls)); diff != "" {
 		t.Fatalf("calls mismatch (-want +got):\n%s", diff)
@@ -120,7 +121,7 @@ func TestPluginsRunsLiveInteractiveInit(t *testing.T) {
 
 	emptyHome := filepath.Join(tmp, "empty")
 	emptyBin := filepath.Join(tmp, "empty-bin")
-	for _, name := range []string{"mise", "fzf", "atuin", "starship", "zoxide"} {
+	for _, name := range []string{"mise", "fzf", "atuin", "starship", "zoxide", "carapace"} {
 		testkit.WriteExecutable(t, filepath.Join(emptyBin, name), "#!/bin/sh\nexit 0\n", 0o755)
 	}
 	emptyRes := runFishNoCfg(t, fmt.Sprintf("set -gx PATH %q $PATH; source dot_config/fish/config.fish", emptyBin), fishOpts{

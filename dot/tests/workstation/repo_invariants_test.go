@@ -1,7 +1,6 @@
 package workstation_test
 
 import (
-	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -76,62 +75,153 @@ func TestGlobalUVConfigDoesNotPoisonProjectLockfiles(t *testing.T) {
 	}
 }
 
-func TestRepositorySkillsSyncDirectlyWithoutChezmoiLinkTemplates(t *testing.T) {
+func TestRepositorySkillsSyncViaOnchangeHook(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	matches, err := filepath.Glob(filepath.Join(root, "skills", "*", "SKILL.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	packages := make(map[string]bool, len(matches))
+	packages := make([]string, 0, len(matches))
 	for _, m := range matches {
-		packages[filepath.Base(filepath.Dir(m))] = true
+		packages = append(packages, filepath.Base(filepath.Dir(m)))
 	}
+	slices.Sort(packages)
 	if len(packages) == 0 {
 		t.Fatal("expected at least one skill package")
 	}
-	dot := testkit.DotBinary(t)
-	res := testkit.Run(t, testkit.RunOpts{
-		Env: []string{"HOME=" + t.TempDir(), "PATH=/usr/bin:/bin", "NO_COLOR=1"},
-	}, dot, "sync", "--source", root, "--check", "--json")
-	if res.ExitCode != 0 && res.ExitCode != 1 {
-		t.Fatalf("dot sync --check --json exit %d: %s", res.ExitCode, res.Stderr)
+
+	tmp := testkit.RealTempDir(t)
+	home := filepath.Join(tmp, "home")
+	src := filepath.Join(tmp, "source")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	var payload struct {
-		Results []struct {
-			Target string `json:"target"`
-		} `json:"results"`
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if err := json.Unmarshal([]byte(res.Stdout), &payload); err != nil {
-		t.Fatalf("decode dot sync --check --json: %v\nstdout: %s", err, res.Stdout)
-	}
-	skillSpecs := make(map[string]bool)
-	for _, item := range payload.Results {
-		const marker = "/.agents/skills/"
-		_, after, ok := strings.Cut(filepath.ToSlash(item.Target), marker)
-		if !ok || after == "" || strings.Contains(after, "/") {
-			continue
+	// Mirror the real skills catalog layout in an isolated source dir and add a retired link + foreign/local entries.
+	for _, name := range packages {
+		p := filepath.Join(src, "skills", name, "SKILL.md")
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
 		}
-		skillSpecs[after] = true
+		if err := os.WriteFile(p, []byte("---\nname: "+name+"\n---\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if diff := cmp.Diff(packages, skillSpecs); diff != "" {
-		t.Fatalf("skill specs mismatch (-want +got):\n%s", diff)
+	testkit.CopyFile(t, filepath.Join(root, "run_onchange_after_skill-links.sh.tmpl"), filepath.Join(src, "run_onchange_after_skill-links.sh.tmpl"))
+	if err := os.WriteFile(filepath.Join(src, ".chezmoiignore"), []byte("skills\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	catalog := filepath.Join(home, ".agents/skills")
+	if err := os.MkdirAll(filepath.Join(catalog, "local-custom"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	retiredLink := filepath.Join(catalog, "retired-skill")
+	if err := os.Symlink(filepath.Join(src, "skills", "retired-skill"), retiredLink); err != nil {
+		t.Fatal(err)
+	}
+	foreignTarget := filepath.Join(tmp, "foreign-skill")
+	if err := os.MkdirAll(foreignTarget, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	foreignLink := filepath.Join(catalog, "foreign-skill")
+	if err := os.Symlink(foreignTarget, foreignLink); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := filepath.Join(tmp, "chezmoi.toml")
+	if err := os.WriteFile(cfg, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(tmp, "state.boltdb")
+	env := []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+	testkit.RunChezmoi(t, src, cfg, "", env, "apply", "--force", "--destination", home, "--persistent-state", state)
+
+	for _, name := range packages {
+		got, err := os.Readlink(filepath.Join(catalog, name))
+		if err != nil {
+			t.Fatalf("missing skill link %s: %v", name, err)
+		}
+		if want := filepath.Join(src, "skills", name); got != want {
+			t.Fatalf("skill link %s -> %q, want %q", name, got, want)
+		}
+	}
+	if _, err := os.Lstat(retiredLink); err == nil {
+		t.Fatal("retired checkout skill link should have been pruned")
+	}
+	if got, err := os.Readlink(foreignLink); err != nil || got != foreignTarget {
+		t.Fatalf("foreign skill link disturbed: target=%q err=%v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(catalog, "local-custom")); err != nil {
+		t.Fatalf("local-custom skill directory disturbed: %v", err)
+	}
+	if got, err := os.Readlink(filepath.Join(home, ".gemini/config/skills")); err != nil || got != "../../.agents/skills" {
+		t.Fatalf("host ~/.gemini/config/skills -> %q (err=%v), want ../../.agents/skills", got, err)
+	}
+
+	// Removing a link triggers onchange recovery on the next apply.
+	if err := os.Remove(filepath.Join(catalog, packages[0])); err != nil {
+		t.Fatal(err)
+	}
+	testkit.RunChezmoi(t, src, cfg, "", env, "apply", "--force", "--destination", home, "--persistent-state", state)
+	if got, err := os.Readlink(filepath.Join(catalog, packages[0])); err != nil || got != filepath.Join(src, "skills", packages[0]) {
+		t.Fatalf("skill link %s did not recover on rerun: target=%q err=%v", packages[0], got, err)
 	}
 }
 
 func TestDotGolangciMatchesTemplate(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	tmplBytes, err := os.ReadFile(filepath.Join(root, "skills/go/templates/golangci.yml"))
-	if err != nil {
-		t.Fatal(err)
+	tmplCfg := testkit.ReadYAMLMap(t, filepath.Join(root, "skills/go/templates/golangci.yml"))
+	dotCfg := testkit.ReadYAMLMap(t, filepath.Join(root, "dot/.golangci.yml"))
+
+	// Normalize intentional dot-only extensions (testkit/yamlx exclusions, dot-* depguard layer rules, yamlx forbidigo rule).
+	linters, _ := dotCfg["linters"].(map[string]any)
+	exclusions, _ := linters["exclusions"].(map[string]any)
+	if rules, ok := exclusions["rules"].([]any); ok {
+		var kept []any
+		for _, raw := range rules {
+			r, _ := raw.(map[string]any)
+			if r["path"] == "(_test\\.go|internal/testkit/)" {
+				r["path"] = "_test\\.go"
+				kept = append(kept, r)
+				continue
+			}
+			if r["text"] == "internal/yamlx" {
+				continue
+			}
+			kept = append(kept, r)
+		}
+		exclusions["rules"] = kept
 	}
-	dotBytes, err := os.ReadFile(filepath.Join(root, "dot/.golangci.yml"))
-	if err != nil {
-		t.Fatal(err)
+	settings, _ := linters["settings"].(map[string]any)
+	if dg, ok := settings["depguard"].(map[string]any); ok {
+		if dgRules, ok := dg["rules"].(map[string]any); ok {
+			for k := range dgRules {
+				if strings.HasPrefix(k, "dot-") {
+					delete(dgRules, k)
+				}
+			}
+		}
 	}
-	want := strings.Replace(string(tmplBytes), "- path: _test\\.go\n", "- path: (_test\\.go|internal/testkit/)\n", 1)
-	if diff := cmp.Diff(want, string(dotBytes)); diff != "" {
+	if fb, ok := settings["forbidigo"].(map[string]any); ok {
+		if forbids, ok := fb["forbid"].([]any); ok {
+			var kept []any
+			for _, raw := range forbids {
+				item, _ := raw.(map[string]any)
+				if item["pkg"] == "^go\\.yaml\\.in/yaml/v4$" {
+					continue
+				}
+				kept = append(kept, item)
+			}
+			fb["forbid"] = kept
+		}
+	}
+
+	if diff := cmp.Diff(tmplCfg, dotCfg); diff != "" {
 		t.Fatalf("dot/.golangci.yml drifted from skills/go/templates/golangci.yml (-want +got):\n%s", diff)
 	}
 }

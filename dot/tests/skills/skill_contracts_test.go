@@ -812,11 +812,11 @@ func TestCheckSkillPortableNoDotDep(t *testing.T) {
 		content string
 		wantHit bool
 	}{
-		{name: "mise_task_dot_tool", content: `run = ["dot tool gws drive-upload"]`, wantHit: true},
+		{name: "mise_task_dot_gws", content: `run = ["dot gws drive-upload"]`, wantHit: true},
 		{name: "dot_flag_subcommand", content: "dot -q context --check\n", wantHit: true},
 		{name: "python_subprocess_argv", content: `subprocess.run(["dot", "privacy", "--staged"])`, wantHit: true},
 		{name: "dot_binary_path", content: `"$HOME/.local/bin/dot" doctor`, wantHit: true},
-		{name: "dot_repo_module", content: `go run github.com/fmind/dot/dot/cmd/dot check repo`, wantHit: true},
+		{name: "dot_repo_module", content: `go run github.com/fmind/dot/dot/cmd/dot check`, wantHit: true},
 		{name: "prose_word_dot", content: "Draw a red dot at the origin.\n", wantHit: false},
 		{name: "python_dot_product", content: "result = np.dot(a, b)\n", wantHit: false},
 		{name: "graphviz_extension", content: "graph.dot\n", wantHit: false},

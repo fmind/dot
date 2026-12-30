@@ -82,11 +82,21 @@ func originLabel(overrides map[string]bool, key string) string {
 	return "default"
 }
 
-func formatReviewEffort(effort string) string {
-	if effort == "" {
+func formatReviewModel(model string) string {
+	if model == "" {
+		return "harness default"
+	}
+	return model
+}
+
+func formatReviewEffort(model, effort string) string {
+	if effort != "" {
+		return effort
+	}
+	if model != "" && HasModelEffortSuffix(model) {
 		return "none (from model)"
 	}
-	return effort
+	return "harness default"
 }
 
 // WriteReport prints the effective editable configuration and read-only policy catalogs with an explicit color mode.
@@ -115,8 +125,8 @@ func WriteReport(res LoadResult, w io.Writer, home string, colorMode report.Colo
 		{"privacy.deny_tokens", originLabel(res.Overrides, "privacy.deny_tokens"), formatList(doc.Config.Privacy.DenyTokens)},
 		{"privacy.allowed_email_domains", originLabel(res.Overrides, "privacy.allowed_email_domains"), formatList(doc.Config.Privacy.AllowedEmailDomains)},
 		{"review.harness", originLabel(res.Overrides, "review.harness"), doc.Config.Review.Harness},
-		{"review.model", originLabel(res.Overrides, "review.model"), doc.Config.Review.Model},
-		{"review.effort", originLabel(res.Overrides, "review.effort"), formatReviewEffort(doc.Config.Review.Effort)},
+		{"review.model", originLabel(res.Overrides, "review.model"), formatReviewModel(doc.Config.Review.Model)},
+		{"review.effort", originLabel(res.Overrides, "review.effort"), formatReviewEffort(doc.Config.Review.Model, doc.Config.Review.Effort)},
 		{"review.timeout", originLabel(res.Overrides, "review.timeout"), doc.Config.Review.Timeout},
 	}
 	if err := report.WriteTable(w, []string{"SETTING", "SOURCE", "VALUE"}, settingRows, report.TableOptions{

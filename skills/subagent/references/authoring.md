@@ -34,11 +34,11 @@ The full compiled body runs on turn 1 across every host, so keep prompts tight a
 
 Compiled native paths and read-only guardrails across hosts (project paths shadow globals, so run `dot context --check` and preflight on untrusted repos):
 
-| Host        | Native paths (personal / project)                                      | Read-only bounds & caveats                                                                                                                              |
-| ----------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Antigravity | `~/.gemini/config/agents/<role>.md` / `.agents/agents/<role>.md`       | `commandExecutionPolicy: "off"`, `inheritMcp: false`, `excludeDefaultComponents: true`. Frontmatter `model:` takes tier aliases only (ignored on CLI)   |
-| Copilot     | `~/.copilot/agents/<role>.agent.md` / `.github/agents/<role>.agent.md` | `tools: [read, search]` (never `web` with allow-all), `strict-tools-list: true`, `include-custom-instructions: false`. Log live URLs under `UNVERIFIED` |
-| Pi          | `~/.pi/agent/agents/<role>.md` / `.pi/agents/<role>.md`                | Omit `web_fetch`, invoke workers with `--mode json -p --no-session --no-approve --exclude-tools subagent --no-mcp`                                      |
+| Host        | Native paths (personal / project)                                      | Read-only bounds & caveats                                                                                                                                                            |
+| ----------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Antigravity | `~/.gemini/config/agents/<role>.md` / `.agents/agents/<role>.md`       | `commandExecutionPolicy: "off"`, `inheritMcp: false`, `inheritCustomizations: false`, `excludeDefaultComponents: true`. Frontmatter `model:` takes tier aliases only (ignored on CLI) |
+| Copilot     | `~/.copilot/agents/<role>.agent.md` / `.github/agents/<role>.agent.md` | `tools: [read, search]` (never `web` with allow-all), `strict-tools-list: true`, `include-custom-instructions: false`. Log live URLs under `UNVERIFIED`                               |
+| Pi          | `~/.pi/agent/agents/<role>.md` / `.pi/agents/<role>.md`                | Omit `web_fetch`, invoke workers with `--mode json -p --no-session --no-approve --exclude-tools subagent --no-mcp`                                                                    |
 
 - **Antigravity paths**: `read_file(...)` matches exact paths and recursive absolute dirs, never wildcards.
 - `excludeDefaultComponents: true` strips CWD, so pass absolute paths.

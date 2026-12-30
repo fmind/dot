@@ -6,19 +6,17 @@
 //
 // Commands:
 //
-//	check    Run read-only static repository checks (repo)
+//	check    Audit repositories for drift against canonical dot pins, baseline files, and context budgets
 //	config   Show, validate (--check), or initialize (init) workstation configuration
 //	context  Measure global and project AGENTS.md, skill, and subagent discovery budgets
 //	doctor   Check local workstation health (--deep or --only auth probes provider logins)
+//	gws      Google Workspace Docs extraction and Drive upload helpers (docs-text, drive-upload)
 //	harness  Launch a coding-agent harness with clean mise shims and non-interactive defaults
 //	login    Authenticate configured providers (gcp, github, workspace)
 //	privacy  Scan directories and Git history for unapproved emails, SSH comments, and local tokens
 //	pull     Fast-forward configured repositories without merging, rebasing, or touching dirty checkouts
-//	review   Run structured headless agy review(s) with preflight checks and fail-closed validation
-//	secret   Inject stored secret(s) into a child process, or check, delete, list, and set secrets
+//	review   Run structured headless reviews (agy, pi, or copilot) with preflight checks and fail-closed validation
 //	status   Show repository status using cached upstream refs (--fetch refreshes them)
-//	sync     Sync declarative JSON/JSONC configs, managed shell blocks, skill symlinks, and Fish completions
-//	tool     Run compiled first-party skill helpers (github, gws)
 //	trust    Pre-accept, check, list, or prune folder trust in agy, copilot, and pi
 //
 // Global flags:
@@ -131,7 +129,7 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string, f
 		Writer:                          stdout,
 		ErrWriter:                       stderr,
 		EnableShellCompletion:           true,
-		ConfigureShellCompletionCommand: func(c *cli.Command) { configureFishCompletion(c, capture) },
+		ConfigureShellCompletionCommand: func(c *cli.Command) { attachFlagCapture(c, capture) },
 		ExitErrHandler:                  func(context.Context, *cli.Command, error) {},
 		OnUsageError:                    onUsage,
 		CommandNotFound:                 captureCommandNotFound(unknownCmd),
@@ -144,15 +142,13 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string, f
 			configCmd(stdin, onUsage, flags),
 			contextCmd(stdin, onUsage, flags),
 			doctorCmd(stdin, onUsage, flags),
+			gwsCmd(stdin, onUsage),
 			harnessCmd(stdin, onUsage),
 			loginCmd(stdin, onUsage, flags),
 			privacyCmd(stdin, onUsage, flags),
 			pullCmd(stdin, onUsage, flags),
 			reviewCmd(stdin, onUsage, flags),
-			secretCmd(stdin, onUsage),
 			statusCmd(stdin, onUsage, flags),
-			syncCmd(stdin, onUsage, flags),
-			toolCmd(stdin, onUsage),
 			trustCmd(stdin, onUsage, flags),
 		},
 	}

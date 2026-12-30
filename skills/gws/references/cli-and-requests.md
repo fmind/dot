@@ -1,13 +1,13 @@
 ---
 name: cli-and-requests
-description: "Local dot tool gws helpers, file-based request construction, and failure recovery."
+description: "Local dot gws helpers, file-based request construction, and failure recovery."
 ---
 
 # CLI Details, Helpers, and Request Recovery
 
-Central catalog of `dot tool gws` helpers, safe file-based request building, and failure recovery for [gws](https://github.com/googleworkspace/cli).
+Central catalog of `dot gws` helpers, safe file-based request building, and failure recovery for [gws](https://github.com/googleworkspace/cli).
 
-## Local Helpers (`dot tool gws`)
+## Local Helpers (`dot gws`)
 
 - Run any helper with `--help` for flags and validation rules. Offline helpers do zero auth or network I/O.
 - `docs-text`: extracts readable document text across tabs and elements (keep raw JSON for index-based edits).

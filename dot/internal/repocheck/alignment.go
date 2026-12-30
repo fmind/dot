@@ -18,8 +18,8 @@ import (
 )
 
 var (
-	dotCLICmdRe  = regexp.MustCompile(`\bdot\s+(?:--?[a-zA-Z0-9-]+(?:=\S+)?\s+)*(?:check|completion|config|context|doctor|harness|login|privacy|pull|review|secret|status|sync|tool|trust)\b`)
-	dotCLIArgvRe = regexp.MustCompile(`["']dot["']\s*,\s*(?:["']--?[a-zA-Z0-9-]+["']\s*,\s*)?["'](?:check|completion|config|context|doctor|harness|login|privacy|pull|review|secret|status|sync|tool|trust)["']`)
+	dotCLICmdRe  = regexp.MustCompile(`\bdot\s+(?:--?[a-zA-Z0-9-]+(?:=\S+)?\s+)*(?:check|completion|config|context|doctor|gws|harness|login|privacy|pull|review|status|trust)\b`)
+	dotCLIArgvRe = regexp.MustCompile(`["']dot["']\s*,\s*(?:["']--?[a-zA-Z0-9-]+["']\s*,\s*)?["'](?:check|completion|config|context|doctor|gws|harness|login|privacy|pull|review|status|trust)["']`)
 	dotCLIPathRe = regexp.MustCompile(`(?:\.local/bin/|cmd/)dot\b`)
 	dotRepoModRe = regexp.MustCompile(`\bgithub\.com/fmind/dot\b`)
 	mdFenceRe    = regexp.MustCompile(`^[ ]{0,3}(` + "`{3,}" + `|~{3,})(.*)$`)

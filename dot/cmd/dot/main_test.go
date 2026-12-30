@@ -49,7 +49,7 @@ func TestDotBinaryContracts(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("--help exit %d", code)
 	}
-	for _, sub := range []string{"check", "config", "context", "doctor", "harness", "login", "privacy", "pull", "review", "secret", "status", "sync", "tool", "trust"} {
+	for _, sub := range []string{"check", "config", "context", "doctor", "gws", "harness", "login", "privacy", "pull", "review", "status", "trust"} {
 		if !strings.Contains(help, sub) {
 			t.Fatalf("--help missing command %q:\n%s", sub, help)
 		}
@@ -196,117 +196,5 @@ func TestDotDoesNotLeakSIGPIPEIgnoreToSubprocesses(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("dot leaked SIGPIPE=SIG_IGN to child git subprocess (err=%v)", err)
-	}
-}
-
-func TestDotSecretBinaryContracts(t *testing.T) {
-	t.Parallel()
-
-	bin := buildDot(t)
-	home := t.TempDir()
-	secDir := filepath.Join(home, ".config/dot/secrets")
-	if err := os.MkdirAll(secDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(secDir, "DEMO_SECRET"), []byte("topsecret\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	env := []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1"}
-
-	run := func(args ...string) (string, string, int) {
-		t.Helper()
-		res := testkit.Run(t, testkit.RunOpts{Env: env}, bin, append([]string{"secret"}, args...)...)
-		return res.Stdout, res.Stderr, res.ExitCode
-	}
-
-	out, _, code := run("list", "--json")
-	if code != 0 {
-		t.Fatalf("list --json exit %d", code)
-	}
-	var listDoc struct {
-		Mode   string `json:"mode"`
-		Passed bool   `json:"passed"`
-	}
-	if err := json.Unmarshal([]byte(out), &listDoc); err != nil || listDoc.Mode != "list" || !listDoc.Passed {
-		t.Fatalf("unexpected list --json: %v %s", err, out)
-	}
-
-	out, _, code = run("check", "--json", "DEMO_SECRET")
-	if code != 0 || !strings.Contains(out, `"source":"file"`) {
-		t.Fatalf("check --json = (%q, %d)", out, code)
-	}
-	out, _, code = run("check", "--", "DEMO_SECRET")
-	if code != 0 || !strings.Contains(out, "DEMO_SECRET") {
-		t.Fatalf("check -- DEMO_SECRET = (%q, %d)", out, code)
-	}
-
-	_, errOut, code := run("exec", "DEMO_SECRET", "sh", "-c", "true")
-	if code != 2 || !strings.Contains(errOut, "--") {
-		t.Fatalf("exec without -- = (%q, %d), want exit 2", errOut, code)
-	}
-
-	out, _, code = run("exec", "DEMO_SECRET", "--", "sh", "-c", `printf '%s' "$DEMO_SECRET"`)
-	if code != 0 || out != "topsecret" {
-		t.Fatalf("exec = (%q, %d)", out, code)
-	}
-
-	// Child flags (including -c and --) pass through cleanly after the separator.
-	out, _, code = run("exec", "DEMO_SECRET", "--", "sh", "-c", `printf '%s' "$1"`, "--", "-n")
-	if code != 0 || out != "-n" {
-		t.Fatalf("exec child flags = (%q, %d)", out, code)
-	}
-
-	// Multi-secret exec injects multiple secrets before "--", and delete removes one cleanly.
-	if err := os.WriteFile(filepath.Join(secDir, "OTHER_SECRET"), []byte("second\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	out, _, code = run("exec", "DEMO_SECRET", "OTHER_SECRET", "--", "sh", "-c", `printf '%s:%s' "$DEMO_SECRET" "$OTHER_SECRET"`)
-	if code != 0 || out != "topsecret:second" {
-		t.Fatalf("multi-secret exec = (%q, %d)", out, code)
-	}
-	out, _, code = run("delete", "--json", "OTHER_SECRET")
-	if code != 0 || !strings.Contains(out, `"mode":"delete"`) || !strings.Contains(out, `"OTHER_SECRET"`) {
-		t.Fatalf("delete --json = (%q, %d)", out, code)
-	}
-	if _, err := os.Stat(filepath.Join(secDir, "OTHER_SECRET")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("expected OTHER_SECRET to be deleted, stat err = %v", err)
-	}
-
-	// SIGTERM and SIGINT terminate exec'd child cleanly with matching signal.
-	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
-		readyFIFO := filepath.Join(t.TempDir(), "ready.fifo")
-		if err := syscall.Mkfifo(readyFIFO, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		fifo, err := os.OpenFile(readyFIFO, os.O_RDWR, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		sigCmd := exec.CommandContext(t.Context(), bin, "secret", "exec", "DEMO_SECRET", "--", "sh", "-c", "printf ok > "+readyFIFO+"; exec sleep 10")
-		sigCmd.Env = env
-		if err := sigCmd.Start(); err != nil {
-			_ = fifo.Close()
-			t.Fatal(err)
-		}
-		if err := fifo.SetReadDeadline(time.Now().Add(15 * time.Second)); err != nil {
-			_ = fifo.Close()
-			t.Fatal(err)
-		}
-		var ready [2]byte
-		if _, err := io.ReadFull(fifo, ready[:]); err != nil {
-			_ = fifo.Close()
-			_ = sigCmd.Process.Kill()
-			_ = sigCmd.Wait()
-			t.Fatalf("exec child never started for %v: %v", sig, err)
-		}
-		_ = fifo.Close()
-		if err := sigCmd.Process.Signal(sig); err != nil {
-			t.Fatal(err)
-		}
-		_ = sigCmd.Wait()
-		ws, ok := sigCmd.ProcessState.Sys().(syscall.WaitStatus)
-		if !ok || !ws.Signaled() || ws.Signal() != sig {
-			t.Fatalf("signal %v: wait status = %v, want signaled(%v)", sig, sigCmd.ProcessState, sig)
-		}
 	}
 }

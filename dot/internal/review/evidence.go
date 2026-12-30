@@ -363,16 +363,15 @@ func readAgySettingsDeny(home string) ([]string, error) {
 	return extractSettingsDeny(data, settingsPath)
 }
 
-func buildSettingsWithDeny(home string, extraDeny []string, getenv func(string) string) (string, error) {
+func buildSettingsWithDeny(home string, getenv func(string) string) (string, error) {
 	baseDeny, err := readAgySettingsDeny(home)
 	if err != nil {
 		return "", err
 	}
 	floor := policy.ExpandAntigravityDenyRules(home, getenv)
-	merged := make([]string, 0, len(floor)+len(baseDeny)+len(extraDeny))
+	merged := make([]string, 0, len(floor)+len(baseDeny))
 	merged = append(merged, floor...)
 	merged = append(merged, baseDeny...)
-	merged = append(merged, extraDeny...)
 	slices.Sort(merged)
 	merged = slices.Compact(merged)
 	type denyPermissions struct {

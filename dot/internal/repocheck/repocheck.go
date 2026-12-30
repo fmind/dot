@@ -21,7 +21,7 @@ const (
 	maxRepoCheckFileBytes = 4 << 20
 )
 
-// Options configures `dot check repo`.
+// Options configures `dot check`.
 type Options struct {
 	Paths       []string
 	Source      string
@@ -42,7 +42,7 @@ type RepoResult struct {
 	Warnings []string `json:"warnings"`
 }
 
-// Report is the structured output of `dot check repo`.
+// Report is the structured output of `dot check`.
 type Report struct {
 	Source       string       `json:"source"`
 	Passed       bool         `json:"passed"`
@@ -150,7 +150,7 @@ func inspectRepo(ctx context.Context, st *app.State, dir, source, home string, g
 	}
 	for _, goDir := range goDirs {
 		checkGoModule(ctx, rootFS, goDir, &res)
-		checkGoFloor(rootFS, goDir, true, pins, &res)
+		checkGoFloor(rootFS, goDir, true, tier == "standard", pins, &res)
 	}
 	if tier == "standard" && hasWf && !hasFile(rootFS, ".github/arbitre.yaml") {
 		res.Drifts = append(res.Drifts, "missing .github/arbitre.yaml")

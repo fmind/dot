@@ -236,9 +236,7 @@ func runTaskBootstrap(tb testing.TB, task string, oldDot bool, failStep string, 
 	for _, name := range []string{"full", "install", "apply"} {
 		tasksOut[name] = srcTasks[name]
 	}
-	for _, name := range []string{"completions", "deploy"} {
-		tasksOut[name] = map[string]any{"run": "fixture-tool " + name}
-	}
+	tasksOut["deploy"] = map[string]any{"run": "fixture-tool deploy"}
 	subset["tasks"] = tasksOut
 	encoded, err := toml.Marshal(subset)
 	if err != nil {
@@ -247,20 +245,18 @@ func runTaskBootstrap(tb testing.TB, task string, oldDot bool, failStep string, 
 	if err := os.WriteFile(filepath.Join(source, "mise.toml"), encoded, 0o600); err != nil {
 		tb.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(source, ".chezmoiignore"), []byte("configs\nmise.toml\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(source, ".chezmoiignore"), []byte("mise.toml\n"), 0o600); err != nil {
 		tb.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(source, "configs"), 0o755); err != nil {
+	testkit.CopyFile(tb, filepath.Join(root, ".chezmoitemplates/json-merge.tmpl"), filepath.Join(source, ".chezmoitemplates/json-merge.tmpl"))
+	agyTmpl := `{{- /* chezmoi:modify-template */ -}}
+{{- includeTemplate "json-merge.tmpl" (dict "stdin" .chezmoi.stdin "managed" (dict "editorMode" "vim")) -}}
+`
+	agySrc := filepath.Join(source, "private_dot_gemini/private_antigravity-cli/modify_private_settings.json")
+	if err := os.MkdirAll(filepath.Dir(agySrc), 0o755); err != nil {
 		tb.Fatal(err)
 	}
-	agyCfg, err := json.Marshal(map[string]any{
-		"target":  "~/.gemini/antigravity-cli/settings.json",
-		"managed": map[string]any{"editorMode": "vim"},
-	})
-	if err != nil {
-		tb.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(source, "configs/antigravity-settings.json"), append(agyCfg, '\n'), 0o600); err != nil {
+	if err := os.WriteFile(agySrc, []byte(agyTmpl), 0o600); err != nil {
 		tb.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(source, "dot_agents/supagents"), 0o755); err != nil {
@@ -285,8 +281,8 @@ func runTaskBootstrap(tb testing.TB, task string, oldDot bool, failStep string, 
 	if err := os.WriteFile(filepath.Join(source, "dot_config/bat/themes/symlink_fmind.tmTheme.tmpl"), []byte(themeTarget+"\n"), 0o600); err != nil {
 		tb.Fatal(err)
 	}
-	testkit.CopyFile(tb, filepath.Join(root, "run_after_dot-sync.sh"), filepath.Join(source, "run_after_dot-sync.sh"))
-	if err := os.Chmod(filepath.Join(source, "run_after_dot-sync.sh"), 0o755); err != nil {
+	testkit.CopyFile(tb, filepath.Join(root, "run_after_dot-trust.sh"), filepath.Join(source, "run_after_dot-trust.sh"))
+	if err := os.Chmod(filepath.Join(source, "run_after_dot-trust.sh"), 0o755); err != nil {
 		tb.Fatal(err)
 	}
 	for _, tmpl := range []string{"run_onchange_after_bat-theme.sh.tmpl", "run_onchange_after_supagents.sh.tmpl"} {
@@ -358,11 +354,9 @@ func TestBootstrapFinishesTrustAndThemeInOneRun(t *testing.T) {
 					"deploy",
 					"apply",
 					"theme-cache",
-					"dot sync --source " + src + " --quiet",
 					"dot trust all " + src,
 					"supagents-build",
 					"supagents-clean",
-					"completions",
 				}
 				if task == "install" {
 					want = append(want, "hooks", "vim")
@@ -375,9 +369,7 @@ func TestBootstrapFinishesTrustAndThemeInOneRun(t *testing.T) {
 						"reshim",
 						"deploy",
 						"apply",
-						"dot sync --source "+src+" --quiet",
 						"dot trust all "+src,
-						"completions",
 					)
 				}
 				if diff := cmp.Diff(want, events); diff != "" {
@@ -403,7 +395,7 @@ func TestBootstrapFinishesTrustAndThemeInOneRun(t *testing.T) {
 	}
 }
 
-func TestBootstrapFailureDoesNotRunHooksOrCompletions(t *testing.T) {
+func TestBootstrapFailureDoesNotRunHooks(t *testing.T) {
 	t.Parallel()
 	for _, failStep := range []string{"global-install", "deploy"} {
 		t.Run(failStep, func(t *testing.T) {

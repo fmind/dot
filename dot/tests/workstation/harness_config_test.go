@@ -313,8 +313,8 @@ func TestDotHooksPassSourcePathLiterallyDuringApply(t *testing.T) {
 		if err := os.MkdirAll(source, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		testkit.CopyFile(t, filepath.Join(testkit.RepoRoot(t), "run_after_dot-sync.sh"), filepath.Join(source, "run_after_dot-sync.sh"))
-		if err := os.Chmod(filepath.Join(source, "run_after_dot-sync.sh"), 0o755); err != nil {
+		testkit.CopyFile(t, filepath.Join(testkit.RepoRoot(t), "run_after_dot-trust.sh"), filepath.Join(source, "run_after_dot-trust.sh"))
+		if err := os.Chmod(filepath.Join(source, "run_after_dot-trust.sh"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(log, nil, 0o600); err != nil {
@@ -326,7 +326,7 @@ func TestDotHooksPassSourcePathLiterallyDuringApply(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-		want := []string{"sync", "--source", source, "--quiet", "trust", "all", source}
+		want := []string{"trust", "all", source}
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Fatalf("%q mismatch (-want +got):\n%s", name, diff)
 		}

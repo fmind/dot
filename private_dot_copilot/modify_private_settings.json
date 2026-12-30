@@ -1,0 +1,31 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- $defaults := dict
+  "askUser" false
+  "banner" "never"
+  "defaultMode" "autopilot"
+  "defaultPermissionMode" "allow-all"
+  "editorMode" "vim"
+  "effortLevel" "high"
+  "mergeStrategy" "rebase"
+  "model" "auto"
+  "notifications" true
+  "planEffortLevel" "high"
+  "scrollbar" false
+  "sidebar" (dict "enabled" false)
+  "tabs" (dict "enabled" false)
+  "terminalNotifications" true
+  "theme" "default"
+-}}
+{{- $managed := dict
+  "autoUpdate" false
+  "connectors" false
+  "customAgents" (dict "defaultLocalOnly" true)
+  "enabledPlugins" (dict "browser-use" false "computer-use" false)
+  "ide" (dict "autoConnect" false)
+  "includeCoAuthoredBy" false
+  "memory" false
+  "remoteExport" false
+  "remoteSessions" false
+  "storeTokenPlaintext" false
+-}}
+{{- includeTemplate "json-merge.tmpl" (dict "stdin" .chezmoi.stdin "defaults" $defaults "managed" $managed) -}}

@@ -8,7 +8,6 @@ import (
 
 	"github.com/fmind/dot/dot/internal/auth"
 	"github.com/fmind/dot/dot/internal/config"
-	"github.com/fmind/dot/dot/internal/configsync"
 	"github.com/fmind/dot/dot/internal/contextbudget"
 	"github.com/fmind/dot/dot/internal/doctor"
 	"github.com/fmind/dot/dot/internal/errs"
@@ -53,8 +52,7 @@ func contextCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) 
 		Name:        "context",
 		Usage:       "Measure global and project AGENTS.md, skill, and subagent discovery budgets",
 		ArgsUsage:   "[PATH]",
-		Description: "Read-only. Measures global (~/.agents or --source) and project scopes; unlike 'dot check repo' (local only), checks both budgets and duplicates. --json emits discovery counts, budgets, duplicates, and warnings (omits entries unless --details is set). Exit 0 on report or passing --check; 1 on failed --check or invalid input; 2 on usage error (--quiet with --details).\n\nExamples: dot context --check · dot context . --details · dot context --source . --project . --details · dot context --check --json",
-		Metadata:    fishMeta(true),
+		Description: "Read-only. Measures global (~/.agents or --source) and project scopes; unlike 'dot check' (local only), checks both budgets and duplicates. --json emits discovery counts, budgets, duplicates, and warnings (omits entries unless --details is set). Exit 0 on report or passing --check; 1 on failed --check or invalid input; 2 on usage error (--quiet with --details).\n\nExamples: dot context --check · dot context . --details · dot context --source . --project . --details · dot context --check --json",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "project", Aliases: []string{"p"}, Value: ".", TakesFile: true, Usage: "Project root to measure (alternative to positional PATH)"},
 			&cli.StringFlag{Name: "source", TakesFile: true, Usage: "dot repo root checkout (not dot/) to measure instead of installed ~/.agents"},
@@ -292,7 +290,6 @@ func privacyCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) 
 		Usage:       "Scan directories and Git history for unapproved emails, SSH comments, and local tokens",
 		ArgsUsage:   "[PATH...]",
 		Description: "Read-only. --json emits scanned targets and findings. Reads untracked ~/.config/dot.yaml, ~/.config/dot.*.yaml, and ~/.config/git/config.* to catch private identifiers.\n\nExamples: dot privacy · dot privacy --staged -q · dot privacy ~/fmind/www --json",
-		Metadata:    fishMeta(true),
 		Flags: []cli.Flag{
 			configFlag(),
 			&cli.BoolFlag{Name: "staged", Usage: "Scan staged Git index blobs instead of working-tree files"},
@@ -317,7 +314,6 @@ func pullCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *cl
 		Usage:       "Fast-forward configured repositories; never merges, rebases, or touches dirty checkouts",
 		ArgsUsage:   "[PATH...]",
 		Description: "Mutating (fast-forward only) unless --dry-run is set. Skips dirty worktrees and branches without an upstream; exits 1 on failure or divergence. --json emits pull outcomes (-q keeps actionable repositories).\n\nExamples: dot pull · dot pull --dry-run -q · dot pull --json ~/fmind/dot",
-		Metadata:    fishMeta(true),
 		Flags: []cli.Flag{
 			configFlag(),
 			dryRunFlag("Preview pending fast-forwards using cached refs without fetching or merging"),
@@ -353,8 +349,8 @@ func reviewCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *
 			&cli.StringFlag{Name: "mode", Value: "code", Usage: "Review mode: code or factcheck"},
 			&cli.StringSliceFlag{Name: "agent", Usage: "Reviewer agent name or role alias (e.g. code, design, security; repeatable)"},
 			&cli.StringFlag{Name: "base", Usage: "Base Git ref to diff against in code mode"},
-			&cli.StringFlag{Name: "model", Usage: "Model override for the selected harness (agy defaults to dot.yaml review.model or gemini-helium)"},
-			&cli.StringFlag{Name: "effort", Usage: "Reasoning effort (agy defaults to dot.yaml review.effort or medium when model lacks suffix)"},
+			&cli.StringFlag{Name: "model", Usage: "Model override for the selected harness (defaults to dot.yaml review.model when matching review.harness, or gemini-helium on agy)"},
+			&cli.StringFlag{Name: "effort", Usage: "Reasoning effort (defaults to dot.yaml review.effort when matching review.harness, or medium on agy when model lacks suffix)"},
 			&cli.StringFlag{Name: "timeout", Usage: "Per-agent review timeout (defaults to dot.yaml review.timeout or 20m)"},
 			&cli.StringFlag{Name: "schema", TakesFile: true, Usage: "Path to custom JSON schema file (defaults to embedded review.schema.json)"},
 			&cli.BoolFlag{Name: "print-schema", Usage: "Print the embedded review.schema.json and exit"},
@@ -401,7 +397,6 @@ func statusCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *
 		Usage:       "Show repository status using cached upstream refs (--fetch refreshes them)",
 		ArgsUsage:   "[PATH...]",
 		Description: "Read-only (cached refs unless --fetch refreshes remotes). --json emits repository status records. Exits 1 when any repository cannot be inspected.\n\nExamples: dot status -q · dot status --fetch --json",
-		Metadata:    fishMeta(true),
 		Flags: []cli.Flag{
 			configFlag(),
 			jsonFlag(),
@@ -425,72 +420,12 @@ func statusCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *
 	}
 }
 
-func syncCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *cli.Command {
-	return &cli.Command{
-		Name:        "sync",
-		Usage:       "Sync declarative JSON/JSONC configs, managed shell blocks, skill symlinks, and Fish completions",
-		Description: "Read-only with --dry-run, --diff, or --check; otherwise atomically updates drifted targets while preserving host state. --dry-run exits 0; --check exits 1 on drift. --json reports apply, dry_run, or check outcomes (cannot combine with --diff). Use 'dot sync completions' to regenerate Fish completions for installed CLIs.\n\nExamples: dot sync · dot sync --dry-run --json · dot sync --diff · dot sync --check --json · dot sync completions --check",
-		Flags: []cli.Flag{
-			&cli.StringFlag{
-				Name:      "source",
-				Sources:   cli.EnvVars("CHEZMOI_SOURCE_DIR"),
-				Local:     true,
-				TakesFile: true,
-				Usage:     "dot repo root checkout (not dot/) containing configs/ and skills/",
-			},
-			localDryRunFlag("Preview pending updates without writing (exit 0; supports --json)"),
-			&cli.BoolFlag{Name: "diff", Local: true, Usage: "Show unified diffs for pending changes without writing"},
-			&cli.BoolFlag{Name: "check", Local: true, Usage: "Exit 1 if any managed configuration file would change"},
-			jsonFlag(),
-			quietFlag(),
-		},
-		OnUsageError: onUsage,
-		Action: func(ctx context.Context, c *cli.Command) error {
-			if err := noArgs(c, ""); err != nil {
-				return err
-			}
-			return configsync.Run(ctx, stateFrom(c, stdin, flags), configsync.Options{
-				Source: c.String("source"),
-				Diff:   c.Bool("diff"),
-				Check:  c.Bool("check"),
-				DryRun: c.Bool("dry-run"),
-				AsJSON: c.Bool("json"),
-				Quiet:  c.Bool("quiet"),
-			})
-		},
-		Commands: []*cli.Command{
-			{
-				Name:        "completions",
-				Usage:       "Generate and syntax-check Fish completions for installed CLI tools",
-				Description: "Writes active CLI completions atomically to ~/.config/fish/completions and prunes stale regular .fish files. With --check, validates active generators into a temporary directory without changing installed files.\n\nExamples: dot sync completions · dot sync completions --check · dot sync completions --check --json -q",
-				Flags: []cli.Flag{
-					&cli.BoolFlag{Name: "check", Usage: "Validate generators in a temp directory without writing ~/.config/fish/completions"},
-					jsonFlag(),
-					quietFlag(),
-				},
-				OnUsageError: onUsage,
-				Action: func(ctx context.Context, c *cli.Command) error {
-					if err := noArgs(c, ""); err != nil {
-						return err
-					}
-					return configsync.RunCompletions(ctx, stateFrom(c, stdin, flags), configsync.CompletionsOptions{
-						Check:  c.Bool("check"),
-						AsJSON: effectiveBool(c, "json"),
-						Quiet:  effectiveBool(c, "quiet"),
-					})
-				},
-			},
-		},
-	}
-}
-
 func trustCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *cli.Command {
 	return &cli.Command{
 		Name:        "trust",
 		Usage:       "Pre-accept, check, list, or prune folder trust in agy, copilot, and pi",
 		ArgsUsage:   "[PATH...|all]",
 		Description: "Updates local Antigravity, Copilot, and Pi trust settings unless --dry-run or a read-only subcommand (check, list) is used. 'all' trusts configured repositories.\n\nExamples: dot trust . · dot trust --dry-run all · dot trust check . · dot trust list · dot trust prune --dry-run",
-		Metadata:    fishMeta(true),
 		Flags: []cli.Flag{
 			localConfigFlag(),
 			localDryRunFlag("Preview trust updates without writing"),
@@ -512,7 +447,6 @@ func trustCmd(stdin io.Reader, onUsage cli.OnUsageErrorFunc, flags *runFlags) *c
 				Usage:        "Exit 1 unless every target is trusted across all installed harnesses",
 				ArgsUsage:    "[PATH...]",
 				Description:  "Read-only. Verifies target folders and registered agy Remote Control projects across installed harnesses. 'all' is not supported.\n\nExamples: dot trust check . · dot trust check --json ~/fmind/dot",
-				Metadata:     fishMeta(true),
 				Flags:        []cli.Flag{configFlag(), jsonFlag(), quietFlag()},
 				OnUsageError: onUsage,
 				Action: func(ctx context.Context, c *cli.Command) error {

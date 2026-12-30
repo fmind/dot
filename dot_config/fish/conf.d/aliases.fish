@@ -61,9 +61,7 @@ if status is-interactive
     abbr -a hpr "dot privacy"
     abbr -a hr "dot review"
     abbr -a hs "dot status"
-    abbr -a hse "dot secret"
     abbr -a hsf "dot status --fetch --quiet"
-    abbr -a hsy "dot sync"
     abbr -a ht "dot trust"
     # i:pi, copilot
     abbr -a i pi

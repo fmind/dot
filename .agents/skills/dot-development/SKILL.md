@@ -5,7 +5,7 @@ description: "Develop Go dot CLI, internal packages, and contract tests."
 
 # Develop Dot
 
-Modify Go `dot` and repo contract tests while preserving [CLI contracts](../../../skills/dot-cli/references/daily-workflows.md), Fish completions, and install behavior.
+Modify Go `dot` and repo contract tests while preserving [CLI contracts](../../../skills/dot-cli/references/daily-workflows.md) and install behavior.
 
 ## Workflow
 
@@ -13,9 +13,9 @@ Modify Go `dot` and repo contract tests while preserving [CLI contracts](../../.
 
 - Locate the owning binary or package in [Layout and seams](#layout-and-seams) and inspect its Go tests before editing.
 - Route config, streams, subprocesses, and fan-out through `app.State`, `runctx.State`, `runner.Runner`, and `runner.RunParallel`.
-- Keep `dot/go.mod` lean, `CGO_ENABLED=0`, [CLI contracts](../../../skills/engineering/references/cli-contracts.md), and native Fish completions intact.
+- Keep `dot/go.mod` lean, `CGO_ENABLED=0`, and [CLI contracts](../../../skills/engineering/references/cli-contracts.md) intact.
 - Prefer typed structs (`jsontext.Value`, `yaml.Node`) over `map[K]any`, `[]any`, `any`, and `reflect` on known schemas.
-- Admit a new `dot tool` subcommand only for deterministic cross-project helpers. Keep heavy or client-specific tools standalone.
+- Keep `dot` subcommands focused on deterministic cross-project or workstation helpers, leaving heavy or client-specific tools standalone.
 
 ### 2. Test with isolated state
 
@@ -43,21 +43,19 @@ dot --version
 
 ## Layout and seams
 
-| Path or seam           | Owns                                                                                               |
-| ---------------------- | -------------------------------------------------------------------------------------------------- |
-| `dot/cmd/dot/`         | Runtime `dot` CLI (`dot --help` owns commands, flags, and exit codes).                             |
-| `dot/cmd/dot-ops/`     | Repo-only maintenance mutators (`sync-guides`, `sync-pins`, `sync-global-lock`, `sync-theme-pin`). |
-| `dot/internal/secret/` | Secret operations behind `dot secret` (`dot secret --help` owns subcommands and exit codes).       |
-| `dot/internal/<pkg>/`  | Core runtime and domain packages (shared seams in `app`, `runctx`, `runner`, and `report`).        |
-| `dot/internal/tool/`   | Standalone `dot.yaml`-free helper packages behind `dot tool <domain>`.                             |
-| `dot/tests/`           | Read-only chezmoi, Fish, starter, pin, and skill contract tests (`workstation/`, `skills/`).       |
+| Path or seam          | Owns                                                                                               |
+| --------------------- | -------------------------------------------------------------------------------------------------- |
+| `dot/cmd/dot/`        | Runtime `dot` CLI (`dot --help` owns commands, flags, and exit codes).                             |
+| `dot/cmd/dot-ops/`    | Repo-only maintenance mutators (`sync-guides`, `sync-pins`, `sync-global-lock`, `sync-theme-pin`). |
+| `dot/internal/<pkg>/` | Core runtime and domain packages (shared seams in `app`, `runctx`, `runner`, and `report`).        |
+| `dot/internal/gws/`   | Standalone `dot.yaml`-free Google Workspace helpers behind `dot gws`.                              |
+| `dot/tests/`          | Read-only chezmoi, Fish, starter, pin, and skill contract tests (`workstation/`, `skills/`).       |
 
 ## Gotchas
 
 - **Output and JSON contracts**: Follow [dot CLI contracts](../../../skills/dot-cli/references/daily-workflows.md) for streams, exit codes, and JSON error envelopes.
 - **Color handling**: Follow [engineering CLI contracts](../../../skills/engineering/references/cli-contracts.md) for TTY detection and color flags/env vars.
-- **Fish completions**: `dot completion fish` emits declarative `complete -c dot` rules from the Go command tree (`dot/cmd/dot/completion_fish.go`).
-- **Install completions**: `dot sync completions` (via `mise run completions`) installs both `dot.fish` and external CLI completions.
+- **Shell completions**: `carapace` serves live Fish completions (with `dot_config/carapace/specs/` bridging first-party `urfave/cli` CLIs), while `dot completion` keeps standard `urfave/cli` output.
 
 ## Documentation
 

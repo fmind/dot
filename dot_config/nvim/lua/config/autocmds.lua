@@ -106,7 +106,6 @@ local function build_secret_patterns()
     "*/.pi/agent/mcp-auth.json",
     "*/.private.fish",
     "*/.pypirc",
-    "*/.sonar/sonarqube-cli/*",
     "*/.ssh/id_*",
     "*/.terraform.d/credentials.tfrc.json",
     "*/.vault-token",
@@ -128,7 +127,6 @@ local function build_secret_patterns()
   add_env("FNOX_AGE_KEY_FILE", "")
   add_env("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "/*")
   add_env("GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE", "")
-  add_env("SONARQUBE_CLI_KEYCHAIN_FILE", "")
   local xdg = vim.env.XDG_CONFIG_HOME
   if xdg and xdg ~= "" then
     local norm = vim.fs.normalize(xdg)

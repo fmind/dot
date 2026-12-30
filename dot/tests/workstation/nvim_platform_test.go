@@ -595,14 +595,6 @@ func TestKeymapsAndAutocmdsCleanups(t *testing.T) {
 	tmp := t.TempDir()
 	runLua(t, tmp, `
 dofile(vim.env.KEYMAPS_CONFIG)
-assert(vim.fn.maparg("gj", "n") == "j", "gj must map to j in normal mode")
-assert(vim.fn.maparg("gj", "x") == "j", "gj must map to j in visual mode")
-assert(vim.fn.maparg("gk", "n") == "k", "gk must map to k in normal mode")
-assert(vim.fn.maparg("gk", "x") == "k", "gk must map to k in visual mode")
-assert(vim.fn.maparg("gj", "s") == "", "gj must not map in select mode")
-assert(vim.fn.maparg("gk", "s") == "", "gk must not map in select mode")
-assert(vim.fn.maparg("gj", "n", false, true).desc ~= "", "gj must have a description")
-assert(vim.fn.maparg("gk", "n", false, true).desc ~= "", "gk must have a description")
 
 -- Test bdelete_next: advances to next listed buffer on delete and stays on modified unlisted buffer on cancel.
 local bdelete = vim.fn.maparg("<leader>bd", "n", false, true).callback

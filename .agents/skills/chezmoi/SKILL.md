@@ -12,8 +12,8 @@ Edit chezmoi sources here per [AGENTS.md](../../../AGENTS.md), never deployed ta
 ### 1. Choose source shape or import
 
 - Pick the target type first, then attributes in [source-state](https://www.chezmoi.io/reference/source-state-attributes/) order (`private_` before `dot_`).
-- Put host-shared JSON/JSONC specs and managed shell blocks (`shell.yaml`) in [configs/](../../../configs/) for `dot sync`.
-- Put global skills in `skills/<name>/SKILL.md` so `dot sync` links them into `~/.agents/skills/` ([dot-skills](../dot-skills/SKILL.md)).
+- Put host-shared JSON/JSONC configs and managed shell blocks in `modify_*` templates using `.chezmoitemplates/` (`json-merge.tmpl`, `antigravity-deny.tmpl`, `shell-blocks.tmpl`).
+- Put global skills in `skills/<name>/SKILL.md` so `run_onchange_after_skill-links.sh.tmpl` links them into `~/.agents/skills/` ([dot-skills](../dot-skills/SKILL.md)).
 - Import existing files with `chezmoi add`, keeping `[add] secrets = "error"` so secrets are rejected.
 
 ```bash
@@ -23,7 +23,7 @@ chezmoi add <target>
 ### 2. Preview, render, and test
 
 - Preview pending diffs and dry-run rendering against an isolated destination.
-- Verify existing-target and second-pass behavior in `dot/tests/workstation/` and `dot/internal/configsync/`.
+- Verify existing-target and second-pass behavior in `dot/tests/workstation/`.
 
 ```bash
 mise run diff

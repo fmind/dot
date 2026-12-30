@@ -34,7 +34,7 @@ dot context --check
 
 ## Gotchas
 
-- **Edit managed keys in `fmind/dot`**: `configs/*.json` specs merge Antigravity, Copilot, and Pi settings via `dot sync` (`run_after_dot-sync.sh`).
+- **Edit managed keys in `fmind/dot`**: Chezmoi `modify_*` templates merge Antigravity, Copilot, and Pi settings directly on `chezmoi apply`.
 - **Avoid direct target edits**: Direct edits revert on `chezmoi apply --force`, so edit the source, preview via `mise run diff`, and apply.
 
 ## Documentation

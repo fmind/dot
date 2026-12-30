@@ -359,12 +359,8 @@ func checkMiseFile(ctx context.Context, rootFS *os.Root, dir, home string, r run
 		res.Drifts = append(res.Drifts, "mise.toml: invalid TOML")
 		return nil
 	}
-	if pins.MinMiseVersion != "" {
-		if strings.TrimSpace(doc.MinVersion) == "" {
-			res.Drifts = append(res.Drifts, "mise.toml: missing min_version")
-		} else if doc.MinVersion != pins.MinMiseVersion {
-			res.Warnings = append(res.Warnings, fmt.Sprintf("mise.toml min_version: got %q != canonical %q", doc.MinVersion, pins.MinMiseVersion))
-		}
+	if pins.MinMiseVersion != "" && strings.TrimSpace(doc.MinVersion) != "" && doc.MinVersion != pins.MinMiseVersion {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("mise.toml min_version: got %q != canonical %q", doc.MinVersion, pins.MinMiseVersion))
 	}
 	isLocked := doc.Settings.Locked || (doc.ToolConfig != nil && doc.ToolConfig.Locked)
 	if !isLocked {
@@ -487,7 +483,7 @@ func checkGolangciFile(rootFS *os.Root, rel string, res *RepoResult) {
 	}
 }
 
-func checkGoFloor(rootFS *os.Root, goDir string, hasGoMod bool, pins CanonicalPins, res *RepoResult) {
+func checkGoFloor(rootFS *os.Root, goDir string, hasGoMod, requireGovulncheck bool, pins CanonicalPins, res *RepoResult) {
 	if !hasGoMod {
 		return
 	}
@@ -513,14 +509,16 @@ func checkGoFloor(rootFS *os.Root, goDir string, hasGoMod bool, pins CanonicalPi
 	if pins.GovulncheckVersion != "" && goVulnToolRe.MatchString(text) {
 		res.Drifts = append(res.Drifts, goModRel+": move tool golang.org/x/vuln/cmd/govulncheck to "+vulnRel)
 	}
-	checkIsolatedGoTool(rootFS, vulnRel, "govulncheck", goToolReqGovulnRe, pins.GovulncheckVersion, res)
+	checkIsolatedGoTool(rootFS, vulnRel, "govulncheck", goToolReqGovulnRe, pins.GovulncheckVersion, requireGovulncheck, res)
 }
 
-func checkIsolatedGoTool(rootFS *os.Root, rel, label string, re *regexp.Regexp, canonical string, res *RepoResult) {
+func checkIsolatedGoTool(rootFS *os.Root, rel, label string, re *regexp.Regexp, canonical string, required bool, res *RepoResult) {
 	raw, err := fsx.ReadRootFileBounded(rootFS, rel, maxRepoCheckFileBytes)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			res.Drifts = append(res.Drifts, fmt.Sprintf("missing %s (isolate %s from root go.mod)", rel, label))
+			if required {
+				res.Drifts = append(res.Drifts, fmt.Sprintf("missing %s (isolate %s from root go.mod)", rel, label))
+			}
 		} else {
 			res.Drifts = append(res.Drifts, rel+": unreadable")
 		}

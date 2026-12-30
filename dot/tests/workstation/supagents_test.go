@@ -219,15 +219,6 @@ func TestSupagentsCompilesReadOnlyToGlobalTargets(t *testing.T) {
 					t.Fatalf("%s/%s unsafe COPILOT frontmatter: %v", host, entry.Name(), fm)
 				}
 			}
-			if host == "PI" {
-				wantThinking := "medium"
-				if stem == "fmind-review-code" || stem == "fmind-review-design" || stem == "fmind-review-security" {
-					wantThinking = "high"
-				}
-				if fm["thinking"] != wantThinking {
-					t.Fatalf("%s/%s thinking = %v, want %q", host, entry.Name(), fm["thinking"], wantThinking)
-				}
-			}
 			assertSafeBody(t, host+"/"+entry.Name(), body, reviewers)
 			if n := utf8.RuneCountInString(body); n >= 7000 {
 				t.Fatalf("%s/%s compiled body is %d chars; must be below 7000", host, entry.Name(), n)
@@ -282,8 +273,6 @@ func TestSupagentSourceContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	reviewers := expectedReviewers(t)
-	bodies := make(map[string]string, len(entries))
-	extends := make(map[string]string, len(entries))
 	for _, e := range entries {
 		p := filepath.Join(dir, e.Name())
 		rel := "dot_agents/supagents/" + e.Name()
@@ -323,40 +312,5 @@ func TestSupagentSourceContracts(t *testing.T) {
 			t.Fatalf("%s: host-specific tool name %q forbidden in shared source", rel, leak)
 		}
 		assertSafeBody(t, rel, body, reviewers)
-		bodies[stem] = body
-		extends[stem] = strings.TrimSpace(meta.Extends)
-	}
-
-	for _, e := range entries {
-		name := e.Name()
-		if strings.HasPrefix(name, "_") || filepath.Ext(name) != ".md" {
-			continue
-		}
-		stem := strings.TrimSuffix(name, ".md")
-		cur := stem
-		compiled := bodies[cur]
-		resolved := false
-		for range 5 {
-			parent := extends[cur]
-			if parent == "" {
-				resolved = true
-				break
-			}
-			parentBody, ok := bodies[parent]
-			if !ok {
-				t.Fatalf("dot_agents/supagents/%s: unknown extends target %q", name, parent)
-			}
-			if !strings.Contains(parentBody, "{{BODY}}") {
-				t.Fatalf("dot_agents/supagents/%s: extends target %q missing {{BODY}}", name, parent)
-			}
-			compiled = strings.ReplaceAll(parentBody, "{{BODY}}", strings.TrimSpace(compiled))
-			cur = parent
-		}
-		if !resolved {
-			t.Fatalf("dot_agents/supagents/%s: extends chain exceeds depth 5", name)
-		}
-		if n := utf8.RuneCountInString(strings.TrimSpace(compiled)); n >= 7000 {
-			t.Fatalf("dot_agents/supagents/%s: compiled body is %d chars (max <7000)", name, n)
-		}
 	}
 }

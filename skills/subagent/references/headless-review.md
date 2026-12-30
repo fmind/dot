@@ -30,7 +30,7 @@ dot review --harness copilot --base origin/main --agent code --effort medium --j
 ### 2. Isolate `fmind-review-factcheck` on secret-bearing repos
 
 - `--mode factcheck --extract <sanitized-file>` requires `--harness agy` because `pi` and `copilot` reviewers stay air-gapped with no web search tool.
-- It rejects symlinks and copies only the extract into a `0700` `/var/tmp` sandbox with the managed deny floor and loopback/metadata URL denies.
+- It rejects symlinks and copies only the extract into a `0700` `/var/tmp` sandbox with the managed deny floor.
 
 ```bash
 dot review --mode factcheck --extract /path/to/sanitized-extract.md --model <model> --effort medium --timeout 15m
@@ -42,9 +42,9 @@ dot review --mode factcheck --extract /path/to/sanitized-extract.md --model <mod
 
 - **`agy` (default)**: Runs sandboxed with `--no-server`, `--disable-slash-commands`, and `--json-schema`, applying `review.model`/`review.effort` defaults.
 - **`pi`**: Stages compiled `~/.pi/agent/agents/<agent>.md` with `--no-session --no-approve --no-extensions --no-mcp --no-skills --no-context-files`.
-- Restricts `pi` to `--tools read,grep,find,ls` and maps `--effort none` to `--thinking off`.
+- Restricts `pi` to `--tools read,grep,find,ls` (no OS sandbox or path-deny filter), applies `dot.yaml` `review.model`/`review.effort` when `review.harness: pi`, and maps `--effort none` to `--thinking off`.
 - **`copilot`**: Runs `--agent <agent>` with `--no-custom-instructions --disable-builtin-mcps --allow-tool read`, blocking `write`, `shell`, `memory`, and `url`.
-- Expands the managed secret-path deny floor onto `--deny-tool read(...)` and restricts `--effort` to `low`, `medium`, `high`, or `xhigh`.
+- Expands the managed secret-path deny floor onto `--deny-tool read(...)` and applies `dot.yaml` `review.model`/`review.effort` when `review.harness: copilot`.
 
 ### Flags, timeouts, and exit checks
 

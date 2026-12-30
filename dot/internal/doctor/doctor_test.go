@@ -131,7 +131,7 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 
-	// Insecure signing key without .pub, insecure dual signing key, insecure dot/secrets, gws, and sonar dirs.
+	// Insecure signing key without .pub, insecure dual signing key, insecure dot/secrets, and gws dirs.
 	sshKey := filepath.Join(home, ".ssh/id_ed25519_signing")
 	writeFileMode(t, sshKey, "key\n", 0o644)
 	dualKey := filepath.Join(home, ".ssh/id_ed25519_signing_personal")
@@ -144,13 +144,6 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	gwsDir := filepath.Join(home, ".config/gws")
 	writeFileMode(t, filepath.Join(gwsDir, "token.json"), "{}\n", 0o644)
 	writeFileMode(t, filepath.Join(gwsDir, "notes.txt"), "ok\n", 0o644)
-	sonarDir := filepath.Join(home, ".sonar/sonarqube-cli")
-	writeFileMode(t, filepath.Join(sonarDir, "tokens.json"), "{}\n", 0o600)
-	writeFileMode(t, filepath.Join(sonarDir, "config.toml"), "ok = true\n", 0o644)
-	writeFileMode(t, filepath.Join(sonarDir, "cache/entry.txt"), "cached\n", 0o644)
-	if err := os.Chmod(filepath.Join(sonarDir, "cache"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	legacyGcloudDir := filepath.Join(home, ".config/gcloud/legacy_credentials")
 	writeFileMode(t, filepath.Join(legacyGcloudDir, "user@example.com/adc.json"), "{}\n", 0o644)
 	if err := os.Chmod(legacyGcloudDir, 0o755); err != nil {
@@ -192,7 +185,10 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			switch args[0] {
 			case "chezmoi":
-				return runner.CommandResult{Stdout: src + "\n"}, nil
+				if len(args) > 1 && args[1] == "source-path" {
+					return runner.CommandResult{Stdout: src + "\n"}, nil
+				}
+				return runner.CommandResult{}, nil
 			case "git":
 				return runner.CommandResult{Stdout: commitTS + "\n"}, nil
 			default:
@@ -239,9 +235,6 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/gws"); !ok || c.Status != "fail" || c.Condition != "insecure" {
 		t.Fatalf("expected gws fail/insecure, got %+v (%v)", c, ok)
 	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.sonar/sonarqube-cli"); !ok || c.Status != "pass" || c.Condition != "healthy" {
-		t.Fatalf("expected sonar pass/healthy, got %+v (%v)", c, ok)
-	}
 	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/gcloud/legacy_credentials"); !ok || c.Status != "fail" || c.Condition != "insecure" {
 		t.Fatalf("expected legacy_credentials fail/insecure, got %+v (%v)", c, ok)
 	}
@@ -281,12 +274,6 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 		if c, ok := findCheck(doc.Checks, "secrets", name); !ok || c.Status != "pass" || c.Condition != "healthy" {
 			t.Fatalf("expected %s repaired pass/healthy, got %+v (%v)", name, c, ok)
 		}
-	}
-	if info, err := os.Stat(filepath.Join(sonarDir, "config.toml")); err != nil || info.Mode().Perm() != 0o644 {
-		t.Fatalf("non-secret sonar config.toml mutated: info=%v err=%v", info, err)
-	}
-	if info, err := os.Stat(filepath.Join(sonarDir, "cache")); err != nil || info.Mode().Perm() != 0o755 {
-		t.Fatalf("non-secret sonar cache dir mutated: info=%v err=%v", info, err)
 	}
 	if info, err := os.Stat(sshKey); err != nil {
 		t.Fatalf("stat signing key: %v", err)
@@ -343,6 +330,7 @@ func TestDoctorRejectsSymlinkedSecretAncestor(t *testing.T) {
 func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
+	writeFileMode(t, filepath.Join(home, ".config/mise/config.toml"), "[tools]\nast-grep = \"latest\"\nduckdb = \"latest\"\ngcloud = \"latest\"\ngh = \"latest\"\ngo = \"1.27\"\n\"github:googleworkspace/cli\" = \"latest\"\n", 0o600)
 
 	// Plaintext hosts.yml triggers gh warn on desktop, while missing agents trigger fail.
 	ghPayload := `{"hosts":{"github.com":[{"active":true,"state":"success","scopes":"` + strings.Join(policy.GitHubScopes, ", ") + `","tokenSource":"/tmp/hosts.yml"}]}}`
@@ -484,17 +472,6 @@ func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
 	out.Reset()
 	if err := doctor.Run(t.Context(), sClean, doctor.Options{Only: []string{"agents"}, Quiet: true}); err != nil || out.Len() != 0 {
 		t.Fatalf("clean quiet doctor = (err=%v, out=%q), want nil/empty", err, out.String())
-	}
-}
-
-func TestDoctorToolsIncludesGoAndGolangciLint(t *testing.T) {
-	t.Parallel()
-
-	if !slices.Contains(policy.DoctorTools, "go") || !slices.Contains(policy.DoctorTools, "golangci-lint") || !slices.Contains(policy.DoctorTools, "witr") {
-		t.Fatalf("DoctorTools missing go, golangci-lint, or witr: %v", policy.DoctorTools)
-	}
-	if !slices.IsSorted(policy.DoctorTools) {
-		t.Fatalf("DoctorTools must remain sorted: %v", policy.DoctorTools)
 	}
 }
 

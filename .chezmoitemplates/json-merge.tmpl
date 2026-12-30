@@ -1,0 +1,27 @@
+{{- $cur := dict -}}
+{{- if trim .stdin -}}
+{{-   $parsed := fromJsonc .stdin -}}
+{{-   if not (kindIs "map" $parsed) -}}
+{{-     fail "existing JSON config must be a JSON object" -}}
+{{-   end -}}
+{{-   $cur = $parsed -}}
+{{- end -}}
+{{- $defaults := dict -}}
+{{- if hasKey . "defaults" -}}
+{{-   $defaults = deepCopy .defaults -}}
+{{- end -}}
+{{- $managed := dict -}}
+{{- if hasKey . "managed" -}}
+{{-   $managed = .managed -}}
+{{- end -}}
+{{- $out := mergeOverwrite $defaults $cur $managed -}}
+{{- if hasKey . "remove" -}}
+{{-   range .remove -}}
+{{-     $_ := unset $out . -}}
+{{-   end -}}
+{{- end -}}
+{{- if and (trim .stdin) (eq ($cur | toJson) ($out | toJson)) -}}
+{{-   .stdin -}}
+{{- else -}}
+{{-   $out | toPrettyJson -}}
+{{- end -}}

@@ -90,7 +90,7 @@ Start or resume a Zellij session with `zellij attach --create main`.
 
 ```bash
 dot --help                             # List commands
-dot check repo -q                      # Audit repositories for pin and baseline drift
+dot check -q                           # Audit repositories for pin and baseline drift
 dot config                             # Show effective dot.yaml settings
 dot doctor                             # Check workstation health
 dot context --check                    # Check global and project context budgets
@@ -106,7 +106,7 @@ Machine-local overrides live in `~/.config/dot.yaml` (see [defaults](dot/interna
 
 Shell aliases and keybindings live in [Fish](dot_config/fish/config.fish), [aliases.fish](dot_config/fish/conf.d/aliases.fish), [Zellij](dot_config/zellij/config.kdl), and [Neovim](dot_config/nvim/lua/config/keymaps.lua).
 
-Full command reference: [Dot CLI guide](skills/dot-cli/SKILL.md).
+Use `dot --help` for exact flags and [Dot CLI guide](skills/dot-cli/SKILL.md) for daily workflows.
 
 ### Credentials
 

@@ -39,7 +39,6 @@ Standardize scoped runtime secrets on [fnox](../../mise/references/fnox.md):
 
 - **Isolated injection**: Use `fnox exec --non-interactive --only KEY -- COMMAND` so unrelated secrets never resolve and values pass only to the child process.
 - **No raw exports**: Never run `fnox get`, `fnox env`, `fnox export`, or `fnox edit` in agent runs, and keep `~/.config/fnox/` and `fnox.local.toml` human-only.
-- **Legacy `dot secret` (retiring)**: Keep `dot secret exec NAME -- COMMAND` (`~/.config/dot/secrets/`, `0600`/`0400` in `0700`, `<= 64 KiB`) only for unmigrated keys until retirement.
 - **Vault and Bitwarden**: Pass `vault login -` and `bw` secrets via stdin or `fnox exec`, never `argv`.
 - **Brain credentials**: Store [bf](../../bf/SKILL.md) credentials in `0600` files under `0700` `~/.config/bf/credentials/`.
 

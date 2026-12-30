@@ -1,0 +1,4 @@
+name: fmind
+parsing: disabled
+completion:
+  positionalany: ["$carapace.bridge.Urfavecli([fmind])"]

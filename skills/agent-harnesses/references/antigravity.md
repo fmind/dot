@@ -15,8 +15,8 @@ Use [headless-review](../../subagent/references/headless-review.md) for structur
 
 Never hand-edit `antigravity_state.pbtxt`.
 
-- **Managed specs**: `configs/antigravity-settings.json` enforces `managed` safety and UX invariants and seeds overridable `defaults`.
-- `configs/antigravity-keybindings.json` and `configs/antigravity-remote.json` sync via `dot sync`.
+- **Managed templates**: `private_dot_gemini/private_antigravity-cli/modify_private_settings.json` enforces `managed` safety and UX invariants and seeds overridable `defaults`.
+- `modify_private_keybindings.json` and `private_dot_gemini/private_config/modify_private_config.json` merge directly on `chezmoi apply`.
 - **Harness launcher**: `dot harness` wraps `agy`, `copilot`, and `pi` with clean global mise shims and non-interactive defaults.
 - **Ephemeral flags**: Prefer `--model`, `--effort`, `--mode`, `--add-dir`, `-i`, or `--settings` on one-off runs over persistent config changes.
 - **Auth**: Keep subscription sign-in (`agy login --status`), avoiding `"modelProvider": "gemini"` unless GCP billing is intended.

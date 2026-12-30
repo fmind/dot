@@ -244,10 +244,6 @@ func secretResults(home string, fix bool, getenv func(string) string) []CheckRes
 			label = report.DisplayPathInHome(dirTarget.Path, home)
 		}
 		match := func(string) bool { return true }
-		if dirTarget.MatchFile != "" {
-			matchName := dirTarget.MatchFile
-			match = func(n string) bool { return n == matchName }
-		}
 		results = append(results, inspectSecretDir(home, label, dirTarget.Path, fix, match, dirTarget.Recurse))
 	}
 	for _, gwsDir := range policy.ResolveDoctorGWSDirs(home, getenv) {

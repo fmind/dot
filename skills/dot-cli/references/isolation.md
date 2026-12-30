@@ -20,7 +20,7 @@ Keep client identities, tokens, CA certificates, host-local tools, and workspace
 
 - **Host-local tools**: Add machine-specific or client-only CLIs in unmanaged `~/.config/mise/config.local.toml` rather than global dotfiles.
 - **Dot workspace lists**: Set host `pull.directories` (globs supported), `trust.github_owners`, and `privacy.deny_tokens` in unmanaged `~/.config/dot.yaml`.
-- **Antigravity overrides**: Local overrides under `defaults` in `configs/antigravity-{settings,remote}.json` survive `apply`.
+- **Antigravity overrides**: Local overrides under `defaults` in `private_dot_gemini/*/modify_private_*.json` survive `apply`.
 - **Antigravity deny rules**: Managed `deny` rules keep credential files human-only.
 - **Non-secret Fish overrides**: Put local aliases, CA vars (`SSL_CERT_FILE`, `UV_NATIVE_TLS=true`, `NODE_EXTRA_CA_CERTS`), and proxy vars in `~/.public.fish`.
 - **Private interactive Fish overrides**: Store secrets in [fnox](../../mise/references/fnox.md), never at startup, and reserve `0600` `~/.private.fish` for private interactive aliases.

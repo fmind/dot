@@ -1,0 +1,72 @@
+#!/bin/sh
+# Link global skills from skills/<name> into ~/.agents/skills/<name> and ~/.gemini/config/skills.
+{{ $src := .chezmoi.sourceDir -}}
+{{ $home := .chezmoi.destDir -}}
+{{ $skills := glob (joinPath $src "skills/*/SKILL.md") -}}
+{{ $hostLink := lstat (joinPath $home ".gemini/config/skills") -}}
+# hash: src={{ $src | sha256sum }} host={{ if $hostLink }}1{{ else }}0{{ end }}{{ range $skills }}{{ $n := base (dir .) }} {{ $n }}:{{ if lstat (joinPath $home ".agents/skills" $n) }}1{{ else }}0{{ end }}{{ end }}
+set -eu
+
+skills_root="${CHEZMOI_SOURCE_DIR}/skills"
+[ -d "${skills_root}" ] || exit 0
+
+agents_dir="${HOME}/.agents"
+catalog="${agents_dir}/skills"
+if [ -L "${agents_dir}" ] || [ -L "${catalog}" ] || { [ -e "${catalog}" ] && [ ! -d "${catalog}" ]; }; then
+  printf 'skill-links: global skills catalog must be a real directory; resolve its owner before applying\n' >&2
+  exit 1
+fi
+mkdir -p -- "${catalog}"
+
+for skill_md in "${skills_root}"/*/SKILL.md; do
+  [ -f "${skill_md}" ] || continue
+  [ ! -L "${skill_md}" ] || continue
+  skill_dir="${skill_md%/SKILL.md}"
+  name="${skill_dir##*/}"
+  link="${catalog}/${name}"
+  if [ -L "${link}" ]; then
+    cur="$(readlink "${link}")"
+    if [ "${cur}" != "${skill_dir}" ]; then
+      printf 'skill-links: skill %s belongs to another source; resolve the name collision before applying\n' "${name}" >&2
+      exit 1
+    fi
+  elif [ -e "${link}" ]; then
+    printf 'skill-links: skill %s already exists; relocate the conflicting package before applying\n' "${name}" >&2
+    exit 1
+  else
+    ln -s -- "${skill_dir}" "${link}"
+  fi
+done
+
+for entry in "${catalog}"/*; do
+  [ -L "${entry}" ] || continue
+  name="${entry##*/}"
+  cur="$(readlink "${entry}")"
+  if [ "${cur}" = "${skills_root}/${name}" ] && [ ! -f "${cur}/SKILL.md" ]; then
+    rm -f -- "${entry}"
+  fi
+done
+
+gemini_dir="${HOME}/.gemini"
+gemini_cfg="${gemini_dir}/config"
+if [ -L "${gemini_dir}" ] || [ -L "${gemini_cfg}" ]; then
+  printf 'skill-links: host skills directory ancestor must not be a symlink\n' >&2
+  exit 1
+fi
+[ -d "${gemini_dir}" ] || mkdir -m 0700 -- "${gemini_dir}"
+[ -d "${gemini_cfg}" ] || mkdir -m 0700 -- "${gemini_cfg}"
+
+host_link="${gemini_cfg}/skills"
+host_target="../../.agents/skills"
+if [ -L "${host_link}" ]; then
+  cur="$(readlink "${host_link}")"
+  if [ "${cur}" != "${host_target}" ]; then
+    printf 'skill-links: ~/.gemini/config/skills belongs to another source; resolve the collision before applying\n' >&2
+    exit 1
+  fi
+elif [ -e "${host_link}" ]; then
+  printf 'skill-links: ~/.gemini/config/skills already exists; move its skills into ~/.agents/skills before applying\n' >&2
+  exit 1
+else
+  ln -s -- "${host_target}" "${host_link}"
+fi

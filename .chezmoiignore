@@ -4,7 +4,6 @@
 AGENTS.md
 LICENSE
 README.md
-configs
 dist
 dot
 dprint.jsonc
@@ -28,9 +27,12 @@ ty.toml
 # Machine-specific Git configuration stays local.
 .config/git/config.*
 
-# macOS mise env overrides apply only on darwin. Linux keeps its own.
+# macOS mise env overrides, Docker shim plugin config, and zsh profiles apply only on darwin.
 {{- if ne .chezmoi.os "darwin" }}
 .config/mise/conf.d/macos.toml
+.docker
+.zprofile
+.zshrc
 Library
 {{- end }}
 

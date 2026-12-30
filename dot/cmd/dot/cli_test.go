@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -57,13 +58,8 @@ func TestRunCLIInProcess(t *testing.T) {
 		{"context", "a", "b"},
 		{"context", "-p", ".", "."},
 		{"doctor", "--version"},
-		{"sync", "--version"},
-		{"sync", "--dry-run", "--check"},
-		{"sync", "--dry-run", "--diff"},
 		{"nonexistent"},
-		{"check"},
-		{"check", "bogus"},
-		{"check", "diff"},
+		{"check", "--tier", "bogus"},
 		{"login", "bogus"},
 		{"context", "--quiet", "--details"},
 		{"doctor", "--headroom", "--fix"},
@@ -77,21 +73,13 @@ func TestRunCLIInProcess(t *testing.T) {
 		{"review", "--base", "-bad"},
 		{"review", "--mode", "factcheck", "--base", "main", "--extract", "/tmp/x.md"},
 		{"status", "--needs-attention"},
-		{"sync", "--diff", "--quiet"},
-		{"sync", "-c", "/tmp/x.yaml"},
-		{"sync", "completions", "extra"},
-		{"sync", "completions", "--dry-run"},
-		{"sync", "completions", "-c", "/tmp/x.yaml"},
 		{"context", "-c", "/tmp/x.yaml"},
-		{"secret", "-c", "/tmp/x.yaml", "list"},
+		{"secret"},
+		{"sync"},
 		{"tool"},
-		{"tool", "bogus"},
-		{"tool", "github"},
-		{"tool", "github", "bogus"},
-		{"tool", "gws"},
-		{"tool", "gws", "bogus"},
-		{"tool", "mail"},
-		{"tool", "mise"},
+		{"gws"},
+		{"gws", "bogus"},
+		{"gws", "-c", "/tmp/x.yaml", "docs-text", "-"},
 		{"trust", "--check"},
 		{"trust", "--list"},
 		{"trust", "--prune"},
@@ -199,7 +187,7 @@ func TestRunCLIInProcess(t *testing.T) {
 	}
 
 	// Uniform --json flag conflicts and end-to-end JSON paths.
-	for _, args := range [][]string{{"login", "--json"}, {"sync", "--diff", "--json"}} {
+	for _, args := range [][]string{{"login", "--json"}, {"context", "--quiet", "--details", "--json"}} {
 		jOut, jErr, jRC := execCLI(args...)
 		if jRC != 2 || jOut != "" {
 			t.Fatalf("dot %v = (%q, %q, %d), want empty/2", args, jOut, jErr, jRC)
@@ -212,18 +200,6 @@ func TestRunCLIInProcess(t *testing.T) {
 	loginDryOut, loginDryErr, loginDryRC := execCLI("login", "gcp", "--dry-run", "--json")
 	if loginDryRC != 0 || loginDryErr != "" || !strings.Contains(loginDryOut, `"mode":"dry_run"`) {
 		t.Fatalf("login gcp --dry-run --json = (%q, %q, %d)", loginDryOut, loginDryErr, loginDryRC)
-	}
-	syncSrc := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(syncSrc, "configs"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	syncOut, syncErr, syncRC := execCLI("sync", "--check", "--json", "--source", syncSrc)
-	if syncRC != 0 || syncErr != "" || !strings.Contains(syncOut, `"mode":"check"`) {
-		t.Fatalf("sync --check --json = (%q, %q, %d)", syncOut, syncErr, syncRC)
-	}
-	syncDryOut, syncDryErr, syncDryRC := execCLI("sync", "--dry-run", "--json", "--source", syncSrc)
-	if syncDryRC != 0 || syncDryErr != "" || !strings.Contains(syncDryOut, `"mode":"dry_run"`) {
-		t.Fatalf("sync --dry-run --json = (%q, %q, %d)", syncDryOut, syncDryErr, syncDryRC)
 	}
 	trustDir := t.TempDir()
 	trustOut, trustErr, trustRC := execCLI("trust", "check", "--json", trustDir)
@@ -259,8 +235,7 @@ func TestRunCLIInProcess(t *testing.T) {
 	// Unknown flag followed by --json still emits structured JSON error envelope on stderr.
 	for _, args := range [][]string{
 		{"doctor", "--unknown-flag", "--json"},
-		{"sync", "completions", "--source", "--json"},
-		{"secret", "check", "-c", "--json"},
+		{"gws", "drive-upload", "--unknown-flag", "--json"},
 	} {
 		ordOut, ordErr, ordRC := execCLI(args...)
 		if ordRC != 2 || ordOut != "" {
@@ -303,10 +278,10 @@ func TestRunCLIInProcess(t *testing.T) {
 		t.Fatalf("pull -c missing <repo> = (%q, %q, %d), want exit 1 mentioning missing.yaml", pOut, pErr, pRC)
 	}
 
-	// DOT_CONFIG_PATH pointing at missing file does not break config-free sync.
+	// DOT_CONFIG_PATH pointing at missing file does not break config-free commands.
 	t.Setenv("DOT_CONFIG_PATH", missingCfg)
-	if sOut, sErr, sRC := execCLI("sync", "--check", "--json", "--source", syncSrc); sRC != 0 || sErr != "" || !strings.Contains(sOut, `"mode":"check"`) {
-		t.Fatalf("DOT_CONFIG_PATH=missing sync = (%q, %q, %d), want exit 0", sOut, sErr, sRC)
+	if cOut, cErr, cRC := execCLI("context", "--json", "--project", pRepo); cRC != 0 || cErr != "" || !strings.Contains(cOut, `"passed":true`) {
+		t.Fatalf("DOT_CONFIG_PATH=missing context = (%q, %q, %d), want exit 0", cOut, cErr, cRC)
 	}
 	t.Setenv("DOT_CONFIG_PATH", "")
 
@@ -324,11 +299,11 @@ func TestRunCLIInProcess(t *testing.T) {
 	}
 	t.Setenv("HOME", home)
 
-	// Always-JSON tool subcommands emit JSON error envelopes with or without -j/--json.
+	// Always-JSON gws subcommands emit JSON error envelopes with or without -j/--json.
 	for _, args := range [][]string{
-		{"tool", "gws", "docs-text"},
-		{"tool", "gws", "docs-text", "-j"},
-		{"tool", "gws", "docs-text", "--json"},
+		{"gws", "docs-text"},
+		{"gws", "docs-text", "-j"},
+		{"gws", "docs-text", "--json"},
 	} {
 		aOut, aErr, aRC := execCLI(args...)
 		if aRC != 2 || aOut != "" {
@@ -491,7 +466,7 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 		t.Fatalf("context <dir> --json = (%q, %q, %d)", ctxOut, ctxErr, ctxRC)
 	}
 
-	// go -C dot source hints for context, sync, and check repo.
+	// go -C dot source hints for context and check.
 	fakeRoot := t.TempDir()
 	fakeDot := filepath.Join(fakeRoot, "dot")
 	for _, d := range []string{fakeDot, filepath.Join(fakeRoot, "configs"), filepath.Join(fakeRoot, "skills")} {
@@ -510,8 +485,7 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"context", "--source", fakeDot},
-		{"sync", "--source", fakeDot},
-		{"check", "repo", "--source", fakeDot},
+		{"check", "--source", fakeDot},
 	} {
 		hOut, hErr, hRC := execCLI(args...)
 		if hRC != 1 || hOut != "" || !strings.Contains(hErr, "hint: Pass --source .. when running with go -C dot.") {
@@ -529,26 +503,25 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 
 	// Help text invariants: root subcommands, ArgsUsage, role aliases, and always-JSON flag usage.
 	if rootHelp, _, rc := execCLI("--help"); rc != 0 ||
-		!strings.Contains(rootHelp, "(repo)") ||
 		!strings.Contains(rootHelp, "(gcp, github, workspace)") ||
-		!strings.Contains(rootHelp, "(gws)") {
+		!strings.Contains(rootHelp, "(docs-text, drive-upload)") {
 		t.Fatalf("root --help missing subcommand summaries: rc=%d\n%s", rc, rootHelp)
 	}
 	for _, tc := range []struct {
 		args []string
 		want string
 	}{
+		{[]string{"check", "--help"}, "[PATH...]"},
+		{[]string{"check", "--help"}, "Examples:"},
 		{[]string{"context", "--help"}, "[PATH]"},
 		{[]string{"privacy", "--help"}, "[PATH...]"},
 		{[]string{"pull", "--help"}, "[PATH...]"},
 		{[]string{"status", "--help"}, "[PATH...]"},
 		{[]string{"trust", "--help"}, "[PATH...|all]"},
 		{[]string{"review", "--help"}, "--harness"},
-		{[]string{"tool", "gws", "docs-text", "--help"}, "(default; no-op)"},
-		{[]string{"tool", "gws", "docs-text", "--help"}, "Examples:"},
-		{[]string{"check", "repo", "--help"}, "Examples:"},
+		{[]string{"gws", "docs-text", "--help"}, "(default; no-op)"},
+		{[]string{"gws", "docs-text", "--help"}, "Examples:"},
 		{[]string{"config", "show", "--help"}, "Examples:"},
-		{[]string{"sync", "completions", "--help"}, "Examples:"},
 		{[]string{"trust", "prune", "--help"}, "Examples:"},
 	} {
 		hOut, _, rc := execCLI(tc.args...)
@@ -561,10 +534,7 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 	absentCfg := filepath.Join(home, "absent.yaml")
 	for _, args := range [][]string{
 		{"-c", absentCfg, "--version"},
-		{"-c", absentCfg, "sync", "--check"},
-		{"-c", absentCfg, "sync", "completions", "--check"},
 		{"-c", absentCfg, "context"},
-		{"-c", absentCfg, "secret", "list"},
 		{"-c", absentCfg, "completion", "fish"},
 	} {
 		if out, errOut, rc := execCLI(args...); rc != 2 || out != "" || !strings.Contains(errOut, "--config is not supported") {
@@ -572,8 +542,8 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{
-		{"-c", absentCfg, "tool", "gws", "docs-text", "-"},
-		{"-c", absentCfg, "secret", "list", "--json"},
+		{"-c", absentCfg, "gws", "docs-text", "-"},
+		{"-c", absentCfg, "context", "--json"},
 	} {
 		out, errOut, rc := execCLI(args...)
 		if rc != 2 || out != "" {
@@ -585,14 +555,14 @@ func TestExtendedCLIFlagsAndSubcommands(t *testing.T) {
 		}
 	}
 	t.Setenv("DOT_CONFIG_PATH", absentCfg)
-	for _, args := range [][]string{{"--version"}, {"secret", "list"}, {"completion", "fish"}} {
+	for _, args := range [][]string{{"--version"}, {"completion", "fish"}} {
 		if _, errOut, rc := execCLI(args...); rc != 0 {
 			t.Fatalf("DOT_CONFIG_PATH ignored check dot %v failed: rc=%d err=%q", args, rc, errOut)
 		}
 	}
 }
 
-func TestToolSubcommandDispatch(t *testing.T) {
+func TestGWSSubcommandDispatch(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("NO_COLOR", "1")
@@ -611,12 +581,12 @@ func TestToolSubcommandDispatch(t *testing.T) {
 	bodyFile := writeFile("body.html", `<p>ok</p>`)
 	docJSON := writeFile("doc.json", `{"body":{"content":[{"paragraph":{"elements":[{"textRun":{"content":"hi"}}]}}]}}`)
 
-	// Usage paths across remaining tool groups and leaf commands.
+	// Usage paths for gws and retired tool command.
 	for _, args := range [][]string{
-		{"tool", "github"},
-		{"tool", "gws", "drive-upload"},
-		{"tool", "mail"},
-		{"tool", "mise"},
+		{"tool"},
+		{"gws"},
+		{"gws", "drive-upload"},
+		{"gws", "bogus"},
 	} {
 		var out, errBuf bytes.Buffer
 		if rc := runCLI(append([]string{"dot"}, args...), strings.NewReader("hi"), &out, &errBuf); rc != 2 || out.Len() != 0 {
@@ -624,13 +594,13 @@ func TestToolSubcommandDispatch(t *testing.T) {
 		}
 	}
 
-	// Dispatch paths for remaining leaf actions (offline, no live tools required).
+	// Dispatch paths for gws leaf actions (offline, no live tools required).
 	cases := []struct {
 		args   []string
 		wantRC int
 	}{
-		{[]string{"tool", "gws", "docs-text", docJSON}, 0},
-		{[]string{"tool", "gws", "drive-upload", bodyFile, "--drive-folder", "folder_12345678", "--dry-run", "--json"}, 0},
+		{[]string{"gws", "docs-text", docJSON}, 0},
+		{[]string{"gws", "drive-upload", bodyFile, "--drive-folder", "folder_12345678", "--dry-run", "--json"}, 0},
 	}
 	for _, tc := range cases {
 		var out, errBuf bytes.Buffer
@@ -651,7 +621,6 @@ func TestParentFlagsPropagateBeforeSubcommand(t *testing.T) {
 		{"config", "--json", "show"},
 		{"config", "--json", "init", "--dry-run"},
 		{"trust", "--json", "list"},
-		{"sync", "--json", "completions", "--check"},
 	} {
 		var out, errBuf bytes.Buffer
 		rc := runCLI(append([]string{"dot"}, args...), strings.NewReader(""), &out, &errBuf)
@@ -664,5 +633,56 @@ func TestParentFlagsPropagateBeforeSubcommand(t *testing.T) {
 	var out, errBuf bytes.Buffer
 	if rc := runCLI([]string{"dot", "trust", "-q", "list"}, strings.NewReader(""), &out, &errBuf); rc != 0 || out.Len() != 0 {
 		t.Fatalf("dot trust -q list = (rc=%d, stdout=%q, stderr=%q), want silent rc=0", rc, out.String(), errBuf.String())
+	}
+}
+
+func TestRepocheckDotCLIPatternParity(t *testing.T) {
+	t.Parallel()
+	mainSrc, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alignSrc, err := os.ReadFile(filepath.Join("..", "..", "internal", "repocheck", "alignment.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Parse top-level command names both from main.go's Commands doc block and live Commands: []*cli.Command{...} registration.
+	cmdLineRe := regexp.MustCompile(`(?m)^//\t([a-z][a-z0-9-]*)\s{2,}`)
+	docMatches := cmdLineRe.FindAllStringSubmatch(string(mainSrc), -1)
+	docCommands := make([]string, 0, len(docMatches))
+	for _, m := range docMatches {
+		docCommands = append(docCommands, m[1])
+	}
+	cmdCallRe := regexp.MustCompile(`(?m)^\t{3}([a-z][a-z0-9-]*)Cmd\(`)
+	liveMatches := cmdCallRe.FindAllStringSubmatch(string(mainSrc), -1)
+	liveCommands := make([]string, 0, len(liveMatches))
+	for _, m := range liveMatches {
+		liveCommands = append(liveCommands, m[1])
+	}
+	slices.Sort(docCommands)
+	slices.Sort(liveCommands)
+	if len(liveCommands) == 0 {
+		t.Fatal("failed to extract registered top-level commands from cmd/dot/main.go")
+	}
+	if !slices.Equal(docCommands, liveCommands) {
+		t.Fatalf("cmd/dot/main.go doc commands %v != registered commands %v", docCommands, liveCommands)
+	}
+	commands := slices.Clone(liveCommands)
+	if !slices.Contains(commands, "completion") {
+		commands = append(commands, "completion")
+	}
+	slices.Sort(commands)
+	alignText := string(alignSrc)
+	for _, varName := range []string{"dotCLICmdRe", "dotCLIArgvRe"} {
+		re := regexp.MustCompile(varName + `[^\n]*\((?:\?:)?check\|[^)]+\)`)
+		match := re.FindString(alignText)
+		if match == "" {
+			t.Fatalf("could not locate %s alternation in internal/repocheck/alignment.go", varName)
+		}
+		for _, cmd := range commands {
+			if !regexp.MustCompile(`(?:[|(:])` + regexp.QuoteMeta(cmd) + `(?:[|)])`).MatchString(match) {
+				t.Errorf("%s in internal/repocheck/alignment.go is missing top-level command %q", varName, cmd)
+			}
+		}
 	}
 }

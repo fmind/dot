@@ -32,9 +32,12 @@ func TestDoctorExtendedChecksAndOnlyFilter(t *testing.T) {
 	writeFileMode(t, sigKey, "key\n", 0o600)
 	writeFileMode(t, sigKey+".pub", "pub\n", 0o600)
 
-	// Fake chezmoi source with drifted Antigravity security floor (custom filename proves metadata-driven detection).
+	// Fake chezmoi source with drifted Antigravity security floor.
 	src := filepath.Join(home, "chezmoi-src")
-	writeFileMode(t, filepath.Join(src, "configs/custom-floor.json"), `{"target":"~/.gemini/antigravity-cli/settings.json","mode":"0600","managed":{"permissions":{"deny":"${builtin:antigravity-deny}"}}}`, 0o600)
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFileMode(t, filepath.Join(src, "private_dot_gemini/private_antigravity-cli/modify_private_settings.json"), "{}\n", 0o600)
 	writeFileMode(t, filepath.Join(home, ".gemini/antigravity-cli/settings.json"), `{"trustedWorkspaces":["`+home+`"]}`, 0o600)
 
 	// Global context budget exceeded.
@@ -51,7 +54,10 @@ func TestDoctorExtendedChecksAndOnlyFilter(t *testing.T) {
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			switch args[0] {
 			case "chezmoi":
-				return runner.CommandResult{Stdout: src + "\n"}, nil
+				if len(args) > 1 && args[1] == "source-path" {
+					return runner.CommandResult{Stdout: src + "\n"}, nil
+				}
+				return runner.CommandResult{}, nil
 			case "git":
 				if slices.Contains(args, "--get-regexp") {
 					if !slices.Contains(args, "--includes") {
@@ -148,7 +154,9 @@ func TestDoctorGitSigningMissingAndNonSecuritySyncWarn(t *testing.T) {
 	}
 
 	src := filepath.Join(home, "chezmoi-src")
-	writeFileMode(t, filepath.Join(src, "configs/pi-settings.json"), `{"target":"~/.pi/agent/settings.json","mode":"0600","managed":{"theme":"fmind"}}`, 0o600)
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
 
 	var out bytes.Buffer
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
@@ -161,7 +169,13 @@ func TestDoctorGitSigningMissingAndNonSecuritySyncWarn(t *testing.T) {
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			switch filepath.Base(args[0]) {
 			case "chezmoi":
-				return runner.CommandResult{Stdout: src + "\n"}, nil
+				if len(args) > 1 && args[1] == "source-path" {
+					return runner.CommandResult{Stdout: src + "\n"}, nil
+				}
+				if len(args) > 1 && args[1] == "status" {
+					return runner.CommandResult{Stdout: "MM .pi/agent/settings.json\n"}, nil
+				}
+				return runner.CommandResult{}, nil
 			case "git":
 				if slices.Contains(args, "--get-regexp") {
 					return runner.CommandResult{Stdout: "gpg.format ssh\ncommit.gpgsign true\nuser.signingkey ~/.ssh/missing_key\n"}, nil
@@ -307,8 +321,9 @@ func TestDoctorChezmoiSourceSingleProbeAndEnvOverride(t *testing.T) {
 		home = resolved
 	}
 	src := filepath.Join(home, "chezmoi-src")
-	writeFileMode(t, filepath.Join(src, "configs/pi-settings.json"), `{"target":"~/.pi/agent/settings.json","mode":"0600","managed":{"theme":"fmind"}}`, 0o600)
-	writeFileMode(t, filepath.Join(home, ".pi/agent/settings.json"), `{"theme":"fmind"}`, 0o600)
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
 
 	// Unset CHEZMOI_SOURCE_DIR: sync + install together invoke `chezmoi source-path` exactly once.
 	probes := 0
@@ -323,6 +338,9 @@ func TestDoctorChezmoiSourceSingleProbeAndEnvOverride(t *testing.T) {
 				probes++
 				return runner.CommandResult{Stdout: src + "\n"}, nil
 			}
+			if len(args) >= 4 && args[0] == "chezmoi" && args[1] == "status" && args[3] == filepath.Join(home, "env-src") {
+				return runner.CommandResult{Stdout: "MM .pi/agent/settings.json\n"}, nil
+			}
 			return runner.CommandResult{}, nil
 		},
 	}
@@ -333,9 +351,11 @@ func TestDoctorChezmoiSourceSingleProbeAndEnvOverride(t *testing.T) {
 		t.Fatalf("expected 1 chezmoi source-path probe, got %d", probes)
 	}
 
-	// CHEZMOI_SOURCE_DIR overrides chezmoi source-path without invoking chezmoi.
+	// CHEZMOI_SOURCE_DIR overrides chezmoi source-path without invoking chezmoi source-path.
 	envSrc := filepath.Join(home, "env-src")
-	writeFileMode(t, filepath.Join(envSrc, "configs/pi-settings.json"), `{"target":"~/.pi/agent/settings.json","mode":"0600","managed":{"theme":"other"}}`, 0o600)
+	if err := os.MkdirAll(envSrc, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	s.Env = []string{"HOME=" + home, "CHEZMOI_SOURCE_DIR=" + envSrc}
 	probes = 0
 	out.Reset()

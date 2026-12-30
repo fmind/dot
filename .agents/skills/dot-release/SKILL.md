@@ -13,14 +13,14 @@ Generic release rules live in [release guide](../../../skills/git-delivery/refer
 
 1. **Review diff since last tag**: Run `git status --short` and `git fetch --tags origin`, and inspect `git diff <tag>` plus uncommitted edits (skipping lockfiles).
 1. **Subreviews and tests**: Fan out read-only subreviews on large diffs and add regression tests for behavior fixes.
-1. **Sync and gate**: Align docs and skills with live `--help`, `mise tasks`, and JSON schemas, then run `mise run format && mise run all && mise run check:completions`.
+1. **Sync and gate**: Align docs and skills with live `--help`, `mise tasks`, and JSON schemas, then run `mise run format && mise run all`.
 1. **Smoke-test checkout `dot`**: Check `--help` and run read-only smoke commands on `./dot/dist/dot` (use `go -C dot run ./cmd/dot` with `..` if skipping `build`).
 1. **Check workstation state**: Run `mise run diff && mise run doctor` (`STALE` on installed `dot` is expected before deploy). Stop here on qualification-only runs.
 
 ```bash
 ./dot/dist/dot config --json && ./dot/dist/dot doctor && ./dot/dist/dot doctor --headroom
 ./dot/dist/dot context --project . --check && ./dot/dist/dot privacy .
-./dot/dist/dot status && ./dot/dist/dot sync --source . --check
+./dot/dist/dot status && ./dot/dist/dot trust list
 ```
 
 ## Publish (`fmind/dot` delta)
@@ -38,7 +38,7 @@ gh run list --workflow cd.yml --branch vX.Y.Z
 gh run watch <run-id> --exit-status
 git ls-remote --exit-code --tags origin "refs/tags/vX.Y.Z" "refs/tags/vX.Y.Z^{}"
 gh release view vX.Y.Z
-mise run deploy && ~/.local/bin/dot --version && ~/.local/bin/dot secret list --json
+mise run deploy && ~/.local/bin/dot --version && ~/.local/bin/dot config --check --json
 ```
 
 ## Gotchas & Recovery

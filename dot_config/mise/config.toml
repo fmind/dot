@@ -75,6 +75,7 @@ ast-grep = "latest" # Structural code search and custom AST invariant linting ac
 atuin = "latest"
 bat = "latest"
 betterleaks = "latest" # Secret scanning across repos and pre-commit hooks
+carapace = "latest" # Cross-shell CLI completions across tools
 chezmoi = "latest"
 # macOS container runtime (Linux uses native Docker Engine). ~/.docker/config.json resolves Compose/Buildx via shims.
 colima = { version = "latest", os = ["macos"] }
@@ -88,7 +89,7 @@ duckdb = "latest"
 eza = { version = "latest", os = ["linux"] }
 fd = "latest"
 fish = "latest"
-fnox = "latest" # Scoped secret manager across projects and workstation (replacing dot secret)
+fnox = "latest" # Scoped secret manager across projects and workstation
 fzf = "latest"
 gcloud = "latest"
 gh = "latest"

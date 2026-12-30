@@ -317,91 +317,25 @@ func TestShellSecretExportsAreRetired(t *testing.T) {
 	}
 }
 
-func TestDotFishCompletionsAreDeclarativeAndCompletePaths(t *testing.T) {
+func TestDotShellCompletionsAndCarapaceSpecs(t *testing.T) {
 	t.Parallel()
+	root := testkit.RepoRoot(t)
 	dot := testkit.DotBinary(t)
-	tmp := t.TempDir()
-	env := cleanFishEnv(t, tmp, "PATH="+filepath.Dir(dot)+":/usr/bin:/bin")
+	fishBin := testkit.RequireNativeBinary(t, "fish")
 
 	liveGen := testkit.Run(t, testkit.RunOpts{Timeout: 15 * time.Second}, dot, "completion", "fish")
-	if liveGen.ExitCode != 0 || strings.Contains(liveGen.Stdout, "--generate-shell-completion") || !strings.Contains(liveGen.Stdout, "complete -c dot") {
+	if liveGen.ExitCode != 0 || !strings.Contains(liveGen.Stdout, "complete -c dot") {
 		t.Fatalf("completion fish unexpected: %+v", liveGen)
 	}
-
-	queries := []struct {
-		name      string
-		cmd       string
-		want      []string
-		forbidden []string
-	}{
-		{"partial_flag", "dot status --j", []string{"--json"}, nil},
-		{"ctx_short", "dot context -p ", []string{"README.md"}, nil},
-		{"ctx_proj", "dot context --project ", []string{"README.md"}, nil},
-		{"ctx_src", "dot context --source ", []string{"README.md"}, nil},
-		{"root_c", "dot -c ", []string{"README.md"}, nil},
-		{"root_cfg", "dot --config ", []string{"README.md"}, nil},
-		{"sub_c", "dot config -c ", []string{"README.md"}, nil},
-		{"sub_cfg", "dot config --config ", []string{"README.md"}, nil},
-		{"cmd_trust", "dot trust ", []string{"README.md"}, nil},
-		{"cmd_pull", "dot pull ", []string{"README.md"}, nil},
-		{"cmd_status", "dot status ", []string{"README.md"}, nil},
-		{"cmd_privacy", "dot privacy ", []string{"README.md"}, nil},
-		{"flag_nocolor", "dot --no-color trust ", []string{"README.md"}, nil},
-		{"flag_c_null", "dot -c /dev/null trust ", []string{"README.md"}, nil},
-		{"flag_cfg_eq", "dot --config=/dev/null trust ", []string{"README.md"}, nil},
-		{"login", "dot login ", []string{"gcp", "github", "workspace"}, nil},
-		{"config_no_files", "dot config ", nil, []string{"README.md"}},
-		{"trust_alias_ls", "dot trust ls --j", []string{"--json"}, nil},
-		{"trust_prune_flags", "dot trust prune --d", []string{"--dry-run"}, nil},
-		{"review_harness_enum", "dot review --harness ", []string{"agy", "pi", "copilot"}, nil},
-		{"harness_no_global_flags", "dot harness --c", nil, []string{"--config"}},
-		{"completion_fish_no_files", "dot completion fish ", nil, []string{"README.md"}},
-	}
-	var script strings.Builder
-	script.WriteString("dot completion fish | source\n")
-	for _, q := range queries {
-		fmt.Fprintf(&script, "echo __Q_%s__\ncomplete -C %q\n", q.name, q.cmd)
-	}
-	allRes := runFishNoCfg(t, script.String(), fishOpts{env: env, timeout: 15 * time.Second})
-	if allRes.ExitCode != 0 {
-		t.Fatalf("fish completion queries failed: %+v", allRes)
-	}
-	sections := make(map[string]string, len(queries))
-	var curName string
-	var curBuf strings.Builder
-	for _, line := range testkit.SplitLines(allRes.Stdout) {
-		if rest, ok := strings.CutPrefix(line, "__Q_"); ok {
-			if rest2, ok2 := strings.CutSuffix(rest, "__"); ok2 {
-				if curName != "" {
-					sections[curName] = curBuf.String()
-					curBuf.Reset()
-				}
-				curName = rest2
-				continue
-			}
-		}
-		if curName != "" {
-			curBuf.WriteString(line)
-			curBuf.WriteByte('\n')
-		}
-	}
-	if curName != "" {
-		sections[curName] = curBuf.String()
-	}
-	for _, q := range queries {
-		got := sections[q.name]
-		for _, w := range q.want {
-			if !strings.Contains(got, w) {
-				t.Fatalf("query %s (%q) missing %q in %q", q.name, q.cmd, w, got)
-			}
-		}
-		for _, f := range q.forbidden {
-			if strings.Contains(got, f) {
-				t.Fatalf("query %s (%q) unexpectedly contained %q in %q", q.name, q.cmd, f, got)
-			}
-		}
+	syntaxChk := testkit.Run(t, testkit.RunOpts{Stdin: liveGen.Stdout, Timeout: 15 * time.Second}, fishBin, "--no-config", "--no-execute")
+	if syntaxChk.ExitCode != 0 {
+		t.Fatalf("dot completion fish syntax check failed: %+v", syntaxChk)
 	}
 
+	genRes := testkit.Run(t, testkit.RunOpts{Timeout: 15 * time.Second}, dot, "--generate-shell-completion")
+	if genRes.ExitCode != 0 {
+		t.Fatalf("dot --generate-shell-completion failed: %+v", genRes)
+	}
 	helpRes := testkit.Run(t, testkit.RunOpts{Timeout: 15 * time.Second}, dot, "--help")
 	if helpRes.ExitCode != 0 {
 		t.Fatalf("dot --help failed: %+v", helpRes)
@@ -431,8 +365,23 @@ func TestDotFishCompletionsAreDeclarativeAndCompletePaths(t *testing.T) {
 		t.Fatal("expected top-level subcommands in dot --help")
 	}
 	for _, sub := range helpSubs {
-		if !strings.Contains(liveGen.Stdout, " -a "+sub+" -d ") {
-			t.Fatalf("subcommand %q missing from declarative Fish completions:\n%s", sub, liveGen.Stdout)
+		if !strings.Contains(genRes.Stdout, sub+":") {
+			t.Fatalf("subcommand %q missing from --generate-shell-completion:\n%s", sub, genRes.Stdout)
+		}
+	}
+
+	// Verify first-party Carapace bridge specs match the urfave/cli CLIs.
+	for _, cliName := range []string{"bf", "dot", "fmind", "supagents"} {
+		specPath := filepath.Join(root, "dot_config/carapace/specs", cliName+".yaml")
+		spec := testkit.ReadYAMLMap(t, specPath)
+		if spec["name"] != cliName || spec["parsing"] != "disabled" {
+			t.Fatalf("%s unexpected header: %v", specPath, spec)
+		}
+		comp, _ := spec["completion"].(map[string]any)
+		pos, _ := comp["positionalany"].([]any)
+		wantBridge := "$carapace.bridge.Urfavecli([" + cliName + "])"
+		if len(pos) != 1 || pos[0] != wantBridge {
+			t.Fatalf("%s positionalany = %v, want [%s]", specPath, pos, wantBridge)
 		}
 	}
 }

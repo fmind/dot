@@ -22,7 +22,7 @@ Keep discovery compact and load procedures on demand ([spec](https://agentskills
 - Use latest selectors, major action tags, and empty plugin lists with bootstrap lock commands.
 - **Link sections**: Keep `## Documentation` only on `SKILL.md` routers for companion internal links, omitting it in `references/**/*.md`.
 - **Vendor-skill notes**: Centralize upstream bundle and collision policies in [vendor-skills](../../agent-harnesses/references/vendor-skills.md).
-- **Portable scripts and templates**: Keep all `scripts/` and `templates/` free of `dot` CLI dependencies, putting stateful cross-project helpers in `dot tool`.
+- **Portable scripts and templates**: Keep all `scripts/` and `templates/` free of `dot` CLI dependencies, putting stateful cross-project helpers in `dot`.
 - **Plain readability**: Use concise one-sentence bullets under `###` subsections with fenced commands and clean prose (zero emojis, em dashes, or semicolons).
 
 ## Evaluation and Probes

@@ -13,7 +13,7 @@ Inspect live flags via `copilot --help` and `pi --help`, and see [project-setup]
 
 ### Managed setup and trust
 
-- **Managed settings**: `configs/copilot-settings.json` manages safety invariants and seeds autopilot, vim, and notification defaults.
+- **Managed settings**: `private_dot_copilot/modify_private_settings.json` manages safety invariants and seeds autopilot, vim, and notification defaults.
 - **Folder trust**: `~/.copilot/config.json` stores `trustedFolders` managed via `dot trust`.
 - **Wrapper**: `dot harness copilot` injects login-shell, telemetry, and Zellij alert suppression so Zellij owns turn alerts without duplicates.
 - **Tool approval vs trust**: `--allow-all-tools` approves tools only, while `COPILOT_ALLOW_ALL=true` also trusts cwd.
@@ -35,7 +35,7 @@ copilot -p "<task>" -s --output-format json --usage-output-file usage.json
 ### Managed setup
 
 - **Wrapper and shortcuts**: `dot harness pi` launches Pi with clean mise shims, and shell shortcuts live in `dot_config/fish/conf.d/aliases.fish`.
-- **Managed settings**: `configs/pi-settings.json` enforces safety and theme invariants in `~/.pi/agent/settings.json` (`0600`).
+- **Managed settings**: `private_dot_pi/private_agent/modify_private_settings.json` enforces safety and theme invariants in `~/.pi/agent/settings.json` (`0600`).
 - **Zellij alerts**: Pi detects Zellij `OSC 7501` queries natively and supports `PI_PROGRAM_STATUS=1`.
 
 ### Local models and extensions

@@ -24,12 +24,12 @@ It keeps one declarative, user-space workstation and shared agent layer, leaving
 - **Format sources**: `mise run format` (formats code, configs, docs, and skill guide indexes).
 - **Focused checks & tests**: `mise run check:<area>` or `go -C dot test ./internal/<pkg>` (`./tests/workstation`, `./tests/skills`).
 - **Context budget**: `dot context --source . --project .` ([dot-skills](.agents/skills/dot-skills/SKILL.md)).
-- **Preview & apply**: `mise run diff` and `dot sync --source . --diff`, then `mise run apply`.
+- **Preview & apply**: `mise run diff`, then `mise run apply`.
 - **Release**: Qualify and publish releases via [dot-release](.agents/skills/dot-release/SKILL.md).
 
 ## Layout
 
 - **`dot_agents/`**: Global `AGENTS.md` and `supagents/` (compiled on apply), distinct from repo-only `.agents/`.
 - **`skills/` & `.agents/skills/`**: Global reusable skills linked into `~/.agents/skills/` and repo-local workflow skills.
-- **`configs/` & `dot_config/`**: Host-shared specs merged by `dot sync`, and plain chezmoi-managed tool configs.
+- **`dot_config/` & `modify_*`**: Plain chezmoi-managed tool configs, `.chezmoitemplates/` merge helpers, and host-shared `modify_` templates.
 - **`dot/`**: Go `dot` CLI (`cmd/dot/`), repo mutators (`cmd/dot-ops/`), packages (`internal/`), and read-only contract tests (`tests/`).

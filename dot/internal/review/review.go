@@ -158,7 +158,7 @@ func prepareCodeRun(ctx context.Context, state *app.State, opts Options, home, c
 		)
 	}
 	if opts.Harness == "agy" {
-		settingsJSON, err = buildSettingsWithDeny(home, nil, state.Getenv)
+		settingsJSON, err = buildSettingsWithDeny(home, state.Getenv)
 		if err != nil {
 			return "", "", "", "", err
 		}
@@ -175,7 +175,7 @@ func prepareFactcheckRun(state *app.State, opts Options, home, workDir string) (
 	if err := os.WriteFile(target, extractBytes, 0o600); err != nil {
 		return "", "", "", err
 	}
-	settingsJSON, err = buildSettingsWithDeny(home, nil, state.Getenv)
+	settingsJSON, err = buildSettingsWithDeny(home, state.Getenv)
 	if err != nil {
 		return "", "", "", err
 	}

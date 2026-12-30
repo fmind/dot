@@ -1,0 +1,9 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- $managed := dict
+  "edit.open_editor" (list "alt+e" "ctrl+g")
+  "prompt.submit_alternate" (list "alt+q")
+  "subagent.jump_to_waiting" (list "alt+w" "alt+j")
+  "view.toggle_trajectory" (list "alt+o" "ctrl+o")
+-}}
+{{- $remove := list "view.toggle_steps" -}}
+{{- includeTemplate "json-merge.tmpl" (dict "stdin" .chezmoi.stdin "managed" $managed "remove" $remove) -}}

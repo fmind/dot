@@ -19,6 +19,7 @@ if status is-interactive
     command -q atuin; and atuin init fish | source
     command -q starship; and starship init fish --print-full-init | source
     command -q zoxide; and zoxide init fish | source
+    command -q carapace; and carapace _carapace fish | source
 
     if path is -fr -p user ~/.private.fish; and not path is -l ~/.private.fish
         source ~/.private.fish

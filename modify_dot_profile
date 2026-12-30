@@ -1,0 +1,14 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- $blocks := list
+  (dict
+    "name" "mise-bash-integration"
+    "position" "bottom"
+    "body" `# Make mise-installed tools available to login shells and desktop sessions.
+# Skip each entry already on PATH so shims stay behind mise activation.
+for _dot_p in "${HOME}/.local/bin" "${HOME}/.local/share/mise/shims"; do
+  case ":${PATH}:" in *":${_dot_p}:"*) ;; *) export PATH="${_dot_p}:${PATH}" ;; esac
+done
+unset _dot_p`
+  )
+-}}
+{{- includeTemplate "shell-blocks.tmpl" (dict "stdin" .chezmoi.stdin "blocks" $blocks) -}}

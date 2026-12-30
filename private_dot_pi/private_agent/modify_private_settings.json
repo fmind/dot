@@ -1,0 +1,29 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- $defaults := dict
+  "autocompleteMaxVisible" 12
+  "collapseChangelog" true
+  "compaction" (dict
+    "keepRecentTokens" 12000
+    "reserveTokens" 8192
+  )
+  "defaultTools" (list "+codemode" "+grep" "+find" "+ls")
+  "notices" (dict
+    "cacheMisses" true
+    "cacheWarming" true
+    "compactionCosts" true
+    "reasoningDrops" true
+  )
+  "piVim" (dict
+    "clipboardMirror" "yank"
+    "modeColors" (dict "insert" "success")
+  )
+  "quietStartup" "header"
+  "terminal" (dict "showTerminalProgress" true)
+-}}
+{{- $managed := dict
+  "$schema" "https://pi.dev/schemas/settings.schema.json"
+  "defaultProjectTrust" "ask"
+  "enableAnalytics" false
+  "theme" "fmind"
+-}}
+{{- includeTemplate "json-merge.tmpl" (dict "stdin" .chezmoi.stdin "defaults" $defaults "managed" $managed) -}}

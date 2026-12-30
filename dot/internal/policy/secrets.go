@@ -1,6 +1,8 @@
 package policy
 
 import (
+	_ "embed"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,6 +10,9 @@ import (
 
 	"github.com/fmind/dot/dot/internal/fsx"
 )
+
+//go:embed secrets.json
+var secretsCatalogJSON []byte
 
 // SecretKind distinguishes single secret files from secret directories.
 type SecretKind int
@@ -26,83 +31,60 @@ type SecretSpec struct {
 	DenyAgent   bool
 	DoctorCheck bool
 	NoRecurse   bool
-	MatchFile   string
 }
 
 // DoctorSecretTarget describes one resolved file or directory path for `dot doctor` permission checks.
 type DoctorSecretTarget struct {
-	Label     string
-	Path      string
-	Recurse   bool
-	MatchFile string
+	Label   string
+	Path    string
+	Recurse bool
 }
 
-var dotenvDenyPaths = []string{
-	".env",
-	".env.local",
-	".env.production",
-	".env.production.local",
-	".fnox.local.toml",
-	"fnox.local.toml",
+type rawSecretsCatalog struct {
+	DotenvDeny         []string `json:"dotenv_deny"`
+	WorkstationSecrets []struct {
+		Path        string `json:"path"`
+		Kind        string `json:"kind"`
+		DenyAgent   bool   `json:"deny_agent"`
+		DoctorCheck bool   `json:"doctor_check"`
+		NoRecurse   bool   `json:"no_recurse"`
+	} `json:"workstation_secrets"`
 }
 
-// WorkstationSecrets is the canonical catalog of pure-secret and mixed-config credential paths.
-// Mixed config/metadata files keep DenyAgent false so agents stay usable while `dot doctor` still checks permissions.
-var WorkstationSecrets = []SecretSpec{
-	{Path: "~/.aws/credentials", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.aws/sso/cache", Kind: SecretDir, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.azure/accessTokens.json", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.azure/msal_token_cache.json", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.cache/huggingface/stored_tokens", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.cache/huggingface/token", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.config/age", Kind: SecretDir, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.config/antigravity/plugin-secrets.json", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.config/bf/credentials", Kind: SecretDir, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.config/chezmoi/key.txt", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.config/configstore/firebase-tools.json", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.config/dot/secrets", Kind: SecretDir, DenyAgent: true, DoctorCheck: true, NoRecurse: true},
-	{Path: "~/.config/fnox", Kind: SecretDir, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.config/gcloud/access_tokens.db", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.config/gcloud/application_default_credentials.json", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.config/gcloud/credentials.db", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.config/gcloud/legacy_credentials", Kind: SecretDir, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.config/gh/hosts.yml", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.config/gws", Kind: SecretDir, DenyAgent: true},
-	{Path: "~/.config/pup", Kind: SecretDir, DenyAgent: false, DoctorCheck: true},
-	{Path: "~/.config/resend", Kind: SecretDir, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.config/sops", Kind: SecretDir, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.copilot/apps.json", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.copilot/hosts.json", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.databrickscfg", Kind: SecretFile, DenyAgent: false, DoctorCheck: true},
-	{Path: "~/.docker/config.json", Kind: SecretFile, DenyAgent: false, DoctorCheck: true},
-	{Path: "~/.gemini/antigravity-cli/antigravity-oauth-token", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.gemini/antigravity/mcp_oauth_tokens.json", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.gemini/oauth_creds.json", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.git-credentials", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.gnupg/private-keys-v1.d", Kind: SecretDir, DenyAgent: true, DoctorCheck: true, NoRecurse: true},
-	{Path: "~/.kaggle/kaggle.json", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.kube/config", Kind: SecretFile, DenyAgent: false, DoctorCheck: true},
-	{Path: "~/.my.cnf", Kind: SecretFile, DenyAgent: false, DoctorCheck: true},
-	{Path: "~/.netrc", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.npmrc", Kind: SecretFile, DenyAgent: false, DoctorCheck: true},
-	{Path: "~/.pgpass", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.pi/agent/auth.json", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.pi/agent/mcp-auth.json", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.private.fish", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.pypirc", Kind: SecretFile, DenyAgent: false, DoctorCheck: true},
-	{Path: "~/.sonar/sonarqube-cli", Kind: SecretDir, DenyAgent: false, DoctorCheck: true, NoRecurse: true, MatchFile: "tokens.json"},
-	{Path: "~/.sonar/sonarqube-cli/tokens.json", Kind: SecretFile, DenyAgent: true, DoctorCheck: false},
-	{Path: "~/.ssh/id_ecdsa", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.ssh/id_ed25519", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.ssh/id_ed25519_signing", Kind: SecretFile, DenyAgent: true, DoctorCheck: false},
-	{Path: "~/.ssh/id_rsa", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.terraform.d/credentials.tfrc.json", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
-	{Path: "~/.vault-token", Kind: SecretFile, DenyAgent: true, DoctorCheck: true},
+func loadSecretsCatalog() (dotenv []string, secrets []SecretSpec) {
+	var raw rawSecretsCatalog
+	if err := json.Unmarshal(secretsCatalogJSON, &raw); err != nil {
+		panic("policy: invalid embedded secrets.json: " + err.Error())
+	}
+	secrets = make([]SecretSpec, 0, len(raw.WorkstationSecrets))
+	for _, entry := range raw.WorkstationSecrets {
+		var kind SecretKind
+		switch entry.Kind {
+		case "file":
+			kind = SecretFile
+		case "dir":
+			kind = SecretDir
+		default:
+			panic("policy: unknown secret kind in secrets.json: " + entry.Kind)
+		}
+		secrets = append(secrets, SecretSpec{
+			Path:        entry.Path,
+			Kind:        kind,
+			DenyAgent:   entry.DenyAgent,
+			DoctorCheck: entry.DoctorCheck,
+			NoRecurse:   entry.NoRecurse,
+		})
+	}
+	return raw.DotenvDeny, secrets
 }
 
-// AntigravityDenyPaths lists the canonical pure-secret deny floor shared across
-// Antigravity settings, Remote Control, and headless `dot review`.
-var AntigravityDenyPaths = buildAntigravityDenyPaths()
+var (
+	dotenvDenyPaths, WorkstationSecrets = loadSecretsCatalog()
+
+	// AntigravityDenyPaths lists the canonical pure-secret deny floor shared across
+	// Antigravity settings, Remote Control, and headless `dot review`.
+	AntigravityDenyPaths = buildAntigravityDenyPaths()
+)
 
 func buildAntigravityDenyPaths() []string {
 	out := make([]string, 0, len(WorkstationSecrets)+len(dotenvDenyPaths))
@@ -204,7 +186,7 @@ func ResolveDoctorSigningKeys(home string) []DoctorSecretTarget {
 	return append(out, extra...)
 }
 
-func appendDoctorEnvSecretFiles(effectiveHome string, getenv func(string) string, add func(label, full string, recurse bool, matchFile string)) {
+func appendDoctorEnvSecretFiles(effectiveHome string, getenv func(string) string, add func(label, full string, recurse bool)) {
 	for _, key := range []string{
 		"FNOX_AGE_KEY_FILE",
 		"GOOGLE_APPLICATION_CREDENTIALS",
@@ -212,22 +194,15 @@ func appendDoctorEnvSecretFiles(effectiveHome string, getenv func(string) string
 		"GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE",
 	} {
 		if v := strings.TrimSpace(getenv(key)); v != "" {
-			add("", fsx.ExpandPath(v, effectiveHome), false, "")
+			add("", fsx.ExpandPath(v, effectiveHome), false)
 		}
 	}
 	if ghDir := strings.TrimSpace(getenv("GH_CONFIG_DIR")); ghDir != "" {
-		add("", filepath.Join(fsx.ExpandPath(ghDir, effectiveHome), "hosts.yml"), false, "")
+		add("", filepath.Join(fsx.ExpandPath(ghDir, effectiveHome), "hosts.yml"), false)
 	}
 	if xdgCache := customXDGCacheDir(effectiveHome, true, getenv); xdgCache != "" {
-		add("", filepath.Join(xdgCache, "huggingface", "token"), false, "")
-		add("", filepath.Join(xdgCache, "huggingface", "stored_tokens"), false, "")
-	}
-	if sonarEnv := strings.TrimSpace(getenv("SONARQUBE_CLI_KEYCHAIN_FILE")); sonarEnv != "" {
-		defSonar := filepath.Clean(filepath.Join(effectiveHome, ".sonar", "sonarqube-cli", "tokens.json"))
-		customSonar := filepath.Clean(fsx.ExpandPath(sonarEnv, effectiveHome))
-		if fsx.EvalReal(customSonar) != fsx.EvalReal(defSonar) {
-			add("", customSonar, false, "")
-		}
+		add("", filepath.Join(xdgCache, "huggingface", "token"), false)
+		add("", filepath.Join(xdgCache, "huggingface", "stored_tokens"), false)
 	}
 }
 
@@ -238,17 +213,16 @@ func resolveDoctorSecrets(home string, kind SecretKind, getenv func(string) stri
 	gcloudEnv := customGcloudConfigDir(effectiveHome, isRealHome, lookup)
 	var out []DoctorSecretTarget
 	seen := make(map[string]struct{}, len(WorkstationSecrets))
-	add := func(label, full string, recurse bool, matchFile string) {
+	add := func(label, full string, recurse bool) {
 		clean := filepath.Clean(full)
 		if _, dup := seen[clean]; dup {
 			return
 		}
 		seen[clean] = struct{}{}
 		out = append(out, DoctorSecretTarget{
-			Label:     label,
-			Path:      clean,
-			Recurse:   recurse,
-			MatchFile: matchFile,
+			Label:   label,
+			Path:    clean,
+			Recurse: recurse,
 		})
 	}
 	for _, spec := range WorkstationSecrets {
@@ -256,19 +230,15 @@ func resolveDoctorSecrets(home string, kind SecretKind, getenv func(string) stri
 			continue
 		}
 		recurse := kind == SecretDir && !spec.NoRecurse
-		matchFile := ""
-		if kind == SecretDir {
-			matchFile = spec.MatchFile
-		}
-		add(spec.Path, fsx.ExpandPath(spec.Path, effectiveHome), recurse, matchFile)
+		add(spec.Path, fsx.ExpandPath(spec.Path, effectiveHome), recurse)
 		if xdgCfg != "" {
 			if rel, ok := strings.CutPrefix(spec.Path, "~/.config/"); ok {
-				add("", filepath.Join(xdgCfg, rel), recurse, matchFile)
+				add("", filepath.Join(xdgCfg, rel), recurse)
 			}
 		}
 		if gcloudEnv != "" {
 			if rel, ok := strings.CutPrefix(spec.Path, "~/.config/gcloud/"); ok {
-				add("", filepath.Join(gcloudEnv, rel), recurse, matchFile)
+				add("", filepath.Join(gcloudEnv, rel), recurse)
 			}
 		}
 	}
@@ -285,7 +255,7 @@ func ResolveDoctorSecretDirs(home string, getenv func(string) string) []DoctorSe
 }
 
 // ResolveDoctorSecretFiles returns deduplicated optional secret files for `dot doctor`,
-// honoring CLOUDSDK_CONFIG, GWS, SonarQube, and XDG_CONFIG_HOME overrides only when home matches the real user home.
+// honoring CLOUDSDK_CONFIG, GWS, and XDG_CONFIG_HOME overrides only when home matches the real user home.
 func ResolveDoctorSecretFiles(home string, getenv func(string) string) []DoctorSecretTarget {
 	return resolveDoctorSecrets(home, SecretFile, getenv)
 }

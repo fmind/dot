@@ -1,0 +1,18 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- $deny := includeTemplate "antigravity-deny.tmpl" . | fromJson -}}
+{{- $defaults := dict
+  "userSettings" (dict
+    "allowAgentAccessNonWorkspaceFiles" true
+    "autoExecutionPolicy" "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
+    "nonWorkspaceFileAccessPolicy" "AGENT_SETTING_POLICY_ALLOW"
+    "permissionPreset" "AGENT_PERMISSION_PRESET_TURBO"
+  )
+-}}
+{{- $managed := dict
+  "userSettings" (dict
+    "artifactReviewMode" "ARTIFACT_REVIEW_MODE_TURBO"
+    "enableNotificationsForSpecialEvents" true
+    "globalPermissionGrants" (dict "deny" $deny)
+  )
+-}}
+{{- includeTemplate "json-merge.tmpl" (dict "stdin" .chezmoi.stdin "defaults" $defaults "managed" $managed) -}}

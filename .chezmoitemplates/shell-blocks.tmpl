@@ -1,0 +1,34 @@
+{{- $text := replace "\r\n" "\n" .stdin -}}
+{{- range .blocks -}}
+{{-   $name := .name -}}
+{{-   $pos := .position -}}
+{{-   $body := trimSuffix "\n" .body -}}
+{{-   $begin := printf "# chezmoi: %s" $name -}}
+{{-   $end := printf "# chezmoi: end %s" $name -}}
+{{-   $block := printf "%s\n%s\n%s" $begin $body $end -}}
+{{-   $beginRe := printf "(?m)^%s$" (regexQuoteMeta $begin) -}}
+{{-   $endRe := printf "(?m)^%s$" (regexQuoteMeta $end) -}}
+{{-   $spanRe := printf "(?ms)^%s\\n.*?^%s$" (regexQuoteMeta $begin) (regexQuoteMeta $end) -}}
+{{-   $begins := regexFindAll $beginRe $text -1 -}}
+{{-   $ends := regexFindAll $endRe $text -1 -}}
+{{-   $spans := regexFindAll $spanRe $text -1 -}}
+{{-   if gt (len $begins) (len $spans) -}}
+{{-     fail (printf "unclosed managed shell block %q: missing %q" $name $end) -}}
+{{-   end -}}
+{{-   if gt (len $ends) (len $spans) -}}
+{{-     fail (printf "orphan end marker for managed shell block %q: found %q without %q" $name $end $begin) -}}
+{{-   end -}}
+{{-   if gt (len $spans) 1 -}}
+{{-     fail (printf "duplicate managed shell block %q (%d occurrences)" $name (len $spans)) -}}
+{{-   end -}}
+{{-   if eq (len $spans) 1 -}}
+{{-     $text = replace (index $spans 0) $block $text -}}
+{{-   else if eq (trim $text) "" -}}
+{{-     $text = printf "%s\n" $block -}}
+{{-   else if eq $pos "top" -}}
+{{-     $text = printf "%s\n\n%s" $block $text -}}
+{{-   else -}}
+{{-     $text = printf "%s\n%s\n" $text $block -}}
+{{-   end -}}
+{{- end -}}
+{{- $text -}}

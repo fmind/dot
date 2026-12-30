@@ -5,7 +5,7 @@ description: "Create or update Google Docs (.gdoc or native .md) via gws."
 
 # Write Google Doc
 
-Create and update Google Docs via [gws](../../../gws/SKILL.md) and `dot tool gws drive-upload`.
+Create and update Google Docs via [gws](../../../gws/SKILL.md) and `dot gws drive-upload`.
 
 Delegate prose and layout to [humanize](../../../humanize/SKILL.md), [channel examples](../../../humanize/references/examples/channels.md), client tokens or `~/.agents/DESIGN.md`, and [diagrams-as-code](../../../diagrams-as-code/SKILL.md).
 
@@ -32,23 +32,23 @@ On Drive updates, match the existing `mimeType` and convert only as a new siblin
 
 ### 3. Upload or patch
 
-- Dry-run uploads first via `dot tool gws drive-upload`.
+- Dry-run uploads first via `dot gws drive-upload`.
 - Patch existing `.gdoc` files with comments or suggestions via `documents.batchUpdate`, never `drive.files.update` ([gdoc.md](gdoc.md#documentsbatchupdate)).
 
 ```bash
 # standard .gdoc from inline-styled HTML:
-dot tool gws drive-upload "$SCRATCH/report.html" \
+dot gws drive-upload "$SCRATCH/report.html" \
   --drive-folder "<FOLDER_ID>" --name "<Title>" \
   --target-mime application/vnd.google-apps.document --dry-run --json
 
 # native Markdown .md (or --file-id "<FILE_ID>" to update in place):
-dot tool gws drive-upload "$SCRATCH/report.md" \
+dot gws drive-upload "$SCRATCH/report.md" \
   --drive-folder "<FOLDER_ID>" --name "<Title>.md" --json
 ```
 
 ### 4. Read back and review
 
-- Verify uploaded content via `gws docs documents get` with `includeTabsContent: true` plus `dot tool gws docs-text`.
+- Verify uploaded content via `gws docs documents get` with `includeTabsContent: true` plus `dot gws docs-text`.
 - Export a layout PDF on substantive `.gdoc` reports via `drive.files.export`, downloading `.md` via `alt=media` instead.
 - Run the [humanize pre-send gate](../../../humanize/SKILL.md#align--pre-send-gate) and return `[<Title>](https://docs.google.com/document/d/<FILE_ID>/edit)`.
 

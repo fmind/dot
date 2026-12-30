@@ -566,10 +566,10 @@ func TestRunRepoCheckTiersAndInvalidTier(t *testing.T) {
 	src := filepath.Join(home, "dot")
 	makeDotSource(t, src)
 
+	// Lean Go repo without min_version and without tools/govulncheck.mod passes cleanly.
 	leanGo := filepath.Join(home, "lean-go")
 	writeFile(t, filepath.Join(leanGo, "go.mod"), "module example.com/lean\n")
-	writeCleanGoTools(t, leanGo)
-	writeFile(t, filepath.Join(leanGo, "mise.toml"), "min_version = \"2026.12.12\"\n[settings]\nminimum_release_age = \"2d\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
+	writeFile(t, filepath.Join(leanGo, "mise.toml"), "[settings]\nminimum_release_age = \"2d\"\n[tool_config]\nlocked = true\n[task_config]\ndir = \"{{config_root}}\"\n[env]\nGOTOOLCHAIN = \"local\"\n[tools]\ndprint = \"0.67.1\"\n")
 	writeFile(t, filepath.Join(leanGo, "mise.lock"), "")
 	writeFile(t, filepath.Join(leanGo, ".betterleaks.toml"), "")
 	writeFile(t, filepath.Join(leanGo, ".golangci.yml"), canonicalGolangciYAML)
@@ -976,6 +976,8 @@ dir = "{{config_root}}"
 GOTOOLCHAIN = "local"
 `)
 	writeFile(t, filepath.Join(appDir, "mise.lock"), "")
+	writeFile(t, filepath.Join(appDir, "lefthook.yml"), "")
+	writeFile(t, filepath.Join(appDir, "dprint.jsonc"), "{}")
 	writeFile(t, filepath.Join(appDir, ".betterleaks.toml"), "")
 	writeFile(t, filepath.Join(appDir, "main.go"), "package main\n")
 
@@ -1185,7 +1187,7 @@ GOTOOLCHAIN = "local"
 [tools]
 dprint = "0.67.1"
 [tasks.upgrade]
-run = ["dot tool mise upgrade"]
+run = ["dot gws drive-upload report.html"]
 `)
 	writeFile(t, filepath.Join(badAlign, "mise.lock"), "")
 	writeFile(t, filepath.Join(badAlign, "lefthook.yml"), "pre-commit:\n  jobs:\n    - name: p\n      run: dot privacy --staged\n")

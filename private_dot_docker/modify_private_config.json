@@ -1,0 +1,5 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- $managed := dict
+  "cliPluginsExtraDirs" (list (joinPath .chezmoi.destDir ".local/share/mise/shims"))
+-}}
+{{- includeTemplate "json-merge.tmpl" (dict "stdin" .chezmoi.stdin "managed" $managed) -}}

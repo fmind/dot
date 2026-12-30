@@ -233,3 +233,41 @@ func TestRunAuthSpecPropagatesContextCanceledEvenWhenParentCtxActive(t *testing.
 		t.Fatalf("runAuthSpec err = %v, want context.Canceled", err)
 	}
 }
+
+func TestResolveDoctorToolsPrefersDeployedConfigThenSource(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	src := t.TempDir()
+
+	// Without deployed config or source, base tools are returned sorted.
+	base := resolveDoctorTools(home, "", nil)
+	if strings.Join(base, ",") != "agy,file,git,mise" {
+		t.Fatalf("base tools = %v, want [agy file git mise]", base)
+	}
+
+	// With source checkout only, tools come from src/dot_config/mise/config.toml.
+	srcCfg := filepath.Join(src, "dot_config", "mise", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(srcCfg), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(srcCfg, []byte("[tools]\nripgrep = \"latest\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fromSrc := resolveDoctorTools(home, src, nil)
+	if strings.Join(fromSrc, ",") != "agy,file,git,mise,rg" {
+		t.Fatalf("source fallback tools = %v, want rg included", fromSrc)
+	}
+
+	// Deployed ~/.config/mise/config.toml takes precedence over source checkout.
+	deployedCfg := filepath.Join(home, ".config", "mise", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(deployedCfg), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(deployedCfg, []byte("[tools]\nfnox = \"latest\"\nneovim = \"latest\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fromDeployed := resolveDoctorTools(home, src, nil)
+	if strings.Join(fromDeployed, ",") != "agy,file,fnox,git,mise,nvim" {
+		t.Fatalf("deployed tools = %v, want deployed fnox+nvim over source rg", fromDeployed)
+	}
+}

@@ -1,4 +1,4 @@
-// Package policy defines workstation authentication scopes, deny-path floors, and doctor tool catalogs.
+// Package policy defines workstation authentication scopes and secret deny-path floors.
 package policy
 
 import (
@@ -228,7 +228,7 @@ func resolveDenyHome(home string, getenv func(string) string) (effectiveHome str
 	return effectiveHome, fsx.IsRealHomeWith(effectiveHome, getenv)
 }
 
-func appendDenyVariants(p, effectiveHome, xdgCfg, xdgCache, gcloudCfg, ghCfg, extraSonar string, extraGWS, extraSigning []string, add func(string)) {
+func appendDenyVariants(p, effectiveHome, xdgCfg, xdgCache, gcloudCfg, ghCfg string, extraGWS, extraSigning []string, add func(string)) {
 	target := p
 	if strings.HasPrefix(p, "~/") || p == "~" {
 		target = fsx.ExpandPath(p, effectiveHome)
@@ -262,14 +262,11 @@ func appendDenyVariants(p, effectiveHome, xdgCfg, xdgCache, gcloudCfg, ghCfg, ex
 			add(k)
 		}
 	}
-	if p == "~/.sonar/sonarqube-cli/tokens.json" && extraSonar != "" {
-		add(extraSonar)
-	}
 }
 
 // ExpandAntigravityDenyRules formats AntigravityDenyPaths as read_file(...) deny rules,
 // expanding leading ~/ paths against home and including tenant ~/.config/gws-* directories
-// (plus env-configured XDG/GCloud/GH/GWS/SonarQube paths via getenv when home matches the real user home).
+// (plus env-configured XDG/GCloud/GH/GWS paths via getenv when home matches the real user home).
 func ExpandAntigravityDenyRules(home string, getenv func(string) string) []string {
 	lookup := normalizeGetenv(getenv)
 	effectiveHome, isRealHome := resolveDenyHome(home, getenv)
@@ -288,12 +285,6 @@ func ExpandAntigravityDenyRules(home string, getenv func(string) string) []strin
 	for _, k := range extraSigningTargets {
 		extraSigning = append(extraSigning, "read_file("+k.Path+")")
 	}
-	extraSonar := ""
-	if isRealHome {
-		if sonarEnv := strings.TrimSpace(lookup("SONARQUBE_CLI_KEYCHAIN_FILE")); sonarEnv != "" {
-			extraSonar = "read_file(" + fsx.ExpandPath(sonarEnv, effectiveHome) + ")"
-		}
-	}
 	rules := make([]string, 0, len(AntigravityDenyPaths)+len(extraGWS)+len(extraSigning)+6)
 	seen := make(map[string]struct{}, len(AntigravityDenyPaths)+len(extraGWS)+len(extraSigning)+6)
 	add := func(rule string) {
@@ -304,7 +295,7 @@ func ExpandAntigravityDenyRules(home string, getenv func(string) string) []strin
 		rules = append(rules, rule)
 	}
 	for _, p := range AntigravityDenyPaths {
-		appendDenyVariants(p, effectiveHome, xdgCfg, xdgCache, gcloudCfg, ghCfg, extraSonar, extraGWS, extraSigning, add)
+		appendDenyVariants(p, effectiveHome, xdgCfg, xdgCache, gcloudCfg, ghCfg, extraGWS, extraSigning, add)
 	}
 	if isRealHome {
 		for _, envKey := range []string{"FNOX_AGE_KEY_FILE", "GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"} {
@@ -314,41 +305,6 @@ func ExpandAntigravityDenyRules(home string, getenv func(string) string) []strin
 		}
 	}
 	return rules
-}
-
-// DoctorTools lists the core workstation, agent, quality, data, and first-party CLIs probed by `dot doctor`.
-// Optional/domain cloud CLIs (acli, databricks, genie, hf) stay out of base workstation health probes.
-var DoctorTools = []string{
-	"agy",
-	"ast-grep",
-	"betterleaks",
-	"bf",
-	"chezmoi",
-	"copilot",
-	"dprint",
-	"duckdb",
-	"file",
-	"fmind",
-	"fnox",
-	"gcloud",
-	"gh",
-	"git",
-	"go",
-	"golangci-lint",
-	"gws",
-	"mise",
-	"nvim",
-	"pi",
-	"python",
-	"ruff",
-	"supagents",
-	"tree-sitter",
-	"trivy",
-	"ty",
-	"typst",
-	"uv",
-	"vale",
-	"witr",
 }
 
 func buildPrefixedScopes(suffixes []string) []string {

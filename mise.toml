@@ -95,21 +95,15 @@ description = "Run all offline static checks in parallel"
 depends = ["check:agents", "check:go", "check:lint", "check:security"]
 
 [tasks."check:agents"]
-description = "Validate skills, supagents, offline links, and Vale prose"
+description = "Validate supagents, offline links, and Vale prose"
 output = "summary"
 env.VALE_CONFIG_PATH = "dot_config/vale/dot_vale.ini"
 run = [
-  "go -C dot test -count=1 ./tests/skills -run TestSkillContracts",
   "supagents build --strict --dry-run --scope global --source-dir dot_agents/supagents",
   "lychee --offline .",
   "vale --no-global test --coverage dot/tests/workstation/testdata/vale_fmind.test.yml dot_config/vale/styles/Fmind",
   "vale --no-global --output=line .",
 ]
-
-[tasks."check:completions"]
-description = "Verify Fish completion generators against installed tools (read-only)"
-# Kept outside check and CI because it probes live workstation tool installs (gated locally by release).
-run = "go -C dot run ./cmd/dot sync completions --check"
 
 [tasks."check:go"]
 description = "Lint, format-check, and verify Go modules in dot/"
@@ -158,10 +152,6 @@ run = [
 description = "Remove local build artifacts and caches"
 run = "rm -rf .cache dist dot/dist"
 
-[tasks.completions]
-description = "Regenerate Fish completions for installed CLI tools in ~"
-run = '"{{vars.dot_bin}}" sync completions'
-
 [tasks.deploy]
 description = "Build and install dot from this checkout to ~/.local/bin/dot"
 depends = ["build"]
@@ -197,7 +187,7 @@ run = [
 ]
 
 [tasks.full]
-description = "Install locked repo/global tools, apply ~, deploy dot, and sync completions"
+description = "Install locked repo/global tools, apply ~, and deploy dot"
 env.MISE_IGNORED_CONFIG_PATHS = false
 run = [
   "{{vars.repo_mise}} --locked install -y",
@@ -207,7 +197,6 @@ run = [
   "mise reshim --force",
   { task = "deploy" },
   { task = "apply" },
-  { task = "completions" },
 ]
 
 [tasks.install]

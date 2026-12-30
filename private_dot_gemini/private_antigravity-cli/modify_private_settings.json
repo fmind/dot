@@ -1,0 +1,34 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- $deny := includeTemplate "antigravity-deny.tmpl" . | fromJson -}}
+{{- $defaults := dict
+  "allowNonWorkspaceAccess" true
+  "model" "Gemini Helium (High)"
+  "orchestrator" (dict
+    "executor" "Gemini Helium (High)"
+    "planner" "Gemini Neon (High)"
+  )
+  "toolPermission" "always-proceed"
+-}}
+{{- $managed := dict
+  "$schema" "https://antigravity.google/schemas/v1/settings.json"
+  "artifactReviewPolicy" "always-proceed"
+  "clearScrollbackOnResize" false
+  "editorMode" "vim"
+  "historySize" 10000
+  "notifications" true
+  "permissions" (dict "deny" $deny)
+  "pickerGrouping" "grouped"
+  "queuedMessages" "send-immediately"
+  "runningLightSpeed" "fast"
+  "sharedServer" "auto-start"
+  "showFeedbackSurvey" false
+  "showTips" false
+  "terminalTitle" (list "status" "session" "project")
+  "usageIndicators" (list "context" "quota" "reset")
+  "useTerminalCursor" true
+  "verbosity" "high"
+  "vimInsertFirst" true
+  "voice" (dict "voiceMode" "dictation")
+-}}
+{{- $remove := list "statusLine" -}}
+{{- includeTemplate "json-merge.tmpl" (dict "stdin" .chezmoi.stdin "defaults" $defaults "managed" $managed "remove" $remove) -}}

@@ -1999,7 +1999,43 @@ func TestMultiHarnessPiCopilotLockfilesBaseUntrackedAndPartialMultiAgent(t *test
 		t.Fatalf("unexpected partial multi-agent report: %+v", partialDoc)
 	}
 
-	// 4. Dry-run replaces temp workDir with <workDir> placeholder.
+	// 4. Non-agy dot.yaml defaults (pi and copilot) apply when harness matches, and do not leak across harnesses.
+	piCfgHome := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(piCfgHome, ".config"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(piCfgHome, ".pi", "agent", "agents"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(piCfgHome, ".pi", "agent", "agents", "fmind-review-code.md"), []byte("# Rubric\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(piCfgHome, ".config", "dot.yaml"), []byte("review:\n  harness: pi\n  model: sonnet\n  effort: high\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	piArgs = nil
+	out.Reset()
+	if err := review.Run(t.Context(), newState(piCfgHome, rPi, &out), review.Options{
+		Mode: "code", SkipContextCheck: true, AsJSON: true, Cwd: repo,
+	}); err != nil {
+		t.Fatalf("pi dot.yaml defaults failed: %v\n%s", err, out.String())
+	}
+	if got := strings.Join(piArgs, " "); !strings.Contains(got, "--model sonnet") || !strings.Contains(got, "--thinking high") {
+		t.Fatalf("pi dot.yaml model/effort not applied: %s", got)
+	}
+	// Switching CLI --harness copilot does not inherit pi's model/effort from dot.yaml, and accepts effort=max.
+	copilotArgs = nil
+	out.Reset()
+	if err := review.Run(t.Context(), newState(piCfgHome, rCopilot, &out), review.Options{
+		Harness: "copilot", Mode: "code", Effort: "max", SkipContextCheck: true, AsJSON: true, Cwd: repo,
+	}); err != nil {
+		t.Fatalf("copilot override from pi dot.yaml failed: %v\n%s", err, out.String())
+	}
+	if got := strings.Join(copilotArgs, " "); strings.Contains(got, "--model sonnet") || !strings.Contains(got, "--reasoning-effort max") {
+		t.Fatalf("unexpected copilot args when overriding pi dot.yaml: %s", got)
+	}
+
+	// 5. Dry-run replaces temp workDir with <workDir> placeholder.
 	out.Reset()
 	if err := review.Run(t.Context(), newState(home, rCopilot, &out), review.Options{
 		Harness: "copilot", Mode: "code", Agents: []string{"code"}, SkipContextCheck: true, DryRun: true, AsJSON: true, Cwd: repo,
