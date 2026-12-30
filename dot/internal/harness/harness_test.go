@@ -11,9 +11,9 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/harness"
-	"github.com/fmind/dot/dot/internal/runctx"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -35,13 +35,13 @@ func writeExec(t *testing.T, path string) {
 
 func TestRunUsageAndMissingTool(t *testing.T) {
 	t.Parallel()
-	err := harness.Run(t.Context(), "", nil, &runctx.State{Env: []string{"HOME=" + t.TempDir()}})
+	err := harness.Run(t.Context(), "", nil, &app.State{Env: []string{"HOME=" + t.TempDir()}})
 	if _, ok := errors.AsType[*errs.UsageError](err); !ok {
 		t.Fatalf("empty tool = %v, want UsageError", err)
 	}
 
 	home := t.TempDir()
-	err = harness.Run(t.Context(), "no-such-tool", nil, &runctx.State{
+	err = harness.Run(t.Context(), "no-such-tool", nil, &app.State{
 		Home: home,
 		Env:  []string{"HOME=" + home, "PATH=/nonexistent"},
 	})
@@ -54,7 +54,7 @@ func TestRunUsageAndMissingTool(t *testing.T) {
 	direct := filepath.Join(home, "direct-bin")
 	writeExec(t, direct)
 	var gotArgv []string
-	err = harness.Run(t.Context(), direct, []string{"--flag"}, &runctx.State{
+	err = harness.Run(t.Context(), direct, []string{"--flag"}, &app.State{
 		Home: home,
 		Env:  []string{"HOME=" + home, "PATH=/nonexistent"},
 		ExecFn: func(argv0 string, argv, _ []string) error {
@@ -143,7 +143,7 @@ func TestRunDeactivateShimBypassGlobalEnvAndDefaults(t *testing.T) {
 	var stderr bytes.Buffer
 	var execBin string
 	var execArgv, execEnv []string
-	err := harness.Run(t.Context(), "copilot", []string{"-p", "hi"}, &runctx.State{
+	err := harness.Run(t.Context(), "copilot", []string{"-p", "hi"}, &app.State{
 		Home: home + "/",
 		Env: []string{
 			"HOME=" + home,
@@ -222,7 +222,7 @@ func TestRunErrorPathsAndPiDefaults(t *testing.T) {
 	writeExec(t, filepath.Join(binDir, "mise"))
 
 	// Missing mise when __MISE_DIFF is set exits 127.
-	err := harness.Run(t.Context(), "pi", nil, &runctx.State{
+	err := harness.Run(t.Context(), "pi", nil, &app.State{
 		Home: home,
 		Env:  []string{"HOME=" + home, "PATH=" + filepath.Join(home, "empty"), "__MISE_DIFF=x"},
 	})
@@ -236,7 +236,7 @@ func TestRunErrorPathsAndPiDefaults(t *testing.T) {
 			return runner.CommandResult{ReturnCode: 1}, nil
 		},
 	}
-	err = harness.Run(t.Context(), "pi", nil, &runctx.State{
+	err = harness.Run(t.Context(), "pi", nil, &app.State{
 		Home:   home,
 		Env:    []string{"HOME=" + home, "PATH=" + binDir, "__MISE_DIFF=x"},
 		Runner: failDeact,
@@ -268,7 +268,7 @@ func TestRunErrorPathsAndPiDefaults(t *testing.T) {
 				return tc.res, nil
 			},
 		}
-		err = harness.Run(t.Context(), "pi", nil, &runctx.State{
+		err = harness.Run(t.Context(), "pi", nil, &app.State{
 			Home:   home,
 			Env:    []string{"HOME=" + home, "PATH=" + binDir, "DO_NOT_TRACK=0"},
 			Stderr: &stderr,
@@ -311,7 +311,7 @@ func TestRunErrorPathsAndPiDefaults(t *testing.T) {
 			return runner.CommandResult{ReturnCode: 1}, nil
 		},
 	}
-	if err := harness.Run(t.Context(), "tool-a", nil, &runctx.State{
+	if err := harness.Run(t.Context(), "tool-a", nil, &app.State{
 		Home:   home,
 		Env:    []string{"HOME=" + home, "PATH=" + shims},
 		Runner: relOK,
@@ -325,7 +325,7 @@ func TestRunErrorPathsAndPiDefaults(t *testing.T) {
 			return runner.CommandResult{ReturnCode: 1}, nil
 		},
 	}
-	err = harness.Run(t.Context(), "tool-a", nil, &runctx.State{
+	err = harness.Run(t.Context(), "tool-a", nil, &app.State{
 		Home:   home,
 		Env:    []string{"HOME=" + home, "PATH=" + shims + ":" + binDir},
 		Runner: whichFail,
@@ -339,7 +339,7 @@ func TestRunErrorPathsAndPiDefaults(t *testing.T) {
 			return runner.CommandResult{Stdout: "/nonexistent/bin\n"}, nil
 		},
 	}
-	err = harness.Run(t.Context(), "tool-a", nil, &runctx.State{
+	err = harness.Run(t.Context(), "tool-a", nil, &app.State{
 		Home:   home,
 		Env:    []string{"HOME=" + home, "PATH=" + shims + ":" + binDir},
 		Runner: nonExec,
@@ -349,7 +349,7 @@ func TestRunErrorPathsAndPiDefaults(t *testing.T) {
 	}
 
 	execBoom := errors.New("boom")
-	err = harness.Run(t.Context(), "pi", nil, &runctx.State{
+	err = harness.Run(t.Context(), "pi", nil, &app.State{
 		Home: home,
 		Env:  []string{"HOME=" + home, "PATH=" + binDir},
 		Runner: &testkit.FakeRunner{
@@ -396,7 +396,7 @@ func TestUnsetFunctionPreservesEnvAndPathQualifiedShim(t *testing.T) {
 			return runner.CommandResult{Stdout: "{}"}, nil
 		},
 	}
-	if err := harness.Run(t.Context(), shimCopilot, nil, &runctx.State{
+	if err := harness.Run(t.Context(), shimCopilot, nil, &app.State{
 		Home:   home,
 		Env:    []string{"HOME=" + home, "PATH=" + binDir, "__MISE_DIFF=x", "KEEP_ME=1", "DROP_ME=1"},
 		Runner: r,

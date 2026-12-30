@@ -76,18 +76,6 @@ func IsTTY(w io.Writer) bool {
 	return term.IsTerminal(int(f.Fd()))
 }
 
-// IsReaderTTY reports whether r refers to an interactive terminal device.
-func IsReaderTTY(r io.Reader) bool {
-	if tr, ok := r.(ttyDetector); ok {
-		return tr.IsTTY()
-	}
-	f, ok := r.(*os.File)
-	if !ok {
-		return false
-	}
-	return term.IsTerminal(int(f.Fd()))
-}
-
 // UseColorMode resolves whether ANSI styling should be emitted for w under mode.
 // ColorAlways overrides NO_COLOR and non-TTY streams. ColorNever overrides FORCE_COLOR and TTYs.
 func UseColorMode(w io.Writer, mode ColorMode) bool {

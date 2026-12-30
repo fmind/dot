@@ -28,7 +28,7 @@ macos-arm64 = { asset_pattern = "tailwindcss-macos-arm64" }
 
 ### 2. Pick one input, output, and explicit `@source` roots
 
-- Map `assets/styles.css` to `static/app.css` in Go GOTH apps ([styles.css](../../go/templates/web-ui/styles.css)), or `src/<package>/static/css/app.css` in Python apps.
+- Map `assets/styles.css` to `static/app.css` in Go GOTH apps, or `src/<package>/static/css/app.css` in Python apps.
 - Exclude generated CSS from formatters, and reserve `@source inline(...)` for bounded dynamic class sets scanners cannot see statically.
 
 ```css

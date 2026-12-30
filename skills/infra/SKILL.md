@@ -12,7 +12,7 @@ Build minimal distroless Go and Python container images, operate local Docker/Co
 - **Explicit targets**: Pass `--context` on Docker commands and explicit `-chdir` / `--project` on OpenTofu calls.
 - **No implicit state**: Never mutate default contexts or auto-start daemons.
 - **Inspect before mutating**: Validate offline first (`trivy config`, `tofu validate`) and review plans before applying.
-- **Check local headroom**: Run `dot doctor --headroom` before heavy builds.
+- **Check local headroom**: Check free disk with `df -h` and `docker system df` before heavy builds.
 - **Gate high-impact changes**: Require explicit approval before destroys, IAM or KMS edits, registry pushes, or cloud spend.
 
 ## Task guides

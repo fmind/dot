@@ -12,7 +12,7 @@ Modify Go `dot` and repo contract tests while preserving [CLI contracts](../../.
 ### 1. Respect layout and package boundaries
 
 - Locate the owning binary or package in [Layout and seams](#layout-and-seams) and inspect its Go tests before editing.
-- Route config, streams, subprocesses, and fan-out through `app.State`, `runctx.State`, `runner.Runner`, and `runner.RunParallel`.
+- Route config, streams, subprocesses, and fan-out through `app.State`, `runner.Runner`, and `runner.RunParallel`.
 - Keep `dot/go.mod` lean, `CGO_ENABLED=0`, and [CLI contracts](../../../skills/engineering/references/cli-contracts.md) intact.
 - Prefer typed structs (`jsontext.Value`, `yaml.Node`) over `map[K]any`, `[]any`, `any`, and `reflect` on known schemas.
 - Keep `dot` subcommands focused on deterministic cross-project or workstation helpers, leaving heavy or client-specific tools standalone.
@@ -47,8 +47,7 @@ dot --version
 | --------------------- | -------------------------------------------------------------------------------------------------- |
 | `dot/cmd/dot/`        | Runtime `dot` CLI (`dot --help` owns commands, flags, and exit codes).                             |
 | `dot/cmd/dot-ops/`    | Repo-only maintenance mutators (`sync-guides`, `sync-pins`, `sync-global-lock`, `sync-theme-pin`). |
-| `dot/internal/<pkg>/` | Core runtime and domain packages (shared seams in `app`, `runctx`, `runner`, and `report`).        |
-| `dot/internal/gws/`   | Standalone `dot.yaml`-free Google Workspace helpers behind `dot gws`.                              |
+| `dot/internal/<pkg>/` | Core runtime and domain packages (shared seams in `app`, `runner`, and `report`).                  |
 | `dot/tests/`          | Read-only chezmoi, Fish, starter, pin, and skill contract tests (`workstation/`, `skills/`).       |
 
 ## Gotchas

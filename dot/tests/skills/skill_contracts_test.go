@@ -1,7 +1,6 @@
 package skills_test
 
 import (
-	"bytes"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/fmind/dot/dot/internal/contextbudget"
 	"github.com/fmind/dot/dot/internal/fsx"
-	"github.com/fmind/dot/dot/internal/repocheck"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -25,8 +23,6 @@ const (
 	skillMaxName        = 64
 	skillTokenLimit     = 1200
 	routerTokenLimit    = 1000
-	skillGuideStart     = "<!-- guides:start -->"
-	skillGuideEnd       = "<!-- guides:end -->"
 	skillBudgetHint     = "reduce instructions or discovery without losing task triggers"
 )
 
@@ -40,6 +36,8 @@ var (
 	skillMDLinkRe           = regexp.MustCompile(`!?\[(?:[^\[\]]|\[[^\]]*\])*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))`)
 	skillMDRefDefRe         = regexp.MustCompile(`^\s{0,3}\[([^\]\n]+)\]:\s*(?:<([^>\n]+)>|([^\s]+))`)
 	skillFmindDotRepoRe     = regexp.MustCompile(`\bfmind/dot\b`)
+	dotCLICmdRe             = regexp.MustCompile(`(?i)(?:^|[\s"'` + "`" + `\[;,|&()])(?:[^\s"'` + "`" + `]*[/\\])?dot["']?(?:\s+(?:-[a-z0-9-]+|--[a-z0-9-]+(?:=[^\s"'` + "`" + `]+)?))*\s+(?:completion|config|context|doctor|harness|privacy|pull|status|trust)\b`)
+	dotCLIArgvRe            = regexp.MustCompile(`["']dot["']\s*,\s*["'](?:-[a-z0-9-]+|--[a-z0-9-]+|completion|config|context|doctor|harness|privacy|pull|status|trust)["']`)
 )
 
 type mdFenceTracker struct {
@@ -102,11 +100,6 @@ func skillIsDir(p string) bool {
 func skillIsFile(p string) bool {
 	info, err := os.Stat(p)
 	return err == nil && info.Mode().IsRegular()
-}
-
-func skillIsSymlink(p string) bool {
-	info, err := os.Lstat(p)
-	return err == nil && info.Mode()&os.ModeSymlink != 0
 }
 
 func skillCheckUnsafeUnicode(text, rel string) []string {
@@ -367,72 +360,24 @@ func checkSkillTokens(rel, text string, limit int, label string) []string {
 	return nil
 }
 
+func findDotCLIDependency(line string) string {
+	if m := dotCLICmdRe.FindString(line); m != "" {
+		return strings.TrimSpace(m)
+	}
+	if m := dotCLIArgvRe.FindString(line); m != "" {
+		return strings.TrimSpace(m)
+	}
+	return skillFmindDotRepoRe.FindString(line)
+}
+
 func checkSkillPortableNoDotDep(rel, content string) []string {
 	var findings []string
 	for idx, line := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
-		match := repocheck.FindDotCLIDependency(line, true)
-		if match == "" {
-			match = skillFmindDotRepoRe.FindString(line)
-		}
-		if match != "" {
+		if match := findDotCLIDependency(line); match != "" {
 			findings = append(findings, fmt.Sprintf("%s: line %d: portable template or script must not depend on workstation-only dot CLI (%q)", rel, idx+1, match))
 		}
 	}
 	return findings
-}
-
-func listSkillGuides(dir string) []string {
-	refs := filepath.Join(dir, "references")
-	if skillIsSymlink(refs) || !skillIsDir(refs) {
-		return nil
-	}
-	refsRoot, err := os.OpenRoot(refs)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = refsRoot.Close() }()
-	var guides []string
-	_ = fs.WalkDir(refsRoot.FS(), ".", func(p string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil || d.IsDir() || d.Type()&os.ModeSymlink != 0 || filepath.Ext(p) != ".md" {
-			return nil //nolint:nilerr // skip unreadable guide candidates
-		}
-		parts := strings.Split(p, "/")
-		if slices.Contains(parts[:len(parts)-1], "templates") {
-			return nil
-		}
-		data, rerr := refsRoot.ReadFile(filepath.FromSlash(p))
-		if rerr != nil {
-			return nil //nolint:nilerr // skip unreadable file
-		}
-		clean := bytes.ReplaceAll(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), []byte("\r\n"), []byte("\n"))
-		hdr, _, _ := bytes.Cut(clean, []byte("\n---"))
-		if filepath.Base(p) == "GUIDE.md" || (bytes.HasPrefix(clean, []byte("---\n")) && bytes.Contains(hdr, []byte("\nname:"))) {
-			guides = append(guides, filepath.Join(refs, filepath.FromSlash(p)))
-		}
-		return nil
-	})
-	slices.Sort(guides)
-	return guides
-}
-
-func hasBadGuideMarkers(text string) bool {
-	starts := strings.Count(text, skillGuideStart)
-	ends := strings.Count(text, skillGuideEnd)
-	if starts == 0 && ends == 0 {
-		return false
-	}
-	return starts != 1 || ends != 1 || strings.Index(text, skillGuideStart) > strings.Index(text, skillGuideEnd)
-}
-
-func renderSkillGuideIndex(dir string, entries []discoveredGuide) string {
-	lines := []string{skillGuideStart, ""}
-	for _, e := range entries {
-		if e.hasMeta {
-			lines = append(lines, fmt.Sprintf("- [%s](%s): %s", e.meta.name, skillRelPOSIX(dir, e.path), e.meta.description))
-		}
-	}
-	lines = append(lines, "", skillGuideEnd)
-	return strings.Join(lines, "\n")
 }
 
 func isSingleFileSkillGuideDir(dir string) bool {
@@ -452,7 +397,7 @@ func isSingleFileSkillGuideDir(dir string) bool {
 
 func checkSkillGuides(root, skill, body string, targets []string) (findings []string, guidePaths map[string]struct{}) {
 	dir := filepath.Dir(skill)
-	paths := listSkillGuides(dir)
+	paths, _ := contextbudget.ListSkillGuides(dir)
 	entries := make([]discoveredGuide, 0, len(paths))
 	guidePaths = make(map[string]struct{}, len(paths))
 	for _, p := range paths {
@@ -518,13 +463,23 @@ func checkSkillGuides(root, skill, body string, targets []string) (findings []st
 			findings = append(findings, rel+": guide needs a direct link from SKILL.md")
 		}
 	}
-	hasStart := strings.Contains(body, skillGuideStart)
-	hasEnd := strings.Contains(body, skillGuideEnd)
-	if hasBadGuideMarkers(body) {
-		findings = append(findings, fmt.Sprintf("%s: malformed or inverted %s / %s markers", relSkill, skillGuideStart, skillGuideEnd))
+	hasStart := strings.Contains(body, contextbudget.GuideStartMarker)
+	hasEnd := strings.Contains(body, contextbudget.GuideEndMarker)
+	if contextbudget.HasBadGuideMarkers(body) {
+		findings = append(findings, fmt.Sprintf("%s: malformed or inverted %s / %s markers", relSkill, contextbudget.GuideStartMarker, contextbudget.GuideEndMarker))
 	} else if len(entries) > 0 || hasStart || strings.Contains(body, "## Task guides") {
-		if !strings.Contains(body, renderSkillGuideIndex(dir, entries)) {
-			hint := fmt.Sprintf("add %s and %s markers for the guide index", skillGuideStart, skillGuideEnd)
+		indexEntries := make([]contextbudget.GuideEntry, 0, len(entries))
+		for _, e := range entries {
+			if e.hasMeta {
+				indexEntries = append(indexEntries, contextbudget.GuideEntry{
+					Path:        e.path,
+					Name:        e.meta.name,
+					Description: e.meta.description,
+				})
+			}
+		}
+		if !strings.Contains(body, contextbudget.RenderGuideIndex(dir, indexEntries)) {
+			hint := fmt.Sprintf("add %s and %s markers for the guide index", contextbudget.GuideStartMarker, contextbudget.GuideEndMarker)
 			if hasStart && hasEnd {
 				hint = "stale guide index; run mise run format"
 			}
@@ -739,9 +694,9 @@ func validateOneSkill(root string, sk discoveredSkill, validSupagents map[string
 		findings = append(findings, fmt.Sprintf("%s: description must contain 1-%d characters", rel, skillMaxDescription))
 	}
 	findings = append(findings, checkSkillTokens(rel, sk.rawText, skillTokenLimit, "SKILL.md")...)
-	if strings.Contains(sk.body, skillGuideStart) && strings.Contains(sk.body, skillGuideEnd) && !hasBadGuideMarkers(sk.body) {
-		before, _, _ := strings.Cut(sk.rawText, skillGuideStart)
-		_, after, _ := strings.Cut(sk.rawText, skillGuideEnd)
+	if strings.Contains(sk.body, contextbudget.GuideStartMarker) && strings.Contains(sk.body, contextbudget.GuideEndMarker) && !contextbudget.HasBadGuideMarkers(sk.body) {
+		before, _, _ := strings.Cut(sk.rawText, contextbudget.GuideStartMarker)
+		_, after, _ := strings.Cut(sk.rawText, contextbudget.GuideEndMarker)
 		findings = append(findings, checkSkillTokens(rel, before+after, routerTokenLimit, "router SKILL.md (excluding guide index)")...)
 	}
 	findings = append(findings, checkSkillSupagentRefs(rel, sk.body, validSupagents)...)
@@ -812,11 +767,11 @@ func TestCheckSkillPortableNoDotDep(t *testing.T) {
 		content string
 		wantHit bool
 	}{
-		{name: "mise_task_dot_gws", content: `run = ["dot gws drive-upload"]`, wantHit: true},
+		{name: "mise_task_dot_trust", content: `run = ["dot trust check ."]`, wantHit: true},
 		{name: "dot_flag_subcommand", content: "dot -q context --check\n", wantHit: true},
 		{name: "python_subprocess_argv", content: `subprocess.run(["dot", "privacy", "--staged"])`, wantHit: true},
 		{name: "dot_binary_path", content: `"$HOME/.local/bin/dot" doctor`, wantHit: true},
-		{name: "dot_repo_module", content: `go run github.com/fmind/dot/dot/cmd/dot check`, wantHit: true},
+		{name: "dot_repo_module", content: `go run github.com/fmind/dot/dot/cmd/dot status`, wantHit: true},
 		{name: "prose_word_dot", content: "Draw a red dot at the origin.\n", wantHit: false},
 		{name: "python_dot_product", content: "result = np.dot(a, b)\n", wantHit: false},
 		{name: "graphviz_extension", content: "graph.dot\n", wantHit: false},

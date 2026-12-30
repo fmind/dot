@@ -42,12 +42,9 @@ jobs:
           cache: false
       - name: Scan complete Git history
         run: betterleaks git --config .betterleaks.toml --include=history,merges,commit-messages,tag-messages --redact=100 --no-banner
-      - name: Audit workflows online
+      - name: Audit dependencies, workflows, themes, and links
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: go -C dot test -tags=online -count=1 -run ^TestOnlineWorkflowAudit ./tests/skills
-      - name: Audit dependencies, IaC, themes, starters, and links
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.setup.outcome == 'success' }}
         run: mise run secure

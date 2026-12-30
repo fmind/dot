@@ -12,6 +12,7 @@ Route durable session lessons to one canonical owner without rule bloat ([manife
 ### 1. Collect and filter candidates
 
 - **Surface selectively**: Propose lessons under `Suggestions` (or on request) after corrections, repeated traps, or durable decisions, never after routine work.
+- **Prove before promoting**: Wait for a second real failure or clear ongoing pain in one repo before adding a custom check, rule, or cross-repo convention.
 - **Strip noise**: Collect recurring `fmind-review-*` `P1` hits (`>= 2`), approved decisions, and stale rules while stripping paths, one-off values, and secrets.
 - **Fix placement bugs**: Prefer tightening an ignored rule over duplicating it.
 - **Harvest edit diffs**: Compare final deliverables against drafts for clearer wording, deleted noise, FAQ gaps, and edge cases.
@@ -22,7 +23,7 @@ rg -i '<keyword>' AGENTS.md ~/.agents/AGENTS.md ~/.agents/skills/*/ .agents/skil
 
 ### 2. Select one owner, strongest first
 
-- **Hard mechanical gate**: Encode binary invariants in `ast-grep`, linters, tests, or code defaults.
+- **Hard mechanical gate**: Prefer standard linters, tests, or code defaults for binary invariants, using custom `ast-grep` rules only when no standard check fits.
 - **Advisory vs hard check**: Use exit-`0` warnings for proxies (LOC, token targets), keeping hard CI failures for binary gates like `dot context --check` and Vale.
 - **Owning skill or reviewer**: Route judgment to the owning skill via [skillify](../SKILL.md) or the relevant `fmind-review-*` rubric.
 - **Instructions or log**: Put repo invariants in project `AGENTS.md`, persona defaults in your global `AGENTS.md` source, and dated decisions in [bf](../../bf/SKILL.md).

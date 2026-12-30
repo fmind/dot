@@ -11,9 +11,9 @@ Add `github.com/danielgtaylor/huma/v2` (`humago`) when an API needs typed OpenAP
 
 ## Server Workflow
 
-### 1. Start from the stdlib templates
+### 1. Structure the stdlib server
 
-- Copy [main.go.template](../templates/http-api/main.go.template), [server.go.template](../templates/http-api/server.go.template), and [lib.go.template](../templates/lib.go.template).
+- Put HTTP routing in a root-package `NewHandler(logger *slog.Logger, version string) http.Handler`, invoked by a thin `cmd/<slug>/main.go` with `urfave/cli/v3` (`--host`, `--port`, `--environment`).
 - Keep the server action on the root `cli.Command` (add a `serve` subcommand only when the binary exposes multiple verbs).
 
 ```bash
@@ -47,10 +47,31 @@ Apply shared auth, cookie, CSP, and SSRF rules from [engineering/web-security](.
 ## Structured Logging & Opt-In OpenTelemetry
 
 - **Startup `log/slog`**: Use `slog.NewTextHandler` in development and `slog.NewJSONHandler` in production, both on `os.Stderr`.
-- **Cloud Logging fields**: Map top-level `level` -> `severity` (`Warn` -> `WARNING`) and `msg` -> `message` per [main.go.template](../templates/http-api/main.go.template).
+- **Cloud Logging fields**: Map top-level `level` -> `severity` (`Warn` -> `WARNING`) and `msg` -> `message` in `ReplaceAttr`.
 - **Library and test safety**: Never call `slog.SetDefault` in libraries, passing `slog.New(slog.DiscardHandler)` in unit tests.
 - **Opt-in OTel**: Wire `go.opentelemetry.io/otel` + `otlptracehttp` + `otelhttp` only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 - **OTel attributes**: Set `attribute.String("service.name", name)` to avoid pinned `semconv/v1.x` minor churn, and flush `tp.Shutdown(ctx)` on drain.
+
+```go
+slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
+	Level: slog.LevelInfo,
+	ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+		if len(groups) != 0 {
+			return a
+		}
+		switch a.Key {
+		case slog.LevelKey:
+			a.Key = "severity"
+			if lvl, ok := a.Value.Any().(slog.Level); ok && lvl == slog.LevelWarn {
+				a.Value = slog.StringValue("WARNING")
+			}
+		case slog.MessageKey:
+			a.Key = "message"
+		}
+		return a
+	},
+}))
+```
 
 ## Hardened Outbound Clients
 

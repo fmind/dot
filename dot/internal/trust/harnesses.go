@@ -1,14 +1,10 @@
 package trust
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"maps"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,13 +13,9 @@ import (
 
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/jsonc"
-	"github.com/fmind/dot/dot/internal/report"
 )
 
-var (
-	copilotCommentRe = regexp.MustCompile(`^\s*//`)
-	slugSanitizeRe   = regexp.MustCompile(`[^a-z0-9-.:]+`)
-)
+var copilotCommentRe = regexp.MustCompile(`^\s*//`)
 
 // harnessStore describes one agent harness's folder trust file format and operations.
 type harnessStore struct {
@@ -282,23 +274,13 @@ func readTrustText(p string) (string, error) {
 }
 
 type plannedTrustWrite struct {
-	target    string
-	text      string
-	mode      os.FileMode
-	hasMode   bool
-	exclusive bool
+	target  string
+	text    string
+	mode    os.FileMode
+	hasMode bool
 }
 
 func (pw plannedTrustWrite) apply(home string) error {
-	if pw.exclusive {
-		if err := fsx.RejectSymlinkPath(filepath.Dir(pw.target), home, "trust directory"); err != nil {
-			return err
-		}
-		if err := fsx.WriteAtomicFileExclusive(pw.target, []byte(pw.text), 0o600); err != nil {
-			return fmt.Errorf("failed to write trust file %s: %w", pw.target, err)
-		}
-		return nil
-	}
 	return writeTrustText(pw.target, pw.text, home, pw.mode, pw.hasMode)
 }
 
@@ -383,209 +365,4 @@ func splitCopilotHeader(raw string) string {
 		}
 	}
 	return header.String()
-}
-
-type agyGitFolder struct {
-	FolderURI string `json:"folderUri,omitempty"`
-}
-
-type agyProjectResource struct {
-	FolderURI string        `json:"folderUri,omitempty"`
-	GitFolder *agyGitFolder `json:"gitFolder,omitempty"`
-}
-
-type agyProjectResources struct {
-	Resources []agyProjectResource `json:"resources"`
-}
-
-type agyProjectDoc struct {
-	ID               string               `json:"id,omitempty"`
-	Name             string               `json:"name,omitempty"`
-	ProjectResources *agyProjectResources `json:"projectResources,omitempty"`
-}
-
-func parseAgyProjectDoc(p, text string) (agyProjectDoc, error) {
-	if strings.TrimSpace(text) == "" {
-		return agyProjectDoc{}, nil
-	}
-	var doc agyProjectDoc
-	if err := json.Unmarshal([]byte(text), &doc); err != nil {
-		return agyProjectDoc{}, fmt.Errorf("%s: projectResources.resources must be a JSON array of objects: %w", p, err)
-	}
-	return doc, nil
-}
-
-func addFileURI(out map[string]struct{}, uriStr string) {
-	if !strings.HasPrefix(uriStr, "file://") {
-		return
-	}
-	u, err := url.Parse(uriStr)
-	if err != nil || u.Path == "" {
-		return
-	}
-	if u.Host != "" && u.Host != "localhost" {
-		return
-	}
-	out[fsx.EvalReal(u.Path)] = struct{}{}
-}
-
-func extractAgyProjectFolders(doc agyProjectDoc) map[string]struct{} {
-	out := make(map[string]struct{})
-	if doc.ProjectResources == nil {
-		return out
-	}
-	for _, entry := range doc.ProjectResources.Resources {
-		addFileURI(out, entry.FolderURI)
-		if entry.GitFolder != nil {
-			addFileURI(out, entry.GitFolder.FolderURI)
-		}
-	}
-	return out
-}
-
-func agyProjectFolders(p, text string) (map[string]struct{}, error) {
-	doc, err := parseAgyProjectDoc(p, text)
-	if err != nil {
-		return nil, err
-	}
-	return extractAgyProjectFolders(doc), nil
-}
-
-func loadAgyProjectFolders(registry, home string) (map[string]struct{}, bool, error) {
-	if err := fsx.RejectSymlinkPath(registry, home, "project registry"); err != nil {
-		return nil, false, err
-	}
-	info, err := os.Stat(registry)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, false, nil
-		}
-		return nil, false, err
-	}
-	if !info.IsDir() {
-		return nil, false, nil
-	}
-	entries, err := os.ReadDir(registry)
-	if err != nil {
-		return nil, false, err
-	}
-	listed := make(map[string]struct{})
-	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		p := filepath.Join(registry, e.Name())
-		text, err := readTrustText(p)
-		if err != nil {
-			return nil, false, err
-		}
-		set, err := agyProjectFolders(p, text)
-		if err != nil {
-			return nil, false, err
-		}
-		maps.Copy(listed, set)
-	}
-	return listed, true, nil
-}
-
-func resolveAgyProjectSlot(registry, folder, name string) (projectID, target string, ok bool, err error) {
-	slug := strings.Trim(slugSanitizeRe.ReplaceAllString(strings.ToLower(name), "-"), "-.:")
-	sum := sha256.Sum256([]byte(folder))
-	digest := hex.EncodeToString(sum[:])
-	projectID = "local-" + slug
-	if slug == "" {
-		projectID = "local-" + digest[:24]
-	}
-	target = filepath.Join(registry, projectID+".json")
-	_, exists, err := fsx.LstatRegular(target, "trust file")
-	if err != nil {
-		return "", "", false, err
-	}
-	if !exists {
-		return projectID, target, true, nil
-	}
-	if slug == "" {
-		return "", "", false, nil
-	}
-	projectID = "local-" + slug + "-" + digest[:8]
-	target = filepath.Join(registry, projectID+".json")
-	_, exists2, err := fsx.LstatRegular(target, "trust file")
-	if err != nil {
-		return "", "", false, err
-	}
-	if exists2 {
-		return "", "", false, nil
-	}
-	return projectID, target, true, nil
-}
-
-func matchesAnyPattern(folder string, patterns []string) bool {
-	for _, pat := range patterns {
-		if fullMatch(folder, pat) {
-			return true
-		}
-	}
-	return false
-}
-
-func agyProjectName(folder, home string) string {
-	if rel, ok := strings.CutPrefix(report.DisplayPathInHome(folder, home), "~"+string(filepath.Separator)); ok {
-		if strings.HasPrefix(rel, ".") {
-			return filepath.Base(folder)
-		}
-		return rel
-	}
-	return folder
-}
-
-func planAgyProjects(folders, include []string, home string) ([]string, []plannedTrustWrite, error) {
-	registry := filepath.Join(home, ".gemini", "config", "projects")
-	listed, ok, err := loadAgyProjectFolders(registry, home)
-	if err != nil || !ok {
-		return nil, nil, err
-	}
-	patterns := make([]string, len(include))
-	for i, pat := range include {
-		patterns[i] = fsx.EvalRealAncestor(fsx.ExpandPath(pat, home))
-	}
-	var added []string
-	var writes []plannedTrustWrite
-	for _, folder := range folders {
-		if _, err := os.Stat(filepath.Join(folder, ".git")); err != nil {
-			continue
-		}
-		if _, ok := listed[folder]; ok || !matchesAnyPattern(folder, patterns) {
-			continue
-		}
-		name := agyProjectName(folder, home)
-		projectID, target, ok, err := resolveAgyProjectSlot(registry, folder, name)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !ok {
-			continue
-		}
-		u := url.URL{Scheme: "file", Path: folder}
-		payload := agyProjectDoc{
-			ID:   projectID,
-			Name: name,
-			ProjectResources: &agyProjectResources{
-				Resources: []agyProjectResource{{FolderURI: u.String()}},
-			},
-		}
-		encoded, err := json.Marshal(payload, jsontext.WithIndent("  "), json.Deterministic(true))
-		if err != nil {
-			return nil, nil, err
-		}
-		writes = append(writes, plannedTrustWrite{
-			target:    target,
-			text:      string(encoded) + "\n",
-			mode:      0o600,
-			hasMode:   true,
-			exclusive: true,
-		})
-		listed[folder] = struct{}{}
-		added = append(added, folder)
-	}
-	return added, writes, nil
 }

@@ -1,8 +1,6 @@
 package trust
 
 import (
-	"errors"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,21 +19,10 @@ type AuditEntry struct {
 	Harnesses []string `json:"harnesses"`
 }
 
-// AuditProject describes one Antigravity Remote Control project definition file.
-type AuditProject struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Path   string `json:"path"`
-	File   string `json:"file"`
-	Local  bool   `json:"local"`
-	Status string `json:"status"`
-}
-
-// AuditReport summarizes trusted folders and Remote Control projects for a home directory.
+// AuditReport summarizes trusted folders for a home directory.
 type AuditReport struct {
-	Harnesses []string       `json:"harnesses"`
-	Entries   []AuditEntry   `json:"entries"`
-	Projects  []AuditProject `json:"projects"`
+	Harnesses []string     `json:"harnesses"`
+	Entries   []AuditEntry `json:"entries"`
 }
 
 // PrunedEntry describes one trust entry removed (or planned for removal) by `dot trust prune`.
@@ -70,7 +57,6 @@ func classifyTrustPath(raw, home string, forbidden map[string]struct{}) string {
 	if _, bad := forbidden[resolved]; bad {
 		return "forbidden"
 	}
-	// Only treat system temp paths as stale/ephemeral when outside home (tests place home under os.TempDir).
 	if !fsx.IsWithin(home, resolved) {
 		for _, tmpRoot := range tempRoots() {
 			if fsx.IsWithin(tmpRoot, resolved) {
@@ -83,84 +69,6 @@ func classifyTrustPath(raw, home string, forbidden map[string]struct{}) string {
 		return "missing"
 	}
 	return "ok"
-}
-
-func auditOneProjectFile(registry, fileName, home string, forbidden map[string]struct{}) (AuditProject, error) {
-	p := filepath.Join(registry, fileName)
-	text, err := readTrustText(p)
-	if err != nil {
-		return AuditProject{}, err
-	}
-	doc, err := parseAgyProjectDoc(p, text)
-	if err != nil {
-		return AuditProject{}, err
-	}
-	folders := extractAgyProjectFolders(doc)
-	folderList := slices.Sorted(maps.Keys(folders))
-	primary, status := classifyProjectFolders(folderList, home, forbidden)
-	isLocal := strings.HasPrefix(fileName, "local-")
-	if isLocal && len(folderList) == 0 {
-		status = "invalid"
-	}
-	return AuditProject{
-		ID:     doc.ID,
-		Name:   doc.Name,
-		Path:   primary,
-		File:   fileName,
-		Local:  isLocal,
-		Status: status,
-	}, nil
-}
-
-func classifyProjectFolders(folderList []string, home string, forbidden map[string]struct{}) (primary, status string) {
-	status = "ok"
-	if len(folderList) == 0 {
-		return "", status
-	}
-	primary = folderList[0]
-	for _, f := range folderList {
-		st := classifyTrustPath(f, home, forbidden)
-		if st == "forbidden" {
-			return f, "forbidden"
-		}
-		if st != "ok" {
-			status = st
-		}
-	}
-	return primary, status
-}
-
-func loadAgyProjectAudits(home string, forbidden map[string]struct{}) ([]AuditProject, error) {
-	registry := filepath.Join(home, ".gemini", "config", "projects")
-	if err := fsx.RejectSymlinkPath(registry, home, "project registry"); err != nil {
-		return nil, err
-	}
-	info, err := os.Stat(registry)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return []AuditProject{}, nil
-		}
-		return nil, err
-	}
-	if !info.IsDir() {
-		return []AuditProject{}, nil
-	}
-	dirEntries, err := os.ReadDir(registry)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]AuditProject, 0, len(dirEntries))
-	for _, e := range dirEntries {
-		if !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		proj, err := auditOneProjectFile(registry, e.Name(), home, forbidden)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, proj)
-	}
-	return out, nil
 }
 
 func recordHarnessEntry(byPath map[string]*AuditEntry, raw, harness, status string) {
@@ -200,7 +108,7 @@ func collectHarnessEntries(home string, d detectedHarnesses, forbidden map[strin
 	return entries, nil
 }
 
-// Audit inspects installed agent harnesses and Antigravity projects without modifying files.
+// Audit inspects installed agent harnesses without modifying files.
 func Audit(home string) (AuditReport, error) {
 	realHome := fsx.EvalReal(home)
 	d, err := detectHarnesses(realHome)
@@ -215,25 +123,15 @@ func Audit(home string) (AuditReport, error) {
 		return AuditReport{
 			Harnesses: harnesses,
 			Entries:   []AuditEntry{},
-			Projects:  []AuditProject{},
 		}, nil
 	}
-	forbidden := forbiddenSet(realHome)
-	entries, err := collectHarnessEntries(realHome, d, forbidden)
+	entries, err := collectHarnessEntries(realHome, d, forbiddenSet(realHome))
 	if err != nil {
 		return AuditReport{}, err
-	}
-	projects := []AuditProject{}
-	if d.hasAgy {
-		projects, err = loadAgyProjectAudits(realHome, forbidden)
-		if err != nil {
-			return AuditReport{}, err
-		}
 	}
 	return AuditReport{
 		Harnesses: harnesses,
 		Entries:   entries,
-		Projects:  projects,
 	}, nil
 }
 
@@ -252,32 +150,21 @@ func executeList(s *app.State, home string, opts ListOptions) error {
 			entries = append(entries, e)
 		}
 	}
-	projects := make([]AuditProject, 0, len(audit.Projects))
-	for _, p := range audit.Projects {
-		if p.Status == "forbidden" {
-			passed = false
-		}
-		if !opts.Quiet || p.Status != "ok" {
-			projects = append(projects, p)
-		}
-	}
 	if opts.AsJSON {
 		if err := report.WriteJSON(s.Stdout, struct {
-			Mode      string         `json:"mode"`
-			Passed    bool           `json:"passed"`
-			Harnesses []string       `json:"harnesses"`
-			Entries   []AuditEntry   `json:"entries"`
-			Projects  []AuditProject `json:"projects"`
+			Mode      string       `json:"mode"`
+			Passed    bool         `json:"passed"`
+			Harnesses []string     `json:"harnesses"`
+			Entries   []AuditEntry `json:"entries"`
 		}{
 			Mode:      "list",
 			Passed:    passed,
 			Harnesses: audit.Harnesses,
 			Entries:   entries,
-			Projects:  projects,
 		}); err != nil {
 			return err
 		}
-	} else if err := writeAuditListText(s, home, entries, projects, opts.Quiet); err != nil {
+	} else if err := writeAuditListText(s, home, entries, opts.Quiet); err != nil {
 		return err
 	}
 	if !passed {

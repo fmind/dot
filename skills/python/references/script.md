@@ -11,10 +11,47 @@ For personal CLIs and operational helpers, prefer Go per [fmind-repositories](..
 
 ## Workflow
 
-### 1. Start from the template
+### 1. Author a minimal PEP 723 header and exit wrapper
 
-- Copy [script.py](../templates/script.py) (`chmod +x` if invoked directly) and keep `dependencies = []` unless external packages genuinely earn their keep.
-- Keep `requires-python` on the latest stable Python release (matching the target host or customer environment).
+- Keep `dependencies = []` unless external packages genuinely earn their keep, mark executable (`chmod +x`) if invoked directly, and pin `requires-python` to the latest stable Python release (or customer target).
+
+```python
+#!/usr/bin/env -S uv run --quiet --no-project --script
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
+"""Concise script summary."""
+
+import contextlib
+import os
+import sys
+from pathlib import Path
+
+
+def main() -> int:
+    try:
+        # ... run workflow ...
+        sys.stdout.flush()
+    except BrokenPipeError:
+        if sys.stdout is not None and sys.stdout is sys.__stdout__:
+            with contextlib.suppress(OSError, ValueError), Path(os.devnull).open("wb") as devnull:
+                os.dup2(devnull.fileno(), sys.stdout.fileno())
+        return 0
+    except KeyboardInterrupt:
+        return 130
+    except OSError as error:
+        sys.stderr.write(f"Error: I/O failure ({type(error).__name__}).\n")
+        return 1
+    except Exception:
+        sys.stderr.write("Error: Processing failed. Check inputs and retry.\n")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
 
 ```bash
 uv run --script <script.py> --help

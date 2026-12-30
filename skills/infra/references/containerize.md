@@ -22,7 +22,7 @@ Owners: [docker](docker.md), [trivy](../../code-security/references/trivy.md), [
 - Pin `hadolint` in `mise.toml` to lint Dockerfiles offline alongside BuildKit `# check=error=true` and `trivy config`, then scan the output tarball before loading or pushing.
 
 ```bash
-dot doctor --headroom && docker context ls && docker system df
+df -h . "$HOME" /var/tmp && docker context ls && docker system df
 hadolint Dockerfile
 docker buildx build --tag <slug>:local --output type=docker,dest=tmp/image.tar .
 trivy --config trivy.yaml image --skip-dirs '' --ignorefile /dev/null --scanners vuln,secret --input tmp/image.tar

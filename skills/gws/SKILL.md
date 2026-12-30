@@ -23,7 +23,7 @@ gws auth status
 
 ### 2. Inspect schema and run bounded reads
 
-- Use `--help` and unexpanded `gws schema` per [cli-and-requests](references/cli-and-requests.md), which also documents the `dot gws` helpers.
+- Use `--help` and unexpanded `gws schema` per [cli-and-requests](references/cli-and-requests.md), which also documents the bundled PEP 723 helper scripts.
 - Constrain filters, date windows, and `fields` in `--params`, adding `--page-all --page-limit <n>` only when needed and retaining `nextPageToken` and `incompleteSearch`.
 
 ```bash
@@ -42,7 +42,7 @@ gws drive files list --params '{"pageSize":10,"q":"trashed = false","fields":"ne
 <!-- guides:start -->
 
 - [chat](references/chat.md): Google Chat markup modes, payload checks, thread replies, and verification.
-- [cli-and-requests](references/cli-and-requests.md): Local dot gws helpers, file-based request construction, and failure recovery.
+- [cli-and-requests](references/cli-and-requests.md): Bundled gws helper scripts, file-based request construction, and failure recovery.
 - [services](references/services.md): Drive, Docs, Sheets, Gmail, Calendar, and Slides content recipes and pagination.
 
 <!-- guides:end -->

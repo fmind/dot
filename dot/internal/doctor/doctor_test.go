@@ -2,21 +2,16 @@ package doctor_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json/v2"
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/doctor"
 	"github.com/fmind/dot/dot/internal/errs"
-	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
@@ -68,70 +63,10 @@ func findCheck(checks []doctor.CheckResult, group, name string) (doctor.CheckRes
 	return doctor.CheckResult{}, false
 }
 
-func TestHeadroomAndFlagConflicts(t *testing.T) {
+func TestDoctorSecretsFixAndAgents(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 
-	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
-	s.Home = home
-	s.Env = []string{
-		"HOME=" + home,
-		"GOMODCACHE=" + filepath.Join(home, "go", "pkg", "mod"),
-		"GOCACHE=" + filepath.Join(home, ".cache", "go-build"),
-		"UV_CACHE_DIR=" + filepath.Join(home, ".cache", "uv"),
-		"MISE_DATA_DIR=" + filepath.Join(home, ".local", "share", "mise"),
-	}
-
-	if _, ok := errors.AsType[*errs.UsageError](doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Fix: true})); !ok {
-		t.Fatal("expected usage error for --headroom --fix")
-	}
-	if _, ok := errors.AsType[*errs.UsageError](doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Deep: true})); !ok {
-		t.Fatal("expected usage error for --headroom --deep")
-	}
-
-	out.Reset()
-	err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, AsJSON: true})
-	if err != nil {
-		if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
-			t.Fatalf("unexpected error: %v", err)
-		}
-	}
-	var doc struct {
-		Scope  string               `json:"scope"`
-		Checks []doctor.CheckResult `json:"checks"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatal(err)
-	}
-	if doc.Scope != "headroom" || len(doc.Checks) < 2 {
-		t.Fatalf("unexpected headroom doc: %+v", doc)
-	}
-	for _, c := range doc.Checks {
-		if c.Condition == "" {
-			t.Fatalf("headroom check %s missing condition: %+v", c.Name, c)
-		}
-	}
-
-	out.Reset()
-	err = doctor.Run(t.Context(), s, doctor.Options{Headroom: true, Quiet: true})
-	if err != nil {
-		if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
-			t.Fatalf("unexpected headroom text error: %v", err)
-		}
-		if !strings.Contains(out.String(), "headroom:") {
-			t.Fatalf("expected headroom summary line on attention, got %q", out.String())
-		}
-	} else if out.Len() != 0 && !strings.Contains(out.String(), "headroom:") {
-		t.Fatalf("expected empty stdout or warn headroom summary line, got %q", out.String())
-	}
-}
-
-func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-
-	// Insecure signing key without .pub, insecure dual signing key, insecure dot/secrets, and gws dirs.
 	sshKey := filepath.Join(home, ".ssh/id_ed25519_signing")
 	writeFileMode(t, sshKey, "key\n", 0o644)
 	dualKey := filepath.Join(home, ".ssh/id_ed25519_signing_personal")
@@ -157,18 +92,6 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Fake chezmoi source checkout with a stale .chezmoi.toml.tmpl relative to config mtime.
-	src := filepath.Join(home, "src")
-	writeFileMode(t, filepath.Join(src, "dot/go.mod"), "module example.com/dot\n", 0o644)
-	writeFileMode(t, filepath.Join(src, ".chezmoi.toml.tmpl"), "# tmpl\n", 0o644)
-	czCfg := filepath.Join(home, ".config/chezmoi/chezmoi.toml")
-	writeFileMode(t, czCfg, "[data]\n", 0o600)
-	oldTime := time.Now().Add(-2 * time.Hour)
-	if err := os.Chtimes(czCfg, oldTime, oldTime); err != nil {
-		t.Fatal(err)
-	}
-	commitTS := strconv.FormatInt(time.Now().Add(-time.Hour).Unix(), 10)
-
 	setupConfiguredAgents(t, home)
 
 	var out bytes.Buffer
@@ -176,95 +99,56 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 	s.Home = home
 	s.Env = []string{"HOME=" + home}
 	s.Runner = &testkit.FakeRunner{
-		WhichFn: func(cmd string) (string, bool) {
-			if cmd == "docker" {
-				return "", false
-			}
-			return "/usr/bin/" + cmd, true
-		},
-		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
-			switch args[0] {
-			case "chezmoi":
-				if len(args) > 1 && args[1] == "source-path" {
-					return runner.CommandResult{Stdout: src + "\n"}, nil
-				}
-				return runner.CommandResult{}, nil
-			case "git":
-				return runner.CommandResult{Stdout: commitTS + "\n"}, nil
-			default:
-				return runner.CommandResult{}, nil
-			}
-		},
+		WhichFn: func(cmd string) (string, bool) { return "/usr/bin/" + cmd, cmd == "git" },
+		RunFn:   func([]string, runner.RunOptions) (runner.CommandResult, error) { return runner.CommandResult{}, nil },
 	}
 
-	// Read-only run reports insecure permissions and stale chezmoi config.
 	err := doctor.Run(t.Context(), s, doctor.Options{AsJSON: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected exit 1 on insecure secrets, got %v", err)
 	}
 	var doc struct {
+		Scope  string               `json:"scope"`
 		Passed bool                 `json:"passed"`
 		Checks []doctor.CheckResult `json:"checks"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Passed {
-		t.Fatalf("expected passed=false: %+v", doc.Checks)
+	if doc.Scope != "workstation" || doc.Passed {
+		t.Fatalf("expected workstation passed=false: %+v", doc)
 	}
 	for _, c := range doc.Checks {
 		if c.Condition == "" {
 			t.Fatalf("doctor check %s/%s missing condition: %+v", c.Group, c.Name, c)
 		}
 	}
-	if c, ok := findCheck(doc.Checks, "auth", "authentication"); !ok || c.Status != "skip" || c.Condition != "skipped" {
-		t.Fatalf("expected auth skip/skipped, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.ssh/id_ed25519_signing"); !ok || c.Status != "fail" || c.Condition != "insecure" {
-		t.Fatalf("expected signing key fail/insecure, got %+v (%v)", c, ok)
+	for _, name := range []string{
+		"~/.ssh/id_ed25519_signing",
+		"~/.ssh/id_ed25519_signing_personal",
+		"~/.config/gws",
+		"~/.config/gcloud/legacy_credentials",
+		"~/.gemini/antigravity/mcp_oauth_tokens.json",
+		"~/.config/pup",
+	} {
+		if c, ok := findCheck(doc.Checks, "secrets", name); !ok || c.Status != "fail" || c.Condition != "insecure" {
+			t.Fatalf("expected %s fail/insecure, got %+v (%v)", name, c, ok)
+		}
 	}
 	if c, ok := findCheck(doc.Checks, "secrets", "~/.ssh/id_ed25519_signing.pub"); !ok || c.Status != "warn" || c.Condition != "missing" {
 		t.Fatalf("expected missing .pub warn/missing, got %+v (%v)", c, ok)
 	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.ssh/id_ed25519_signing_personal"); !ok || c.Status != "fail" || c.Condition != "insecure" {
-		t.Fatalf("expected dual signing key fail/insecure, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.ssh/id_ed25519_signing_personal.pub"); !ok || c.Status != "warn" || c.Condition != "missing" {
-		t.Fatalf("expected missing dual .pub warn/missing, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/gws"); !ok || c.Status != "fail" || c.Condition != "insecure" {
-		t.Fatalf("expected gws fail/insecure, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/gcloud/legacy_credentials"); !ok || c.Status != "fail" || c.Condition != "insecure" {
-		t.Fatalf("expected legacy_credentials fail/insecure, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.gemini/antigravity/mcp_oauth_tokens.json"); !ok || c.Status != "fail" || c.Condition != "insecure" {
-		t.Fatalf("expected mcp_oauth_tokens.json fail/insecure, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/pup"); !ok || c.Status != "fail" || c.Condition != "insecure" {
-		t.Fatalf("expected pup fail/insecure, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "resources", "disk"); !ok || c.Condition == "" {
-		t.Fatalf("expected disk check with condition, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "docker", "docker"); !ok || c.Status != "skip" {
-		t.Fatalf("expected docker skip, got %+v (%v)", c, ok)
-	}
 	if c, ok := findCheck(doc.Checks, "agents", "agy"); !ok || c.Status != "pass" {
 		t.Fatalf("expected agy pass, got %+v (%v)", c, ok)
 	}
-	if c, ok := findCheck(doc.Checks, "install", "chezmoi-config"); !ok || c.Status != "warn" {
-		t.Fatalf("expected chezmoi-config warn, got %+v (%v)", c, ok)
+	if c, ok := findCheck(doc.Checks, "sync", "config-sync"); !ok || c.Status != "skip" {
+		t.Fatalf("expected sync skip without chezmoi, got %+v (%v)", c, ok)
 	}
 
 	// --fix repairs file and directory modes cleanly.
 	out.Reset()
-	err = doctor.Run(t.Context(), s, doctor.Options{Fix: true, AsJSON: true})
-	if err != nil {
-		// Disk headroom in sandbox may fail, so check secrets directly below.
-		if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
-			t.Fatalf("unexpected --fix error: %v", err)
-		}
+	if err := doctor.Run(t.Context(), s, doctor.Options{Fix: true, AsJSON: true}); err != nil {
+		t.Fatalf("unexpected --fix error: %v\n%s", err, out.String())
 	}
 	doc.Checks = nil
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
@@ -275,15 +159,31 @@ func TestDoctorSecretsFixAndAgentsAndInstall(t *testing.T) {
 			t.Fatalf("expected %s repaired pass/healthy, got %+v (%v)", name, c, ok)
 		}
 	}
-	if info, err := os.Stat(sshKey); err != nil {
-		t.Fatalf("stat signing key: %v", err)
-	} else if info.Mode().Perm() != 0o600 {
-		t.Fatalf("signing key mode = %v, want 0600", info.Mode().Perm())
+	if info, err := os.Stat(sshKey); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("signing key mode = (%v, %v), want 0600", info, err)
 	}
-	if info, err := os.Stat(filepath.Join(gwsDir, "notes.txt")); err != nil {
-		t.Fatalf("stat notes.txt: %v", err)
-	} else if info.Mode().Perm() != 0o644 {
-		t.Fatalf("non-secret gws file should be untouched, got %v", info.Mode().Perm())
+	if info, err := os.Stat(filepath.Join(gwsDir, "notes.txt")); err != nil || info.Mode().Perm() != 0o644 {
+		t.Fatalf("non-secret gws file should be untouched, got (%v, %v)", info, err)
+	}
+
+	// Text and quiet text render cleanly.
+	out.Reset()
+	if err := doctor.Run(t.Context(), s, doctor.Options{}); err != nil {
+		t.Fatalf("text doctor failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "GROUP") || !strings.Contains(out.String(), "agents") {
+		t.Fatalf("expected workstation table, got:\n%s", out.String())
+	}
+
+	cleanHome := t.TempDir()
+	setupConfiguredAgents(t, cleanHome)
+	sClean := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	sClean.Home = cleanHome
+	sClean.Env = []string{"HOME=" + cleanHome}
+	sClean.Runner = &testkit.FakeRunner{}
+	out.Reset()
+	if err := doctor.Run(t.Context(), sClean, doctor.Options{Only: []string{"agents"}, Quiet: true}); err != nil || out.Len() != 0 {
+		t.Fatalf("clean quiet doctor = (err=%v, out=%q), want nil/empty", err, out.String())
 	}
 }
 
@@ -327,175 +227,6 @@ func TestDoctorRejectsSymlinkedSecretAncestor(t *testing.T) {
 	}
 }
 
-func TestDoctorDeepToolsAuthDockerAndQuietText(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	writeFileMode(t, filepath.Join(home, ".config/mise/config.toml"), "[tools]\nast-grep = \"latest\"\nduckdb = \"latest\"\ngcloud = \"latest\"\ngh = \"latest\"\ngo = \"1.27\"\n\"github:googleworkspace/cli\" = \"latest\"\n", 0o600)
-
-	// Plaintext hosts.yml triggers gh warn on desktop, while missing agents trigger fail.
-	ghPayload := `{"hosts":{"github.com":[{"active":true,"state":"success","scopes":"` + strings.Join(policy.GitHubScopes, ", ") + `","tokenSource":"/tmp/hosts.yml"}]}}`
-
-	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
-	s.Home = home
-	s.Env = []string{"HOME=" + home, "DISPLAY=:0"}
-	s.Runner = &testkit.FakeRunner{
-		WhichFn: func(cmd string) (string, bool) {
-			if cmd == "ast-grep" || cmd == "chezmoi" {
-				return "", false
-			}
-			return "/usr/bin/" + cmd, true
-		},
-		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
-			base := filepath.Base(args[0])
-			switch base {
-			case "mise":
-				if len(args) > 1 && args[1] == "bin-paths" {
-					return runner.CommandResult{Stdout: "/usr/bin\n"}, nil
-				}
-				return runner.CommandResult{Stdout: "mise 1.0\n"}, nil
-			case "docker":
-				return runner.CommandResult{ReturnCode: 1, Stderr: "daemon down"}, nil
-			case "gh":
-				if len(args) > 1 && args[1] == "auth" {
-					return runner.CommandResult{Stdout: ghPayload}, nil
-				}
-				return runner.CommandResult{Stdout: "gh 2.0\n"}, nil
-			case "gcloud":
-				if len(args) > 1 && args[1] == "auth" {
-					if len(args) > 2 && args[2] == "application-default" {
-						return runner.CommandResult{}, &errs.TimeoutError{Command: "gcloud"}
-					}
-					return runner.CommandResult{Stdout: "ya29.token\n"}, nil
-				}
-				return runner.CommandResult{ReturnCode: 1, Stderr: "broken binary\n"}, nil
-			case "gws":
-				if len(args) > 1 && args[1] == "auth" {
-					return runner.CommandResult{Stdout: `{"auth_method":"none","token_valid":false}`}, nil
-				}
-				return runner.CommandResult{}, &errs.TimeoutError{Command: "gws"}
-			case "duckdb":
-				return runner.CommandResult{}, errors.New("exec format error")
-			case "go":
-				if len(args) != 2 || args[1] != "version" {
-					return runner.CommandResult{ReturnCode: 2, Stderr: "flag provided but not defined: -version\n"}, nil
-				}
-				return runner.CommandResult{Stdout: "go version go1.27.5 darwin/arm64\n"}, nil
-			default:
-				return runner.CommandResult{Stdout: "ok\n"}, nil
-			}
-		},
-	}
-
-	err := doctor.Run(t.Context(), s, doctor.Options{Deep: true, AsJSON: true})
-	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
-		t.Fatalf("expected exit 1, got %v", err)
-	}
-	var doc struct {
-		Checks []doctor.CheckResult `json:"checks"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatal(err)
-	}
-	if c, ok := findCheck(doc.Checks, "auth", "gh"); !ok || c.Status != "warn" {
-		t.Fatalf("expected gh plaintext warn, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "auth", "gcloud"); !ok || c.Status != "pass" {
-		t.Fatalf("expected gcloud pass, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "auth", "gcloud-adc"); !ok || c.Status != "fail" || !strings.Contains(c.Details, "timed out") {
-		t.Fatalf("expected gcloud-adc timeout fail, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "auth", "gws"); !ok || c.Status != "fail" || c.Condition != "unauthenticated" {
-		t.Fatalf("expected gws unauthenticated fail, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "docker", "docker"); !ok || c.Status != "warn" {
-		t.Fatalf("expected docker warn, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "tools", "ast-grep"); !ok || c.Condition != "missing" {
-		t.Fatalf("expected ast-grep missing, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "tools", "gcloud"); !ok || !strings.Contains(c.Details, "broken binary") {
-		t.Fatalf("expected gcloud broken probe, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "tools", "gws"); !ok || !strings.Contains(c.Details, "timed out") {
-		t.Fatalf("expected gws timeout probe, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "tools", "duckdb"); !ok || !strings.Contains(c.Details, "capability probe failed (exec format error)") {
-		t.Fatalf("expected duckdb error detail, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "tools", "go"); !ok || c.Status != "pass" {
-		t.Fatalf("expected go version probe to pass, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "agents", "agy"); !ok || c.Status != "fail" {
-		t.Fatalf("expected unconfigured agy fail, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "install", "dot"); !ok || c.Status != "skip" {
-		t.Fatalf("expected chezmoi-absent install skip, got %+v (%v)", c, ok)
-	}
-
-	// Text and quiet text render tables and summary verdict cleanly.
-	out.Reset()
-	_ = doctor.Run(t.Context(), s, doctor.Options{Deep: false, Quiet: false})
-	if !strings.Contains(out.String(), "GROUP") || !strings.Contains(out.String(), "tools (") {
-		t.Fatalf("expected workstation table with collapsed tools, got:\n%s", out.String())
-	}
-	if strings.Contains(out.String(), "all checked tools ready") {
-		t.Fatalf("mixed tools output must not claim all checked tools ready:\n%s", out.String())
-	}
-	if !strings.Contains(out.String(), "checked tools ready") {
-		t.Fatalf("expected partial tools ready summary, got:\n%s", out.String())
-	}
-	// When every tool passes, the collapsed row says "all checked tools ready".
-	sAll := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
-	sAll.Home = home
-	sAll.Env = []string{"HOME=" + home, "DISPLAY=:0"}
-	sAll.Runner = &testkit.FakeRunner{}
-	out.Reset()
-	_ = doctor.Run(t.Context(), sAll, doctor.Options{Deep: false, Quiet: false})
-	if !strings.Contains(out.String(), "all checked tools ready") {
-		t.Fatalf("expected all checked tools ready when 0 tools fail, got:\n%s", out.String())
-	}
-	out.Reset()
-	_ = doctor.Run(t.Context(), s, doctor.Options{Deep: false, Quiet: true})
-	if !strings.Contains(out.String(), "doctor:") {
-		t.Fatalf("expected quiet doctor summary, got:\n%s", out.String())
-	}
-
-	// Clean quiet workstation pass emits 0 bytes on stdout.
-	cleanHome := t.TempDir()
-	setupConfiguredAgents(t, cleanHome)
-	sClean := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
-	sClean.Home = cleanHome
-	sClean.Env = []string{"HOME=" + cleanHome}
-	sClean.Runner = &testkit.FakeRunner{}
-	out.Reset()
-	if err := doctor.Run(t.Context(), sClean, doctor.Options{Only: []string{"agents"}, Quiet: true}); err != nil || out.Len() != 0 {
-		t.Fatalf("clean quiet doctor = (err=%v, out=%q), want nil/empty", err, out.String())
-	}
-}
-
-func TestMemoryParsersAndUnstampedOrMissingVersion(t *testing.T) {
-	t.Parallel()
-
-	mem, ok := doctor.ParseMemInfoBytes([]byte("MemTotal: 16384 kB\nMemAvailable: 4096 kB\n"))
-	if !ok || mem != 4096*1024 {
-		t.Fatalf("ParseMemInfoBytes = (%d, %v), want (%d, true)", mem, ok, 4096*1024)
-	}
-	if _, ok := doctor.ParseMemInfoBytes([]byte("MemTotal: 16384 kB\n")); ok {
-		t.Fatal("expected ParseMemInfoBytes failure without MemAvailable")
-	}
-
-	vmText := "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 10.\nPages inactive: 20.\nPages speculative: 5.\n"
-	vm, ok := doctor.ParseVMStatBytes(vmText)
-	if !ok || vm != 35*16384 {
-		t.Fatalf("ParseVMStatBytes = (%d, %v), want (%d, true)", vm, ok, 35*16384)
-	}
-	if _, ok := doctor.ParseVMStatBytes("no page size header"); ok {
-		t.Fatal("expected ParseVMStatBytes failure without header")
-	}
-}
-
 func TestDoctorGWSEnvOverrideHonoredOnlyForRealHome(t *testing.T) {
 	t.Parallel()
 	realHome := t.TempDir()
@@ -510,7 +241,7 @@ func TestDoctorGWSEnvOverrideHonoredOnlyForRealHome(t *testing.T) {
 	s.Env = []string{"HOME=" + realHome, "GOOGLE_WORKSPACE_CLI_CONFIG_DIR=~/custom-gws"}
 	s.Runner = &testkit.FakeRunner{WhichFn: func(string) (string, bool) { return "", false }}
 
-	_ = doctor.Run(t.Context(), s, doctor.Options{AsJSON: true})
+	_ = doctor.Run(t.Context(), s, doctor.Options{Only: []string{"secrets"}, AsJSON: true})
 	var doc struct {
 		Checks []doctor.CheckResult `json:"checks"`
 	}
@@ -518,87 +249,17 @@ func TestDoctorGWSEnvOverrideHonoredOnlyForRealHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c, ok := findCheck(doc.Checks, "secrets", "~/custom-gws"); !ok || c.Status != "fail" {
-		t.Fatalf("expected custom-gws under realHome to fail insecure perms, got %+v (%v) in %+v", c, ok, doc.Checks)
+		t.Fatalf("expected custom-gws under realHome to fail insecure perms, got %+v (%v)", c, ok)
 	}
 
 	out.Reset()
 	s.Home = otherHome
-	_ = doctor.Run(t.Context(), s, doctor.Options{AsJSON: true})
+	_ = doctor.Run(t.Context(), s, doctor.Options{Only: []string{"secrets"}, AsJSON: true})
 	doc.Checks = nil
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
 	if c, ok := findCheck(doc.Checks, "secrets", "~/custom-gws"); ok {
 		t.Fatalf("expected host GOOGLE_WORKSPACE_CLI_CONFIG_DIR not to leak into otherHome, got %+v", c)
-	}
-}
-
-func TestDoctorHeadroomCanceledAndExplicitTMPDIR(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
-	s.Home = home
-	s.Env = []string{"HOME=" + home}
-
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if err := doctor.Run(ctx, s, doctor.Options{Headroom: true, AsJSON: true}); !errors.Is(err, context.Canceled) || out.Len() != 0 {
-		t.Fatalf("canceled headroom = (err=%v, out=%q), want (context.Canceled, empty)", err, out.String())
-	}
-
-	// Explicit TMPDIR pointing to an inaccessible path surfaces as a disk warning.
-	missingTmp := filepath.Join(home, "no-such-tmp")
-	s.Env = []string{"HOME=" + home, "TMPDIR=" + missingTmp}
-	out.Reset()
-	if err := doctor.Run(t.Context(), s, doctor.Options{Headroom: true, AsJSON: true}); err != nil {
-		if _, ok := errors.AsType[*errs.SilentExitError](err); !ok {
-			t.Fatalf("unexpected headroom error: %v", err)
-		}
-	}
-	var doc struct {
-		Checks []doctor.CheckResult `json:"checks"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.ContainsFunc(doc.Checks, func(c doctor.CheckResult) bool {
-		return c.Name == "disk" && c.Status == "warn" && c.Path == missingTmp
-	}) {
-		t.Fatalf("expected explicit TMPDIR warning in %+v", doc.Checks)
-	}
-}
-
-func TestDoctorAuthScopeMismatchReportsCondition(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
-	s.Home = home
-	s.Runner = &testkit.FakeRunner{
-		WhichFn: func(cmd string) (string, bool) { return "/usr/bin/" + cmd, cmd == "gh" || cmd == "gws" },
-		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
-			switch filepath.Base(args[0]) {
-			case "gh":
-				return runner.CommandResult{Stdout: `{"hosts":{"github.com":[{"active":true,"state":"success","login":"fmind","scopes":"repo","tokenSource":"keyring"}]}}`}, nil
-			case "gws":
-				return runner.CommandResult{Stdout: `{"user":"u@fmind.dev","token_valid":true,"scopes":["https://www.googleapis.com/auth/drive.readonly"]}`}, nil
-			default:
-				return runner.CommandResult{}, nil
-			}
-		},
-	}
-	_ = doctor.Run(t.Context(), s, doctor.Options{Only: []string{"auth"}, AsJSON: true})
-	var doc struct {
-		Checks []doctor.CheckResult `json:"checks"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"gh", "gws"} {
-		c, ok := findCheck(doc.Checks, "auth", name)
-		if !ok || c.Condition != "scopes_mismatch" || strings.Contains(c.Details, "NOT authenticated") || !strings.Contains(c.Details, "missing:") {
-			t.Fatalf("%s check = %+v (found=%v), want condition=scopes_mismatch with missing scopes", name, c, ok)
-		}
 	}
 }

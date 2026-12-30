@@ -5,7 +5,7 @@ description: "Create or update Google Sheets (and optional .xlsx export) via gws
 
 # Write Google Sheets
 
-Create and update Google Sheets via [gws](../../gws/SKILL.md) (`gws sheets`) and `dot gws drive-upload`.
+Create and update Google Sheets via [gws](../../gws/SKILL.md) (`gws sheets`) and [drive_upload.py](../../gws/scripts/drive_upload.py).
 
 Follow [humanize](../../humanize/SKILL.md) and customer brand tokens (or `~/.agents/DESIGN.md`).
 
@@ -13,7 +13,7 @@ Follow [humanize](../../humanize/SKILL.md) and customer brand tokens (or `~/.age
 
 - **Native Sheets API**: Create via `spreadsheets create`, move to `<FOLDER_ID>`, and write `RAW` data plus `USER_ENTERED` formulas.
 - Apply `spreadsheets.batchUpdate` for `addTable`, `addConditionalFormatRule`, and `updateDimensionProperties`.
-- **CSV or `.xlsx` import**: Upload via `dot gws drive-upload` with `--target-mime application/vnd.google-apps.spreadsheet` (`--dry-run --json` first).
+- **CSV or `.xlsx` import**: Upload via `drive_upload.py` with `--target-mime application/vnd.google-apps.spreadsheet` (`--dry-run --json` first).
 - **Template copy**: Copy via `gws drive files copy` with `parents: ["<FOLDER_ID>"]` (overrides source ACLs), then update ranges via `values.batchUpdate`.
 
 ## Workflow

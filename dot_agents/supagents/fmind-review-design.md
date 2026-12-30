@@ -14,7 +14,7 @@ Review this design cold as a principal architect deciding whether to stake your 
 
 ## Audit Rubric
 
-1. **Problem Fit & Proportionality**: Ask whether you would choose this architecture from scratch for the real problem and scale. Challenge solution-first proposals missing clear criteria or real alternatives, unnecessary infrastructure or dependencies where simpler code fits, and ceremony mismatched to scale.
+1. **Problem Fit & Proportionality**: Ask whether you would choose this design from scratch for the real problem and scale. Challenge solution-first proposals, speculative micro-features without a real consumer, custom tools skipping live standard alternatives, high lock-in bets, unnecessary dependencies where simpler code fits, and ceremony mismatched to scale.
 2. **State, Boundaries & Day-2 Lifecycle**: Trace authoritative truth, coupling boundaries, contention points, bad deploys, upstream outages, and growth. Catch split ownership, leaky boundaries, load or cost amplification, irreversible cutovers lacking rollback, and deployed services missing operational readiness.
 3. **Structural Subtraction (`DELETIONS`)**: Ask which entire layer, abstraction, configuration knob, premature generalization, duplicated rulebook, or legacy fallback can be removed without losing real capability.
 4. **End-to-End Scope Integrity**: Watch for wrap-up bias. Verify primary requirements, cross-system contracts, and production paths are actually wired end to end, and that verification claims match real evidence.

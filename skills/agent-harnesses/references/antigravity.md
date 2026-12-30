@@ -9,7 +9,7 @@ Workstation-specific `fmind/dot` config and ops for Antigravity (`agy`).
 
 Use built-in `antigravity-guide` and `agy-customizations` skills for upstream CLI features, models, hooks, and customization mechanics.
 
-Use [headless-review](../../subagent/references/headless-review.md) for structured `dot review` runs.
+Use [headless-review](../../subagent/references/headless-review.md) for structured headless `agy --agent fmind-review-*` runs.
 
 ## Managed Config & Launcher
 
@@ -34,7 +34,7 @@ Never hand-edit `antigravity_state.pbtxt`.
 - **Shared server**: `sharedServer: "auto-start"` attaches tabs to `antigravity-cli-daemon` or `agy server`.
 - Use `agy agentview` for offline inspection and `agy --hub` for the local Web UI on port `4400`.
 - **Remote Control**: Run `agy remote-control status|start|stop` for headless tunnels (subscription/org auth required, exits `2` under `GEMINI_API_KEY`).
-- `dot trust` registers `trust.agy_projects` into `~/.gemini/config/projects/` on apply.
+- Chezmoi templates under `private_dot_gemini/private_config/projects/` seed registered Remote Control workspaces on apply.
 - The Linux `antigravity-cli-daemon-update.timer` restarts stale self-updated binaries only when active turns are zero.
 - **Updates**: Set `AGY_CLI_DISABLE_AUTO_UPDATE=true` or remove `~/.gemini/antigravity-cli/updater/update.lock` if updates stall.
 

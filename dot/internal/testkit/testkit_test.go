@@ -148,32 +148,22 @@ func TestFakeRunnerAndTTYHelpers(t *testing.T) {
 	t.Parallel()
 
 	fr := &testkit.FakeRunner{
-		NeedTTY: true,
 		RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
 			return runner.CommandResult{Stdout: strings.Join(args, " ")}, nil
-		},
-		InteractiveFn: func(args []string, _ runner.InteractiveOptions) (int, error) {
-			return len(args), nil
 		},
 	}
 	if p, ok := fr.Which("git"); !ok || p != "/usr/bin/git" {
 		t.Fatalf("default Which(git) = (%q, %v)", p, ok)
 	}
-	if !fr.RequiresTTY() {
-		t.Fatal("expected RequiresTTY=true")
-	}
 	res, err := fr.Run(t.Context(), []string{"git", "status"}, runner.RunOptions{Dir: "/tmp"})
 	if err != nil || res.Stdout != "git status" {
 		t.Fatalf("Run = (%+v, %v)", res, err)
 	}
-	if code, ierr := fr.Interactive(t.Context(), []string{"gh", "auth"}, runner.InteractiveOptions{}); ierr != nil || code != 2 {
-		t.Fatalf("Interactive = (%d, %v)", code, ierr)
-	}
-	if len(fr.Calls()) != 1 || len(fr.InteractiveCalls()) != 1 {
-		t.Fatalf("unexpected recorded calls: run=%v interactive=%v", fr.Calls(), fr.InteractiveCalls())
+	if len(fr.Calls()) != 1 {
+		t.Fatalf("unexpected recorded calls: run=%v", fr.Calls())
 	}
 	fr.ResetCalls()
-	if len(fr.Calls()) != 0 || len(fr.InteractiveCalls()) != 0 {
+	if len(fr.Calls()) != 0 {
 		t.Fatalf("expected ResetCalls to clear slices")
 	}
 

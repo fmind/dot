@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"maps"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -17,29 +15,11 @@ import (
 	"github.com/fmind/dot/dot/internal/report"
 )
 
-const (
-	metaAlwaysJSON              = "always_json"
-	metaStopPrescanAtPositional = "stop_prescan_at_positional"
-)
-
-func alwaysJSONMeta() map[string]any {
-	return map[string]any{metaAlwaysJSON: true}
-}
-
-func visibleSubcommands(cmds []*cli.Command) []*cli.Command {
-	var out []*cli.Command
-	for _, c := range cmds {
-		if c.Hidden || c.Name == "help" {
-			continue
-		}
-		out = append(out, c)
-	}
-	return out
-}
-
-func isLocalFlag(f cli.Flag) bool {
-	lf, ok := f.(cli.LocalFlag)
-	return ok && lf.IsLocal()
+type runFlags struct {
+	asJSON         bool
+	noColor        bool
+	colorMode      report.ColorMode
+	configExplicit bool
 }
 
 func noArgs(c *cli.Command, hint string) error {
@@ -52,31 +32,8 @@ func noArgs(c *cli.Command, hint string) error {
 	return errs.NewUsage("unexpected argument: " + c.Args().First())
 }
 
-func captureCommandNotFound(dst *string) func(context.Context, *cli.Command, string) {
-	return func(_ context.Context, _ *cli.Command, name string) {
-		*dst = name
-	}
-}
-
 func onUsageError(_ context.Context, _ *cli.Command, err error, _ bool) error {
 	return errs.NewUsage(err.Error())
-}
-
-func missingSubcommandAction(group string, valid []string) cli.ActionFunc {
-	expected := strings.Join(valid, ", ")
-	return func(_ context.Context, c *cli.Command) error {
-		if c.Args().Len() > 0 {
-			return errs.NewUsage("unknown " + group + " command: " + c.Args().First() + " (expected " + expected + ")")
-		}
-		return errs.NewUsage("missing " + group + " command (expected " + expected + ")")
-	}
-}
-
-type runFlags struct {
-	asJSON         bool
-	noColor        bool
-	colorMode      report.ColorMode
-	explicitConfig bool
 }
 
 func rootFlags() []cli.Flag {
@@ -113,8 +70,6 @@ func rootFlags() []cli.Flag {
 	}
 }
 
-// configFlag attaches --config to dot.yaml-consuming commands.
-// Subcommand copies omit Sources so an explicit root --config always beats DOT_CONFIG_PATH.
 func configFlag() cli.Flag {
 	return &cli.StringFlag{
 		Name:      "config",
@@ -139,14 +94,6 @@ func jsonFlag() cli.Flag {
 		Name:    "json",
 		Aliases: []string{"j"},
 		Usage:   "Emit deterministic structured JSON",
-	}
-}
-
-func alwaysJSONFlag() cli.Flag {
-	return &cli.BoolFlag{
-		Name:    "json",
-		Aliases: []string{"j"},
-		Usage:   "Emit deterministic structured JSON (default; no-op)",
 	}
 }
 
@@ -198,10 +145,10 @@ func resolveColorMode(c *cli.Command) (report.ColorMode, error) {
 	if err != nil {
 		return "", errs.NewUsage(err.Error())
 	}
-	if c.Bool("no-color") && mode == report.ColorAlways {
+	if effectiveBool(c, "no-color") && mode == report.ColorAlways {
 		return "", errs.NewUsage("cannot combine --color=always with --no-color")
 	}
-	if c.Bool("no-color") {
+	if effectiveBool(c, "no-color") {
 		return report.ColorNever, nil
 	}
 	return mode, nil
@@ -221,234 +168,65 @@ func applyTimeout(c *cli.Command, st *app.State) error {
 	return nil
 }
 
-func attachFlagCapture(cmd *cli.Command, capture func(*cli.Command) error) {
-	prevBefore := cmd.Before
+func attachBefore(cmd *cli.Command, hook func(*cli.Command) error) {
+	prev := cmd.Before
 	cmd.Before = func(ctx context.Context, c *cli.Command) (context.Context, error) {
-		if err := capture(c); err != nil {
+		if err := hook(c); err != nil {
 			return ctx, err
 		}
-		if prevBefore != nil {
-			return prevBefore(ctx, c)
+		if prev != nil {
+			return prev(ctx, c)
 		}
 		return ctx, nil
 	}
 	for _, sub := range cmd.Commands {
-		attachFlagCapture(sub, capture)
+		attachBefore(sub, hook)
 	}
 }
 
-func commandFlagSpecs(cmd *cli.Command) (localVal, inheritedVal map[string]bool, localJSON, inheritedJSON bool) {
-	localVal = make(map[string]bool)
-	inheritedVal = make(map[string]bool)
-	for _, f := range cmd.Flags {
-		local := isLocalFlag(f)
-		takesVal := false
-		if doc, ok := f.(cli.DocGenerationFlag); ok {
-			takesVal = doc.TakesValue()
-		}
-		for _, n := range f.Names() {
-			if n == "json" {
-				if local {
-					localJSON = true
-				} else {
-					inheritedJSON = true
-				}
-			}
-			if !takesVal {
-				continue
-			}
-			flagTok := "--" + n
-			if len(n) == 1 {
-				flagTok = "-" + n
-			}
-			if local {
-				localVal[flagTok] = true
-			} else {
-				inheritedVal[flagTok] = true
-			}
-		}
-	}
-	return localVal, inheritedVal, localJSON, inheritedJSON
-}
-
-func findSubcommand(cmd *cli.Command, name string) *cli.Command {
-	for _, sub := range cmd.Commands {
-		if sub.Name == name || slices.Contains(sub.Aliases, name) {
-			return sub
-		}
-	}
-	return nil
-}
-
-func applyPrescanFlag(a string, seenJSON, noColor *bool, colorMode *report.ColorMode) {
-	switch {
-	case a == "--json" || a == "-j":
-		*seenJSON = true
-	case strings.HasPrefix(a, "--json="):
-		if b, err := strconv.ParseBool(strings.TrimPrefix(a, "--json=")); err == nil {
-			*seenJSON = b
-		}
-	case a == "--no-color":
-		*noColor = true
-	case strings.HasPrefix(a, "--no-color="):
-		if b, err := strconv.ParseBool(strings.TrimPrefix(a, "--no-color=")); err == nil {
-			*noColor = b
-		}
-	case strings.HasPrefix(a, "--color="):
-		if m, err := report.ParseColorMode(strings.TrimPrefix(a, "--color=")); err == nil {
-			*colorMode = m
-		}
-	}
-}
-
-func isAlwaysJSONCommand(cmd *cli.Command) bool {
-	if cmd == nil || cmd.Metadata == nil {
-		return false
-	}
-	v, _ := cmd.Metadata[metaAlwaysJSON].(bool)
-	return v
-}
-
-func stopsPrescanAtPositional(cmd *cli.Command) bool {
-	if cmd == nil || cmd.Metadata == nil {
-		return false
-	}
-	v, _ := cmd.Metadata[metaStopPrescanAtPositional].(bool)
-	return v
-}
-
-func isExplicitConfigFlag(a string) bool {
-	return a == "-c" || a == "--config" || strings.HasPrefix(a, "-c=") || strings.HasPrefix(a, "--config=")
-}
-
-func hasConfigFlag(cmd *cli.Command) bool {
-	for _, f := range cmd.Flags {
-		if slices.Contains(f.Names(), "config") {
-			return true
-		}
-	}
-	return false
-}
-
-func descendantsAcceptConfig(cmd *cli.Command) bool {
-	for _, sub := range visibleSubcommands(cmd.Commands) {
-		if hasConfigFlag(sub) || descendantsAcceptConfig(sub) {
-			return true
-		}
-	}
-	return false
-}
-
-func subtreeAcceptsConfig(c *cli.Command) bool {
-	if c == nil {
-		return false
-	}
-	root := c.Root()
-	for _, cmd := range c.Lineage() {
-		if cmd == root {
-			continue
-		}
-		if hasConfigFlag(cmd) {
-			return true
-		}
-	}
-	return descendantsAcceptConfig(c)
-}
-
-func consumePrescanColor(args []string, i *int, colorMode *report.ColorMode) bool {
-	if args[*i] != "--color" || *i+1 >= len(args) {
-		return false
-	}
-	if m, err := report.ParseColorMode(args[*i+1]); err == nil {
-		*colorMode = m
-	}
-	*i++
-	return true
-}
-
-func finalizePrescanColor(noColor bool, colorMode report.ColorMode) report.ColorMode {
-	if noColor {
-		return report.ColorNever
-	}
-	return colorMode
-}
-
-type prescanState struct {
-	cur          *cli.Command
-	inheritedVal map[string]bool
-	activeVal    map[string]bool
-	inheritedJS  bool
-	hasJSON      bool
-}
-
-func newPrescanState(root *cli.Command) prescanState {
-	localVal, sharedVal, localJS, sharedJS := commandFlagSpecs(root)
-	active := make(map[string]bool, len(localVal)+len(sharedVal))
-	maps.Copy(active, sharedVal)
-	maps.Copy(active, localVal)
-	return prescanState{
-		cur:          root,
-		inheritedVal: sharedVal,
-		activeVal:    active,
-		inheritedJS:  sharedJS,
-		hasJSON:      localJS || sharedJS,
-	}
-}
-
-func (p *prescanState) descend(name string) {
-	sub := findSubcommand(p.cur, name)
-	if sub == nil {
-		return
-	}
-	localVal, sharedVal, localJS, sharedJS := commandFlagSpecs(sub)
-	maps.Copy(p.inheritedVal, sharedVal)
-	p.activeVal = make(map[string]bool, len(p.inheritedVal)+len(localVal))
-	maps.Copy(p.activeVal, p.inheritedVal)
-	maps.Copy(p.activeVal, localVal)
-	p.inheritedJS = p.inheritedJS || sharedJS
-	p.hasJSON = p.inheritedJS || localJS
-	p.cur = sub
-}
-
-func prescanRunFlags(root *cli.Command, args []string) runFlags {
-	st := newPrescanState(root)
-	seenJSON := false
-	noColor := false
-	colorMode := report.ColorAuto
-	explicitConfig := false
+// scanErrorFlags extracts minimal --json/--color/--no-color hints for pre-dispatch error formatting.
+func scanErrorFlags(args []string) runFlags {
+	out := runFlags{colorMode: report.ColorAuto}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		if a == "--" {
+		if a == "--" || a == "harness" {
 			break
 		}
-		if isExplicitConfigFlag(a) {
-			explicitConfig = true
-		}
-		if consumePrescanColor(args, &i, &colorMode) {
-			continue
-		}
-		if st.activeVal[a] {
-			i++
-			continue
-		}
-		if strings.HasPrefix(a, "-") && len(a) > 1 {
-			if st.cur == root && (a == "--version" || a == "-V") {
-				return runFlags{asJSON: false, noColor: noColor, colorMode: finalizePrescanColor(noColor, colorMode), explicitConfig: explicitConfig}
+		switch {
+		case a == "-c" || a == "--config":
+			out.configExplicit = true
+			if i+1 < len(args) {
+				i++
 			}
-			applyPrescanFlag(a, &seenJSON, &noColor, &colorMode)
-			continue
-		}
-		st.descend(a)
-		if stopsPrescanAtPositional(st.cur) {
-			break
+		case strings.HasPrefix(a, "--config=") || (strings.HasPrefix(a, "-c") && len(a) > 2 && !strings.HasPrefix(a, "--")):
+			out.configExplicit = true
+		case a == "-j" || a == "--json":
+			out.asJSON = true
+		case strings.HasPrefix(a, "--json="):
+			if b, err := strconv.ParseBool(strings.TrimPrefix(a, "--json=")); err == nil {
+				out.asJSON = b
+			}
+		case a == "--no-color":
+			out.noColor = true
+		case strings.HasPrefix(a, "--no-color="):
+			if b, err := strconv.ParseBool(strings.TrimPrefix(a, "--no-color=")); err == nil {
+				out.noColor = b
+			}
+		case a == "--color" && i+1 < len(args):
+			if m, err := report.ParseColorMode(args[i+1]); err == nil {
+				out.colorMode = m
+			}
+			i++
+		case strings.HasPrefix(a, "--color="):
+			if m, err := report.ParseColorMode(strings.TrimPrefix(a, "--color=")); err == nil {
+				out.colorMode = m
+			}
 		}
 	}
-	return runFlags{
-		asJSON:         isAlwaysJSONCommand(st.cur) || (st.hasJSON && seenJSON),
-		noColor:        noColor,
-		colorMode:      finalizePrescanColor(noColor, colorMode),
-		explicitConfig: explicitConfig,
+	if out.noColor {
+		out.colorMode = report.ColorNever
 	}
+	return out
 }
 
 func textHintFor(err error) string {

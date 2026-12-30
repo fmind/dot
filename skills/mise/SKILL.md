@@ -7,9 +7,7 @@ description: "Configure mise.toml tasks, pins, mise.lock, env, and fnox secrets.
 
 One project `mise.toml` owns tool pins and task commands, while Git hooks and CI choose when to run them.
 
-Copy a self-contained stack starter directly: [Go Standard](../go/templates/mise.toml), [Go Lean](../go/templates/mise-lean.toml), [Python](../python/templates/mise.toml), [OpenTofu](../infra/templates/opentofu/mise.toml), or [docs site](../docs/templates/site/mise.toml).
-
-For polyglot or custom repos, start from [repo-core.toml](templates/repo-core.toml) alongside [lychee.toml](templates/lychee.toml) and optional [typos.toml](templates/typos.toml).
+Start from [repo-core.toml](templates/repo-core.toml) alongside [lychee.toml](templates/lychee.toml) and optional [typos.toml](templates/typos.toml), then layer stack tools and tasks from [go/foundation](../go/references/foundation/bootstrap.md), [python/foundation](../python/references/foundation/bootstrap.md), [infra/opentofu](../infra/references/opentofu.md), or [docs/site](../docs/references/site.md).
 
 ## Workflow
 

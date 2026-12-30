@@ -1,9 +1,9 @@
 ---
 name: craft
-description: "Apply readable code craft, ast-grep invariants, Tier A/B library floors, library maintenance, and proof ladder."
+description: "Apply readable code craft, ast-grep invariants, tool and Tier A/B library adoption floors, library maintenance, and proof ladder."
 ---
 
-# Craft, Library Floors & Proof Ladder
+# Craft, Adoption Floors & Proof Ladder
 
 Write simple, fast code that humans and agents navigate cheaply.
 
@@ -13,9 +13,21 @@ Prefer stdlib when `<= 50-80` tested lines suffice, adopting maintained librarie
 
 - **Flat domain structure**: Target `~500` LOC per module (`~750` in Go) with small branch and argument counts, mirroring production files cleanly in tests.
 - **Functional core, imperative shell**: Keep pure logic on immutable values and push HTTP, SQL, env, filesystem, and clocks behind narrow I/O interfaces.
-- **Skip speculative layering**: Avoid empty `services/`, `repositories/`, `interfaces/`, and hidden DI containers until real consumers earn them.
+- **Small core, demand-driven surface**: Keep the core small, orthogonal, and composable, and skip speculative micro-features, flags, or layers until a real consumer (user or downstream caller) needs them.
 - **One-line doc contracts**: Document public symbols in one line, expanding only for invariants or edge cases.
 - **Why-only comments**: Explain non-obvious rationale without narrating code.
+
+## Tool & Software Adoption
+
+- **Live scan before custom glue**: Before writing a new internal tool (`> ~150` LOC or a new config/storage format) or adding a second major feature to custom glue, check live standard CLIs and adjacent trusted ecosystems (already-adopted publishers, tool registries, and official CLIs) instead of relying on model memory.
+- **Adopt to subtract and pilot first**: Require every new tool to retire custom code, replace a heavier tool, or fix a recurring pain, proving it on one repository before generalizing.
+- **Scale the bar by blast radius and exit cost**: Size maturity and bus-factor requirements to lock-in and audience rather than applying runtime library rules to replaceable CLIs.
+
+| Scope                         | Examples                                       | Adoption bar                                                                                                                                                                                                                                        | Young or solo tool allowed?                                                  |
+| :---------------------------- | :--------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------- |
+| **Local workstation UX**      | Shells, multiplexers, local helpers            | User-space `mise` install, telemetry off, zero repo or client impact                                                                                                                                                                                | Yes (minutes to revert)                                                      |
+| **Repo / CI CLI**             | Formatters, scanners, secret runners, IaC CLIs | `linux-arm64`/`linux-x64`/`macos-arm64` binaries, checksums off `asdf` ([tool-versions](../../mise/references/tool-versions.md)), headless/agent-safe (`--non-interactive`, `--json`, isolated secrets), low exit cost, client-portable or optional | Yes when config is plain/standard and exit cost is low, after a 1-repo pilot |
+| **Runtime lib / Prod / SaaS** | App deps, DBs, external services               | Strict Tier A floor below plus license, ToS, and GDPR review ([terms-review](../../code-security/references/terms-review.md)) and an explicit exit plan                                                                                             | No unless justified                                                          |
 
 ## Library Adoption Floor
 

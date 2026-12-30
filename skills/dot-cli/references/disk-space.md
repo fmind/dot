@@ -11,11 +11,12 @@ Run an on-demand live headroom audit without deleting shared state or historical
 
 ### 1. Check filesystem headroom
 
-- Run `dot doctor --headroom` to check workspace, `$HOME`, `/var/tmp`, and explicit `TMPDIR`.
-- It warns below 20 GiB free and exits `1` below 10 GiB disk or 1 GiB memory.
+- Inspect workspace, `$HOME`, `/var/tmp`, and memory directly before heavy builds or downloads.
+- Treat `< 20 GiB` free disk as a warning and `< 10 GiB` free disk or `< 1 GiB` available memory as a hard stop.
 
 ```bash
-dot doctor --headroom
+df -h . "$HOME" /var/tmp
+free -h 2>/dev/null || vm_stat
 ```
 
 ### 2. Locate growth and inspect native caches

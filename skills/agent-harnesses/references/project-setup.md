@@ -17,7 +17,7 @@ Author shared project instructions and skills once, adding host overrides only w
 
 ### 2. Create the shared layer
 
-- Seed `AGENTS.md` from [AGENTS.md.template](../templates/AGENTS.md.template) when no stack template supplied one (`.template` prevents auto-loading).
+- Seed `AGENTS.md` from [AGENTS.md.template](../templates/AGENTS.md.template) when creating a new repository (`.template` prevents auto-loading).
 - Add `.agents/skills/<name>/SKILL.md` only when a second recurring repo workflow earns a skill.
 - Create gitignored `.agents/prompts/` on demand for handoffs per [task-prompts](task-prompts.md).
 - Antigravity, Copilot, Pi, Cursor, and other `AGENTS.md` hosts read `.agents/` natively.

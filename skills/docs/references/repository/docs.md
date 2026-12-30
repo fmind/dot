@@ -15,7 +15,7 @@ Link to `claims/`, `--help`, `pkg.go.dev`, or `mise.toml` instead of duplicating
 
 ## README Standard
 
-Answer **Is this for me? What will I get? How do I use it?** using the [README starter](../../templates/README.md) with no manual ToC.
+Answer **Is this for me? What will I get? How do I use it?** using the section order below with no manual ToC.
 
 1. **Banner SVG**: Centered SVG (`logo`, name, tagline, outlined typography on a transparent outer canvas per `~/.agents/DESIGN.md` or client brand).
    - Save at `docs/assets/banner.svg` (or `.github/assets/banner.svg` in chezmoi repos).
@@ -48,7 +48,7 @@ Add only files the repo earns, linking siblings with relative `.md` paths and av
 
 - **`docs/install.md`**: Prerequisites, platform setup, and auth past `README.md`.
 - **`docs/configuration.md`**: Config files, env vars, defaults, and secret boundaries.
-- **`docs/architecture.md`**: 1 to 2 page stable map using [architecture starter](../../templates/architecture.md) (no line numbers or volatile symbols).
+- **`docs/architecture.md`**: 1 to 2 page stable map covering components, data flows, trust boundaries, and invariants (no line numbers or volatile symbols).
 - Graduate multi-diagram views here while keeping `README.md` to one overview.
 - **`docs/operations.md`**: Day-2 upgrades, backups, and troubleshooting, graduating to `docs/runbooks/<service>.md` for multi-service ops.
 - **`docs/decisions/NNNN-<slug>.md`**: Immutable ADRs per [adr-rfc](../adr-rfc.md).

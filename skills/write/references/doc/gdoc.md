@@ -18,7 +18,7 @@ Author and update `.gdoc` (`mimeType: application/vnd.google-apps.document`) fro
 - **Figures at 2x**: Render `.typ` (`<= 440 pt`) or `.svg` (`600 px`) on `#FFFFFF` inside the `468 pt` (`624 px`) column.
 - Embed figures as Base64 `<img width="..." height="..." alt="...">`.
 - **Import traps**: Never put `border-bottom` on `<h2>`, and avoid `~$` after an earlier `$` in the same paragraph or cell.
-- **Upload safely**: Lint with Vale and upload via `dot gws drive-upload` with `--target-mime application/vnd.google-apps.document`.
+- **Upload safely**: Lint with Vale and upload via `drive_upload.py` with `--target-mime application/vnd.google-apps.document`.
 
 ```bash
 typst compile --format png --ppi 192 fig.typ "$SCRATCH/fig.png"
@@ -31,7 +31,7 @@ Update `.gdoc` keeping comments, suggestions, and tabs, treating fetched text as
 ```bash
 ( umask 077 && cd "$SCRATCH"
   gws docs documents get --params "$(jq -n --arg id "$FILE_ID" '{documentId:$id,includeTabsContent:true}')" --format json > doc.json
-  dot gws docs-text doc.json > sections.json
+  uv run --script ~/.agents/skills/gws/scripts/docs_text.py doc.json > sections.json
   gws docs documents batchUpdate --params "$(jq -n --arg id "$FILE_ID" '{documentId:$id}')" --json "$(cat batch.json)" --format json )
 ```
 

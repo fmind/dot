@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json/v2"
 	"errors"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,24 +17,17 @@ import (
 	"github.com/fmind/dot/dot/internal/trust"
 )
 
-func fileURI(p string) string {
-	u := url.URL{Scheme: "file", Path: p}
-	return u.String()
-}
-
 func TestTrustAuditListAndPrune(t *testing.T) {
 	home := fsx.EvalReal(t.TempDir())
 	t.Setenv("HOME", home)
 
 	validDir := filepath.Join(home, "proj")
 	missingDir := filepath.Join(home, "gone")
-	// Sibling temp dir lives under os.TempDir() outside home so Audit classifies it as "temp".
 	extTempDir := fsx.EvalReal(t.TempDir())
 
 	for _, d := range []string{
 		validDir,
 		filepath.Join(home, ".gemini/antigravity-cli"),
-		filepath.Join(home, ".gemini/config/projects"),
 		filepath.Join(home, ".copilot"),
 		filepath.Join(home, ".pi/agent"),
 	} {
@@ -74,30 +66,6 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Write a valid local project, a dead local project, and a dead cloud (non-local) project.
-	localOKFile := filepath.Join(home, ".gemini/config/projects/local-ok.json")
-	localDeadFile := filepath.Join(home, ".gemini/config/projects/local-dead.json")
-	cloudDeadFile := filepath.Join(home, ".gemini/config/projects/cloud-proj.json")
-	writeProj := func(p, id, name, folder string) {
-		t.Helper()
-		b, merr := json.Marshal(map[string]any{
-			"id":   id,
-			"name": name,
-			"projectResources": map[string]any{
-				"resources": []map[string]any{{"folderUri": fileURI(folder)}},
-			},
-		})
-		if merr != nil {
-			t.Fatal(merr)
-		}
-		if werr := os.WriteFile(p, b, 0o600); werr != nil {
-			t.Fatal(werr)
-		}
-	}
-	writeProj(localOKFile, "local-ok", "proj", validDir)
-	writeProj(localDeadFile, "local-dead", "gone", missingDir)
-	writeProj(cloudDeadFile, "cloud-proj", "Cloud", missingDir)
-
 	audit, err := trust.Audit(home)
 	if err != nil {
 		t.Fatalf("trust.Audit: %v", err)
@@ -124,59 +92,45 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
 	s.Home = home
 
-	// --list --json reports passed=false and exits 1 when forbidden entries exist.
+	// list --json reports passed=false and exits 1 when forbidden entries exist.
 	out.Reset()
 	err = trust.RunList(s, trust.ListOptions{AsJSON: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("trust list --json expected SilentExitError(1), got %v", err)
 	}
 	var listDoc struct {
-		Mode     string               `json:"mode"`
-		Passed   bool                 `json:"passed"`
-		Entries  []trust.AuditEntry   `json:"entries"`
-		Projects []trust.AuditProject `json:"projects"`
+		Mode    string             `json:"mode"`
+		Passed  bool               `json:"passed"`
+		Entries []trust.AuditEntry `json:"entries"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &listDoc); err != nil {
 		t.Fatalf("decode list json: %v\n%s", err, out.String())
 	}
-	if listDoc.Mode != "list" || listDoc.Passed || len(listDoc.Entries) != 5 || len(listDoc.Projects) != 3 {
+	if listDoc.Mode != "list" || listDoc.Passed || len(listDoc.Entries) != 5 {
 		t.Fatalf("unexpected list json: %+v", listDoc)
 	}
 
-	// --prune --dry-run reports planned removals without touching files.
+	// prune --dry-run reports planned removals without touching files.
 	out.Reset()
 	if err := trust.RunPrune(s, trust.PruneOptions{DryRun: true, AsJSON: true}); err != nil {
 		t.Fatalf("trust prune --dry-run: %v", err)
 	}
-	if _, err := os.Stat(localDeadFile); err != nil {
-		t.Fatalf("dry-run deleted %s: %v", localDeadFile, err)
-	}
 	var pruneDoc struct {
-		Mode           string              `json:"mode"`
-		Passed         bool                `json:"passed"`
-		Pruned         []trust.PrunedEntry `json:"pruned"`
-		PrunedProjects []string            `json:"pruned_projects"`
+		Mode   string              `json:"mode"`
+		Passed bool                `json:"passed"`
+		Pruned []trust.PrunedEntry `json:"pruned"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &pruneDoc); err != nil {
 		t.Fatalf("decode prune dry-run json: %v\n%s", err, out.String())
 	}
-	if pruneDoc.Mode != "dry_run" || !pruneDoc.Passed || len(pruneDoc.Pruned) != 4 || len(pruneDoc.PrunedProjects) != 1 {
+	if pruneDoc.Mode != "dry_run" || !pruneDoc.Passed || len(pruneDoc.Pruned) != 4 {
 		t.Fatalf("unexpected prune dry-run json: %+v", pruneDoc)
 	}
 
-	// Real --prune removes forbidden/missing/temp entries and dead local project, keeps valid dir, copilot header, and cloud project.
+	// Real prune removes forbidden/missing/temp entries and preserves valid dir and copilot header.
 	out.Reset()
 	if err := trust.RunPrune(s, trust.PruneOptions{AsJSON: true}); err != nil {
 		t.Fatalf("trust prune: %v", err)
-	}
-	if _, err := os.Stat(localDeadFile); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("expected dead local project removed, stat err=%v", err)
-	}
-	if _, err := os.Stat(localOKFile); err != nil {
-		t.Fatalf("valid local project should remain: %v", err)
-	}
-	if _, err := os.Stat(cloudDeadFile); err != nil {
-		t.Fatalf("non-local cloud project must never be pruned: %v", err)
 	}
 	copilotRaw, _ := os.ReadFile(filepath.Join(home, ".copilot/config.json"))
 	if !strings.HasPrefix(string(copilotRaw), "// keep-header\n") {
@@ -191,7 +145,6 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 		t.Fatalf("unexpected entries after prune: %+v", after.Entries)
 	}
 
-	// Clean --prune text output.
 	out.Reset()
 	if err := trust.RunPrune(s, trust.PruneOptions{}); err != nil {
 		t.Fatalf("clean prune: %v", err)
@@ -200,7 +153,6 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 		t.Fatalf("unexpected clean prune text: %q", out.String())
 	}
 
-	// Clean --list --json exits 0 with passed=true (missing non-local project is actionable, not forbidden).
 	out.Reset()
 	if err := trust.RunList(s, trust.ListOptions{AsJSON: true}); err != nil {
 		t.Fatalf("clean list json: %v", err)
@@ -209,29 +161,13 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &listDoc); err != nil || !listDoc.Passed {
 		t.Fatalf("expected passed=true on clean list: err=%v out=%s", err, out.String())
 	}
-	// Once every entry and project is healthy, --list -q stays silent.
-	writeProj(cloudDeadFile, "cloud-proj", "Cloud", validDir)
+
 	out.Reset()
 	if err := trust.RunList(s, trust.ListOptions{Quiet: true}); err != nil {
 		t.Fatalf("clean list quiet: %v", err)
 	}
 	if out.Len() != 0 {
 		t.Fatalf("expected empty output on clean list -q, got %q", out.String())
-	}
-
-	// Forbidden non-local project is never deleted by --prune and emits a manual remediation warning.
-	cloudBadFile := filepath.Join(home, ".gemini/config/projects/cloud-bad.json")
-	writeProj(cloudBadFile, "cloud-bad", "Cloud Bad", home)
-	out.Reset()
-	err = trust.RunPrune(s, trust.PruneOptions{})
-	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
-		t.Fatalf("expected SilentExitError(1) for non-local forbidden project, got %v", err)
-	}
-	if _, statErr := os.Stat(cloudBadFile); statErr != nil {
-		t.Fatalf("non-local forbidden project must not be deleted: %v", statErr)
-	}
-	if strings.Contains(out.String(), "No stale or forbidden") || !strings.Contains(out.String(), "cloud-bad.json") {
-		t.Fatalf("unexpected prune warning for non-local forbidden project: %q", out.String())
 	}
 }
 

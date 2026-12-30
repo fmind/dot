@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -15,19 +16,15 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/fsx"
-	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/yamlx"
 )
 
 const maxConfigBytes = 1024 * 1024
 
-var loginProviders = []string{"gcp", "github", "workspace"}
-
 var (
 	workspacePathRe = regexp.MustCompile(`^(?:~|(?:~/|/)\S(?:[^\r\n]*\S)?)$`)
 	gitHubOwnerRe   = regexp.MustCompile(`^[A-Za-z0-9](?:-?[A-Za-z0-9])*$`)
-	pathPatternRe   = regexp.MustCompile(`^(?:~/|/)\S(?:[^\r\n]*\S)?$`)
 	emailDomainRe   = regexp.MustCompile(`^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$`)
 )
 
@@ -36,40 +33,9 @@ type PullConfig struct {
 	Directories []string `json:"directories"`
 }
 
-// TrustConfig holds allowlisted GitHub owners and Antigravity Remote Control patterns.
+// TrustConfig holds allowlisted GitHub owners for `dot trust all`.
 type TrustConfig struct {
 	GitHubOwners []string `json:"github_owners"`
-	AgyProjects  []string `json:"agy_projects"`
-}
-
-// WorkspaceConfig holds extra Google Workspace OAuth scopes.
-type WorkspaceConfig struct {
-	ExtraScopes []string `json:"extra_scopes"`
-}
-
-// Scopes returns deduplicated bundled plus extra expanded Google Workspace scopes.
-func (w WorkspaceConfig) Scopes() []string {
-	seen := make(map[string]struct{}, len(policy.WorkspaceScopes)+len(w.ExtraScopes))
-	out := make([]string, 0, len(policy.WorkspaceScopes)+len(w.ExtraScopes))
-	add := func(s string) {
-		if _, ok := seen[s]; !ok {
-			seen[s] = struct{}{}
-			out = append(out, s)
-		}
-	}
-	for _, s := range policy.WorkspaceScopes {
-		add(s)
-	}
-	for _, s := range w.ExtraScopes {
-		add(policy.ExpandGoogleScope(s))
-	}
-	return out
-}
-
-// AuthConfig holds workstation authentication providers and Workspace overrides.
-type AuthConfig struct {
-	Login     []string        `json:"login"`
-	Workspace WorkspaceConfig `json:"workspace"`
 }
 
 // PrivacyConfig holds allowlisted, explicitly denied, and approved email domains for privacy checks.
@@ -79,41 +45,23 @@ type PrivacyConfig struct {
 	AllowedEmailDomains []string `json:"allowed_email_domains"`
 }
 
-// ReviewConfig holds default settings for `dot review`.
-type ReviewConfig struct {
-	Harness string `json:"harness"`
-	Model   string `json:"model"`
-	Effort  string `json:"effort"`
-	Timeout string `json:"timeout"`
-}
-
 // Config is the validated top-level dot.yaml configuration.
 type Config struct {
-	Auth    AuthConfig    `json:"auth"`
 	Pull    PullConfig    `json:"pull"`
 	Trust   TrustConfig   `json:"trust"`
 	Privacy PrivacyConfig `json:"privacy"`
-	Review  ReviewConfig  `json:"review"`
 }
 
 // Clone returns a copy of c with independent slice backing arrays.
 func (c Config) Clone() Config {
 	return Config{
-		Auth: AuthConfig{
-			Login:     slices.Clone(c.Auth.Login),
-			Workspace: WorkspaceConfig{ExtraScopes: slices.Clone(c.Auth.Workspace.ExtraScopes)},
-		},
-		Pull: PullConfig{Directories: slices.Clone(c.Pull.Directories)},
-		Trust: TrustConfig{
-			GitHubOwners: slices.Clone(c.Trust.GitHubOwners),
-			AgyProjects:  slices.Clone(c.Trust.AgyProjects),
-		},
+		Pull:  PullConfig{Directories: slices.Clone(c.Pull.Directories)},
+		Trust: TrustConfig{GitHubOwners: slices.Clone(c.Trust.GitHubOwners)},
 		Privacy: PrivacyConfig{
 			AllowedTokens:       slices.Clone(c.Privacy.AllowedTokens),
 			DenyTokens:          slices.Clone(c.Privacy.DenyTokens),
 			AllowedEmailDomains: slices.Clone(c.Privacy.AllowedEmailDomains),
 		},
-		Review: c.Review,
 	}
 }
 
@@ -153,25 +101,12 @@ func (e *ValidationError) Error() string {
 // Default returns built-in dot configuration defaults.
 func Default() Config {
 	return Config{
-		Auth: AuthConfig{
-			Login:     []string{"github", "gcp", "workspace"},
-			Workspace: WorkspaceConfig{ExtraScopes: []string{}},
-		},
-		Pull: PullConfig{Directories: []string{"~/fmind"}},
-		Trust: TrustConfig{
-			GitHubOwners: []string{"fmind"},
-			AgyProjects:  []string{"~/.local/share/chezmoi"},
-		},
+		Pull:  PullConfig{Directories: []string{"~/fmind"}},
+		Trust: TrustConfig{GitHubOwners: []string{"fmind"}},
 		Privacy: PrivacyConfig{
 			AllowedTokens:       []string{},
 			DenyTokens:          []string{},
 			AllowedEmailDomains: []string{"fmind.dev", "fmind.ai"},
-		},
-		Review: ReviewConfig{
-			Harness: DefaultReviewHarness,
-			Model:   DefaultReviewModel,
-			Effort:  DefaultReviewEffort,
-			Timeout: DefaultReviewTimeout,
 		},
 	}
 }
@@ -197,16 +132,6 @@ func filePathInHome(arg, home string) (string, bool, error) {
 	return fsx.ExpandPath(arg, home), false, nil
 }
 
-func checkNotExistConfig(resolved string, implicit bool, origErr error) error {
-	if _, lerr := os.Lstat(resolved); lerr == nil {
-		return fmt.Errorf("failed to read config file at %s: broken symlink", resolved)
-	}
-	if implicit {
-		return nil
-	}
-	return fmt.Errorf("failed to read config file at %s: %w", resolved, origErr)
-}
-
 func readConfigFile(resolved string, implicit bool) ([]byte, bool, error) {
 	data, err := fsx.ReadRegularFollowingSafe(resolved, "config file", maxConfigBytes)
 	if err != nil {
@@ -214,7 +139,12 @@ func readConfigFile(resolved string, implicit bool) ([]byte, bool, error) {
 			return nil, false, fmt.Errorf("failed to read config file at %s: exceeds maximum config size (1 MiB)", resolved)
 		}
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, false, checkNotExistConfig(resolved, implicit, err)
+			if _, lerr := os.Lstat(resolved); lerr == nil {
+				return nil, false, fmt.Errorf("failed to read config file at %s: broken symlink", resolved)
+			}
+			if implicit {
+				return nil, false, nil
+			}
 		}
 		return nil, false, fmt.Errorf("failed to read config file at %s: %w", resolved, err)
 	}
@@ -248,15 +178,9 @@ func LoadInHome(arg, home string) (LoadResult, error) {
 	return LoadResult{Path: resolved, Exists: true, Overrides: overrides, Config: cfg}, nil
 }
 
-func isYAMLNull(v *yaml.Node) bool {
-	return v.Kind == yaml.ScalarNode && v.Tag == "!!null"
-}
-
-func decodeStrictString(v *yaml.Node, path []string) (string, error) {
-	if v.Kind != yaml.ScalarNode || v.Tag != "!!str" {
-		return "", &ValidationError{Path: path, Reason: "must be a string"}
-	}
-	return v.Value, nil
+type fieldSpec struct {
+	list   *[]string
+	nested map[string]fieldSpec
 }
 
 func appendPath(base []string, segment string) []string {
@@ -272,19 +196,12 @@ func decodeStrictStringList(v *yaml.Node, path []string) ([]string, error) {
 	}
 	out := make([]string, len(v.Content))
 	for i, item := range v.Content {
-		s, err := decodeStrictString(item, appendPath(path, strconv.Itoa(i)))
-		if err != nil {
-			return nil, err
+		if item.Kind != yaml.ScalarNode || item.Tag != "!!str" {
+			return nil, &ValidationError{Path: appendPath(path, strconv.Itoa(i)), Reason: "must be a string"}
 		}
-		out[i] = s
+		out[i] = item.Value
 	}
 	return out, nil
-}
-
-type fieldSpec struct {
-	list   *[]string
-	str    *string
-	nested map[string]fieldSpec
 }
 
 func applySchema(node *yaml.Node, path []string, schema map[string]fieldSpec, overrides map[string]bool) error {
@@ -298,29 +215,21 @@ func applySchema(node *yaml.Node, path []string, schema map[string]fieldSpec, ov
 		if !ok {
 			return &ValidationError{Path: childPath, Reason: "unknown setting"}
 		}
-		if isYAMLNull(v) {
+		if v.Kind == yaml.ScalarNode && v.Tag == "!!null" {
 			continue
 		}
-		switch {
-		case spec.nested != nil:
+		if spec.nested != nil {
 			if err := applySchema(v, childPath, spec.nested, overrides); err != nil {
 				return err
 			}
-		case spec.list != nil:
-			items, err := decodeStrictStringList(v, childPath)
-			if err != nil {
-				return err
-			}
-			*spec.list = items
-			overrides[strings.Join(childPath, ".")] = true
-		case spec.str != nil:
-			s, err := decodeStrictString(v, childPath)
-			if err != nil {
-				return err
-			}
-			*spec.str = strings.TrimSpace(s)
-			overrides[strings.Join(childPath, ".")] = true
+			continue
 		}
+		items, err := decodeStrictStringList(v, childPath)
+		if err != nil {
+			return err
+		}
+		*spec.list = items
+		overrides[strings.Join(childPath, ".")] = true
 	}
 	return nil
 }
@@ -329,28 +238,18 @@ func parseConfigNode(node *yaml.Node) (Config, map[string]bool, error) {
 	cfg := Default()
 	overrides := make(map[string]bool)
 	schema := map[string]fieldSpec{
-		"auth": {nested: map[string]fieldSpec{
-			"login":     {list: &cfg.Auth.Login},
-			"workspace": {nested: map[string]fieldSpec{"extra_scopes": {list: &cfg.Auth.Workspace.ExtraScopes}}},
-		}},
 		"pull":  {nested: map[string]fieldSpec{"directories": {list: &cfg.Pull.Directories}}},
-		"trust": {nested: map[string]fieldSpec{"github_owners": {list: &cfg.Trust.GitHubOwners}, "agy_projects": {list: &cfg.Trust.AgyProjects}}},
+		"trust": {nested: map[string]fieldSpec{"github_owners": {list: &cfg.Trust.GitHubOwners}}},
 		"privacy": {nested: map[string]fieldSpec{
 			"allowed_tokens":        {list: &cfg.Privacy.AllowedTokens},
 			"deny_tokens":           {list: &cfg.Privacy.DenyTokens},
 			"allowed_email_domains": {list: &cfg.Privacy.AllowedEmailDomains},
 		}},
-		"review": {nested: map[string]fieldSpec{
-			"harness": {str: &cfg.Review.Harness},
-			"model":   {str: &cfg.Review.Model},
-			"effort":  {str: &cfg.Review.Effort},
-			"timeout": {str: &cfg.Review.Timeout},
-		}},
 	}
 	if err := applySchema(node, nil, schema, overrides); err != nil {
 		return cfg, nil, err
 	}
-	if err := validateConfig(&cfg, overrides); err != nil {
+	if err := validateConfig(&cfg); err != nil {
 		return cfg, nil, err
 	}
 	return cfg, overrides, nil
@@ -407,69 +306,11 @@ func validateEmailDomains(domains []string) error {
 	return nil
 }
 
-func validateReviewConfig(cfg *ReviewConfig, overrides map[string]bool) error {
-	cfg.Harness = strings.ToLower(strings.TrimSpace(cfg.Harness))
-	if !IsValidReviewHarness(cfg.Harness) {
-		return &ValidationError{Path: []string{"review", "harness"}, Reason: "must be one of agy, pi, copilot"}
-	}
-	isAgy := cfg.Harness == DefaultReviewHarness
-	if !isAgy {
-		if !overrides["review.model"] {
-			cfg.Model = ""
-		}
-		if !overrides["review.effort"] {
-			cfg.Effort = ""
-		}
-	}
-	if (isAgy || overrides["review.model"]) && !IsValidReviewModel(cfg.Model) {
-		return &ValidationError{Path: []string{"review", "model"}, Reason: "must be a non-empty model name without leading '-' or control characters"}
-	}
-	hasSuffix := cfg.Model != "" && HasModelEffortSuffix(cfg.Model)
-	if hasSuffix && overrides["review.effort"] {
-		return &ValidationError{Path: []string{"review", "effort"}, Reason: "cannot be set when review.model has an effort suffix"}
-	}
-	if hasSuffix && overrides["review.model"] && !overrides["review.effort"] {
-		cfg.Effort = ""
-	}
-	if cfg.Effort != "" && !IsValidReviewEffort(cfg.Effort) {
-		return &ValidationError{Path: []string{"review", "effort"}, Reason: "must be one of none, low, medium, high, xhigh, max"}
-	}
-	if (isAgy || overrides["review.effort"]) && cfg.Effort == "" && !hasSuffix {
-		return &ValidationError{Path: []string{"review", "effort"}, Reason: "must not be empty unless review.model has an effort suffix"}
-	}
-	canon, _, err := ParseReviewTimeout(cfg.Timeout)
-	if err != nil {
-		return &ValidationError{Path: []string{"review", "timeout"}, Reason: "must be a duration between 1s and 24h (e.g. 15m, 20m, 120s)"}
-	}
-	cfg.Timeout = canon
-	return nil
-}
-
-func validateConfig(cfg *Config, overrides map[string]bool) error {
-	if len(cfg.Auth.Login) == 0 {
-		return &ValidationError{Path: []string{"auth", "login"}, Reason: "must contain at least one provider"}
-	}
-	seenProviders := make(map[string]struct{}, len(cfg.Auth.Login))
-	for i, p := range cfg.Auth.Login {
-		ip := []string{"auth", "login", strconv.Itoa(i)}
-		if !slices.Contains(loginProviders, p) {
-			return &ValidationError{Path: ip, Reason: "must be one of " + strings.Join(loginProviders, ", ")}
-		}
-		if _, dup := seenProviders[p]; dup {
-			return &ValidationError{Path: ip, Reason: "duplicate provider"}
-		}
-		seenProviders[p] = struct{}{}
-	}
-	if err := validateWorkspaceScopes(cfg.Auth.Workspace); err != nil {
-		return err
-	}
+func validateConfig(cfg *Config) error {
 	if err := validatePatternList(cfg.Pull.Directories, []string{"pull", "directories"}, workspacePathRe, 0); err != nil {
 		return err
 	}
 	if err := validatePatternList(cfg.Trust.GitHubOwners, []string{"trust", "github_owners"}, gitHubOwnerRe, 39); err != nil {
-		return err
-	}
-	if err := validatePatternList(cfg.Trust.AgyProjects, []string{"trust", "agy_projects"}, pathPatternRe, 0); err != nil {
 		return err
 	}
 	if err := validatePrivacyTokens("allowed_tokens", cfg.Privacy.AllowedTokens, 1); err != nil {
@@ -478,39 +319,59 @@ func validateConfig(cfg *Config, overrides map[string]bool) error {
 	if err := validatePrivacyTokens("deny_tokens", cfg.Privacy.DenyTokens, 2); err != nil {
 		return err
 	}
-	if err := validateEmailDomains(cfg.Privacy.AllowedEmailDomains); err != nil {
-		return err
-	}
-	return validateReviewConfig(&cfg.Review, overrides)
+	return validateEmailDomains(cfg.Privacy.AllowedEmailDomains)
 }
 
-func validateWorkspaceScopes(ws WorkspaceConfig) error {
-	p := []string{"auth", "workspace", "extra_scopes"}
-	for i, s := range ws.ExtraScopes {
-		ip := appendPath(p, strconv.Itoa(i))
-		if s == "" {
-			return &ValidationError{Path: ip, Reason: "must not be empty"}
+// WriteReport renders effective configuration settings as deterministic JSON or plain text.
+func WriteReport(res LoadResult, w io.Writer, home string, colorMode report.ColorMode, asJSON bool) error {
+	source := "defaults"
+	if res.Exists {
+		source = "file"
+	}
+	if asJSON {
+		return report.WriteJSON(w, struct {
+			Path   string `json:"path"`
+			Source string `json:"source"`
+			Config Config `json:"config"`
+		}{
+			Path:   res.Path,
+			Source: source,
+			Config: res.Config,
+		})
+	}
+	fmtList := func(items []string) string {
+		if len(items) == 0 {
+			return "(none)"
 		}
-		if !policy.ScopeRe.MatchString(s) {
-			return &ValidationError{Path: ip, Reason: "does not match required format"}
+		return strings.Join(items, ", ")
+	}
+	origin := func(key string) string {
+		if res.Overrides[key] {
+			return "file"
 		}
-		exp := policy.ExpandGoogleScope(s)
-		if !policy.IsValidGoogleScope(exp) {
-			return &ValidationError{Path: ip, Reason: "contains an invalid Google OAuth scope"}
-		}
-		if _, forbidden := policy.WorkspaceForbiddenScopes[strings.ToLower(exp)]; forbidden {
-			names := slices.Sorted(maps.Keys(policy.WorkspaceForbiddenScopes))
-			return &ValidationError{
-				Path:   ip,
-				Reason: "contains a forbidden high-risk scope (" + strings.Join(names, ", ") + ")",
+		return "default"
+	}
+	rows := [][]string{
+		{"pull.directories", fmtList(res.Config.Pull.Directories), origin("pull.directories")},
+		{"trust.github_owners", fmtList(res.Config.Trust.GitHubOwners), origin("trust.github_owners")},
+		{"privacy.allowed_tokens", fmtList(res.Config.Privacy.AllowedTokens), origin("privacy.allowed_tokens")},
+		{"privacy.deny_tokens", fmtList(res.Config.Privacy.DenyTokens), origin("privacy.deny_tokens")},
+		{"privacy.allowed_email_domains", fmtList(res.Config.Privacy.AllowedEmailDomains), origin("privacy.allowed_email_domains")},
+	}
+	display := report.DisplayPathInHome(res.Path, home)
+	if _, err := fmt.Fprintf(w, "Config: %s (%s)\n", display, source); err != nil {
+		return err
+	}
+	return report.WriteTable(w, []string{"SETTING", "VALUE", "ORIGIN"}, rows, report.TableOptions{
+		ColorMode: colorMode,
+		CellStyle: func(_, c int, _ string) string {
+			if c == 0 {
+				return "bold"
 			}
-		}
-	}
-	if total := len(ws.Scopes()); total > policy.WorkspaceScopeLimit {
-		return &ValidationError{
-			Path:   p,
-			Reason: fmt.Sprintf("workspace scopes cannot exceed %d entries (%d)", policy.WorkspaceScopeLimit, total),
-		}
-	}
-	return nil
+			if c == 2 {
+				return "dim"
+			}
+			return ""
+		},
+	})
 }

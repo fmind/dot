@@ -1,17 +1,17 @@
 ---
 name: cli-and-requests
-description: "Local dot gws helpers, file-based request construction, and failure recovery."
+description: "Bundled gws helper scripts, file-based request construction, and failure recovery."
 ---
 
 # CLI Details, Helpers, and Request Recovery
 
-Central catalog of `dot gws` helpers, safe file-based request building, and failure recovery for [gws](https://github.com/googleworkspace/cli).
+Central catalog of bundled PEP 723 helper scripts, safe file-based request building, and failure recovery for [gws](https://github.com/googleworkspace/cli).
 
-## Local Helpers (`dot gws`)
+## Local Helpers (`scripts/`)
 
-- Run any helper with `--help` for flags and validation rules. Offline helpers do zero auth or network I/O.
-- `docs-text`: extracts readable document text across tabs and elements (keep raw JSON for index-based edits).
-- `drive-upload`: runs `gws` in an isolated `.env`-sentinel temp dir with dry-run, copy-protection, and read-back verification.
+- Run any helper with `uv run --script ~/.agents/skills/gws/scripts/<name>.py --help` for flags and validation rules.
+- [docs_text.py](../scripts/docs_text.py): extracts readable document text across tabs and elements offline (keep raw JSON for index-based edits).
+- [drive_upload.py](../scripts/drive_upload.py): runs `gws` in an isolated `.env`-sentinel temp dir with dry-run, copy-protection, and read-back verification.
 
 ## File-Based Requests
 

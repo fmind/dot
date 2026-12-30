@@ -1,9 +1,7 @@
-// Package buildinfo reads version and VCS build metadata for compiled dot binaries.
+// Package buildinfo resolves version metadata for compiled dot binaries.
 package buildinfo
 
 import (
-	"debug/buildinfo"
-	"fmt"
 	"regexp"
 	"runtime/debug"
 	"strings"
@@ -15,14 +13,6 @@ var versionRe = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]*$`)
 
 // Version embeds the release or tag version via -ldflags -X.
 var Version = ""
-
-// BinaryMeta summarizes stdlib build metadata extracted from a compiled Go binary.
-type BinaryMeta struct {
-	IsGoBinary    bool
-	ModuleVersion string
-	VCSRevision   string
-	VCSModified   bool
-}
 
 // ValidVersion reports whether v matches the allowed version syntax.
 func ValidVersion(v string) bool {
@@ -39,42 +29,4 @@ func EffectiveVersion() string {
 		return strings.TrimPrefix(info.Main.Version, "v")
 	}
 	return defaultVersion
-}
-
-// CurrentVCS returns the vcs.revision and vcs.modified settings embedded in the running binary.
-func CurrentVCS() (revision string, modified bool) {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "", false
-	}
-	return vcsFromSettings(info.Settings)
-}
-
-func vcsFromSettings(settings []debug.BuildSetting) (revision string, modified bool) {
-	for _, s := range settings {
-		switch s.Key {
-		case "vcs.revision":
-			revision = s.Value
-		case "vcs.modified":
-			modified = s.Value == "true"
-		}
-	}
-	return revision, modified
-}
-
-// ReadBinaryMeta reads Go module version and embedded VCS settings from binPath via stdlib debug/buildinfo.
-func ReadBinaryMeta(binPath string) (BinaryMeta, error) {
-	info, err := buildinfo.ReadFile(binPath)
-	if err != nil {
-		if strings.Contains(err.Error(), "unrecognized file format") || strings.Contains(err.Error(), "not a Go executable") {
-			return BinaryMeta{IsGoBinary: false}, nil
-		}
-		return BinaryMeta{}, fmt.Errorf("read build info %s: %w", binPath, err)
-	}
-	meta := BinaryMeta{IsGoBinary: true}
-	if info.Main.Version != "" && info.Main.Version != "(devel)" {
-		meta.ModuleVersion = strings.TrimPrefix(info.Main.Version, "v")
-	}
-	meta.VCSRevision, meta.VCSModified = vcsFromSettings(info.Settings)
-	return meta, nil
 }

@@ -9,7 +9,7 @@ Primary GCP agent framework beyond direct [google-genai](google-genai.md), using
 
 ## Go SDK (`google.golang.org/adk/v2`, Primary)
 
-- **Starter templates**: Copy [adk_go_main.go.template](../templates/adk_go_main.go.template) to `cmd/<slug>/main.go` and [adk_go_test.go.template](../templates/adk_go_test.go.template) to `cmd/<slug>/main_test.go`, layered onto [go/foundation](../../go/references/foundation/GUIDE.md).
+- **Go layout**: Place the ADK entrypoint in `cmd/<slug>/main.go` and offline `functiontool` tests in `cmd/<slug>/main_test.go`, layered onto [go/foundation](../../go/references/foundation/GUIDE.md).
 - **Inspect live APIs**: Check current Go ADK constructors and launchers with `go doc google.golang.org/adk/v2/...` before coding.
 - **Offline tool tests**: Unit-test every `functiontool` handler and env validation offline with zero network calls before running live sessions.
 - **Keep launcher separate**: Keep ADK's `full.NewLauncher()` separate from `urfave/cli/v3` so launcher subcommands and flags stay intact.

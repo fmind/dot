@@ -5,7 +5,7 @@ description: "Create or update native editable Google Slides via gws slides and 
 
 # Write Google Slides
 
-Build native editable 16:9 Google Slides via [gws](../../gws/SKILL.md) (`gws slides`) and `dot gws drive-upload`.
+Build native editable 16:9 Google Slides via [gws](../../gws/SKILL.md) (`gws slides`) and [drive_upload.py](../../gws/scripts/drive_upload.py).
 
 Follow [write](../SKILL.md#drafting--finalizing) and [humanize](../../humanize/SKILL.md) for voice and customer brand tokens (or `~/.agents/DESIGN.md`).
 
@@ -15,7 +15,7 @@ Follow [write](../SKILL.md#drafting--finalizing) and [humanize](../../humanize/S
 - Fetch `revisionId` and patch with `writeControl.requiredRevisionId`.
 - **Native Slides API**: Create via `presentations.create`, move to `<FOLDER_ID>`, delete the default slide, and apply `batchUpdate` (`--dry-run` first).
 - **Private local images (`.pptx` -> Slides)**: Build an editable `10 x 5.625 in` `.pptx` with `python-pptx`.
-- Import privately via `dot gws drive-upload`, and never expose Drive images on public URLs for `createImage`.
+- Import privately via `drive_upload.py`, and never expose Drive images on public URLs for `createImage`.
 
 ```python
 from pptx import Presentation
@@ -37,7 +37,7 @@ prs.slide_width, prs.slide_height = Inches(10), Inches(5.625)
 
 ```bash
 # Dry-run upload, then remove --dry-run once verified:
-dot gws drive-upload "$SCRATCH/deck.pptx" \
+uv run --script ~/.agents/skills/gws/scripts/drive_upload.py "$SCRATCH/deck.pptx" \
   --drive-folder "<FOLDER_ID>" --name "<Title>" \
   --target-mime application/vnd.google-apps.presentation --dry-run --json
 ```

@@ -222,9 +222,9 @@ description = "Run online audits: vuln, Trivy, workflows, themes, and links (net
 depends = ["vuln"]
 env.TRIVY_CONFIG = "skills/code-security/templates/trivy.yaml"
 env.TRIVY_NO_PROGRESS = "true"
-env.TRIVY_TF_VARS = "skills/infra/templates/opentofu/terraform.example.tfvars"
 run = [
   { parallel = [
+    "arbitre --online=strict --strict-exit",
     "go -C dot test -tags=online -count=1 -run ^TestOnline ./tests/...",
     "lychee .",
     "trivy --quiet fs .",
@@ -246,7 +246,6 @@ run = [
   "{{vars.repo_mise}} --locked install -y",
   "go -C dot get -u ./...",
   "go -C dot get -modfile=tools/govulncheck.mod -u tool",
-  "go -C dot get -modfile=tools/templ.mod -u tool",
   "go -C dot mod tidy",
   "go -C dot run ./cmd/dot-ops sync-global-lock --bump",
   "go -C dot run ./cmd/dot-ops sync-theme-pin",

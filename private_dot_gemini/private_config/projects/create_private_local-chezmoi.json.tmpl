@@ -1,0 +1,11 @@
+{
+  "id": "local-chezmoi",
+  "name": "chezmoi",
+  "projectResources": {
+    "resources": [
+      {
+        "folderUri": {{ printf "file://%s" .chezmoi.sourceDir | toJson }}
+      }
+    ]
+  }
+}

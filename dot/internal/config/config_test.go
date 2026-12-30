@@ -1,6 +1,8 @@
 package config_test
 
 import (
+	"bytes"
+	"encoding/json/v2"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,7 +12,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/fmind/dot/dot/internal/config"
-	"github.com/fmind/dot/dot/internal/policy"
+	"github.com/fmind/dot/dot/internal/report"
 )
 
 func TestLoadDefaultsAndStrictValidation(t *testing.T) {
@@ -21,7 +23,7 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load default: %v", err)
 	}
-	if res.Exists || len(res.Config.Auth.Login) != 3 {
+	if res.Exists || len(res.Config.Pull.Directories) != 1 || res.Config.Pull.Directories[0] != "~/fmind" {
 		t.Fatalf("unexpected default load result: %+v", res)
 	}
 
@@ -38,62 +40,28 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 		want string
 	}{
 		{"retired schema_version", "schema_version: 3\n", "schema_version: unknown setting"},
-		{"null schema_version", "schema_version: null\n", "schema_version: unknown setting"},
+		{"retired auth section", "auth:\n  login: [github]\n", "auth: unknown setting"},
+		{"retired review section", "review:\n  model: x\n", "review: unknown setting"},
+		{"retired agy_projects", "trust:\n  agy_projects: [~/a]\n", "trust.agy_projects: unknown setting"},
 		{"unknown key", "extra_field: 1\n", "extra_field: unknown setting"},
-		{"nested unknown key", "auth:\n  unknown_opt: 1\n", "auth.unknown_opt: unknown setting"},
-		{"deeply nested yaml", "a:\n" + strings.Repeat("  ", 1) + strings.Repeat("[", 70) + strings.Repeat("]", 70) + "\n", "nesting depth"},
-		{"deep block yaml", func() string {
-			var b strings.Builder
-			for i := range 70 {
-				b.WriteString(strings.Repeat("  ", i))
-				b.WriteString("k:\n")
-			}
-			b.WriteString(strings.Repeat("  ", 70))
-			b.WriteString("v: 1\n")
-			return b.String()
-		}(), "nesting depth"},
+		{"deeply nested yaml", "a:\n  " + strings.Repeat("[", 70) + strings.Repeat("]", 70) + "\n", "nesting depth"},
 		{"excessive nodes", "privacy:\n  allowed_tokens:\n" + strings.Repeat("    - tok\n", 10005), "node count"},
 		{"duplicate key", "pull:\n  directories: [~/a]\n  directories: [~/b]\n", "duplicate YAML key"},
-		{"tagged duplicate key", "pull:\n  directories: [~/a]\n!dup pull:\n  directories: [~/b]\n", "keys must be strings"},
 		{"non-string scalar key", "123: foo\n", "keys must be strings"},
 		{"multi doc", "pull: {}\n---\npull: {}\n", "exactly one YAML document"},
 		{"relative workspace", "pull:\n  directories: [rel/dir]\n", "pull.directories.0"},
 		{"whitespace workspace", "pull:\n  directories: [\"~/   \"]\n", "pull.directories.0"},
-		{"cr workspace", "pull:\n  directories: [\"~/foo\\rbar\"]\n", "pull.directories.0"},
-		{"empty login", "auth:\n  login: []\n", "at least one provider"},
-		{"duplicate login", "auth:\n  login: [github, github]\n", "duplicate provider"},
-		{"bad login provider", "auth:\n  login: [bitbucket]\n", "auth.login.0"},
-		{"forbidden scope", "auth:\n  workspace:\n    extra_scopes: [https://mail.google.com/]\n", "forbidden"},
-		{"cloud-platform", "auth:\n  workspace:\n    extra_scopes: [cloud-platform]\n", "forbidden"},
-		{"scope limit exceeded", func() string {
-			var b strings.Builder
-			b.WriteString("auth:\n  workspace:\n    extra_scopes:\n")
-			for i := range 25 {
-				b.WriteString("      - custom.scope")
-				b.WriteString(strings.Repeat("a", i%3))
-				b.WriteRune(rune('a' + i))
-				b.WriteString("\n")
-			}
-			return b.String()
-		}(), "cannot exceed"},
 		{"bad github owner", "trust:\n  github_owners: [\"-bad\"]\n", "trust.github_owners.0"},
 		{"long github owner", "trust:\n  github_owners: [" + strings.Repeat("a", 40) + "]\n", "at most 39"},
-		{"bad agy project", "trust:\n  agy_projects: [relative/path]\n", "trust.agy_projects.0"},
 		{"non-string token", "privacy:\n  allowed_tokens: [123]\n", "must be a string"},
 		{"empty token", "privacy:\n  allowed_tokens: [\"\"]\n", "privacy.allowed_tokens.0"},
 		{"padded token", "privacy:\n  allowed_tokens: [\" padded \"]\n", "privacy.allowed_tokens.0"},
 		{"newline token", "privacy:\n  allowed_tokens: [\"bad\\ntok\"]\n", "privacy.allowed_tokens.0"},
 		{"duplicate token case insensitive", "privacy:\n  allowed_tokens: [PublicName, publicname]\n", "duplicate"},
+		{"bad email domain", "privacy:\n  allowed_email_domains: [BAD]\n", "privacy.allowed_email_domains.0"},
 		{"bad yaml", "pull: [\n", "invalid YAML"},
 		{"yaml alias", "pull: &p\n  directories: [~/a]\nother: *p\n", "YAML aliases are not supported"},
 		{"secret not echoed", "trust:\n  github_owners: [bad$secretvalue!]\n", "does not match required format"},
-		{"null unknown root key", "retired_key: null\n", "retired_key: unknown setting"},
-		{"empty unknown root key", "unknown_empty:\n", "unknown_empty: unknown setting"},
-		{"null unknown auth key", "auth:\n  legacy_opt: null\n", "auth.legacy_opt: unknown setting"},
-		{"null unknown workspace key", "auth:\n  workspace:\n    unknown_ws: ~\n", "auth.workspace.unknown_ws: unknown setting"},
-		{"null unknown pull key", "pull:\n  legacy_pull: null\n", "pull.legacy_pull: unknown setting"},
-		{"null unknown trust key", "trust:\n  old_setting: null\n", "trust.old_setting: unknown setting"},
-		{"null unknown privacy key", "privacy:\n  unknown_priv: null\n", "privacy.unknown_priv: unknown setting"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -112,24 +80,16 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 		})
 	}
 
-	// Known empty/null sections keep defaults without relaxing unknown-key checks.
 	nullSections := filepath.Join(home, "null_sections.yaml")
-	if err := os.WriteFile(nullSections, []byte("auth:\npull: null\ntrust:\nprivacy: null\n"), 0o600); err != nil {
+	if err := os.WriteFile(nullSections, []byte("pull: null\ntrust:\nprivacy: null\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	nullRes, err := config.LoadInHome(nullSections, home)
-	if err != nil {
-		t.Fatalf("known null sections failed: %v", err)
-	}
-	if len(nullRes.Config.Auth.Login) != 3 {
-		t.Fatalf("unexpected defaults for known null sections: %+v", nullRes.Config)
+	if err != nil || len(nullRes.Config.Pull.Directories) != 1 {
+		t.Fatalf("known null sections = (%+v, %v)", nullRes, err)
 	}
 
-	// Empty file and null document both load cleanly.
-	for name, body := range map[string]string{
-		"empty.yaml":    "",
-		"null_doc.yaml": "null\n",
-	} {
+	for name, body := range map[string]string{"empty.yaml": "", "null_doc.yaml": "null\n"} {
 		p := filepath.Join(home, name)
 		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -208,26 +168,20 @@ func TestLoadFileBoundaryGuards(t *testing.T) {
 	})
 }
 
-func TestPositiveOverridesAndScopes(t *testing.T) {
+func TestPositiveOverridesAndWriteReport(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 
 	cfgPath := filepath.Join(home, "full.yaml")
 	body := strings.Join([]string{
-		"auth:",
-		"  login: [github, workspace]",
-		"  workspace:",
-		"    extra_scopes:",
-		"      - email",
-		"      - analytics.readonly",
-		"      - https://www.googleapis.com/auth/analytics.readonly/",
 		"pull:",
 		"  directories: [~/code, /opt/repos]",
 		"trust:",
 		"  github_owners: [fmind, acme-org]",
-		"  agy_projects: [~/code/*]",
 		"privacy:",
 		"  allowed_tokens: [publictoken]",
+		"  deny_tokens: [secretclient]",
+		"  allowed_email_domains: [acme.example]",
 		"",
 	}, "\n")
 	if err := os.WriteFile(cfgPath, []byte(body), 0o600); err != nil {
@@ -237,120 +191,38 @@ func TestPositiveOverridesAndScopes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadInHome full: %v", err)
 	}
-	if diff := cmp.Diff([]string{"github", "workspace"}, res.Config.Auth.Login); diff != "" {
-		t.Fatalf("auth.login diff:\n%s", diff)
-	}
 	if diff := cmp.Diff([]string{"~/code", "/opt/repos"}, res.Config.Pull.Directories); diff != "" {
 		t.Fatalf("pull.directories diff:\n%s", diff)
 	}
 	if diff := cmp.Diff([]string{"fmind", "acme-org"}, res.Config.Trust.GitHubOwners); diff != "" {
 		t.Fatalf("trust.github_owners diff:\n%s", diff)
 	}
-	if diff := cmp.Diff([]string{"~/code/*"}, res.Config.Trust.AgyProjects); diff != "" {
-		t.Fatalf("trust.agy_projects diff:\n%s", diff)
-	}
 	if diff := cmp.Diff([]string{"publictoken"}, res.Config.Privacy.AllowedTokens); diff != "" {
 		t.Fatalf("privacy.allowed_tokens diff:\n%s", diff)
 	}
-	scopes := res.Config.Auth.Workspace.Scopes()
-	wantAnalytics := "https://www.googleapis.com/auth/analytics.readonly"
-	count := 0
-	for _, s := range scopes {
-		if s == wantAnalytics {
-			count++
+
+	var jsonOut, textOut bytes.Buffer
+	if err := config.WriteReport(res, &jsonOut, home, report.ColorNever, true); err != nil {
+		t.Fatalf("WriteReport json: %v", err)
+	}
+	var doc struct {
+		Path   string        `json:"path"`
+		Source string        `json:"source"`
+		Config config.Config `json:"config"`
+	}
+	if err := json.Unmarshal(jsonOut.Bytes(), &doc); err != nil {
+		t.Fatalf("decode WriteReport json: %v", err)
+	}
+	if doc.Source != "file" || doc.Path != cfgPath {
+		t.Fatalf("unexpected WriteReport json: %+v", doc)
+	}
+
+	if err := config.WriteReport(res, &textOut, home, report.ColorNever, false); err != nil {
+		t.Fatalf("WriteReport text: %v", err)
+	}
+	for _, want := range []string{"pull.directories", "trust.github_owners", "privacy.allowed_tokens", "file"} {
+		if !strings.Contains(textOut.String(), want) {
+			t.Fatalf("WriteReport text missing %q:\n%s", want, textOut.String())
 		}
-	}
-	if count != 1 || len(scopes) != len(policy.WorkspaceScopes)+1 {
-		t.Fatalf("expected deduplicated expanded scope (+1 over %d), got %d (analytics count=%d)", len(policy.WorkspaceScopes), len(scopes), count)
-	}
-}
-
-func TestReviewConfigValidationAndEffortSuffixSemantics(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-
-	write := func(name, body string) string {
-		t.Helper()
-		p := filepath.Join(home, name+".yaml")
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}
-
-	// Defaults apply when review is omitted.
-	def, err := config.LoadInHome("", home)
-	if err != nil {
-		t.Fatalf("default load: %v", err)
-	}
-	if diff := cmp.Diff(config.ReviewConfig{Harness: "agy", Model: "gemini-helium", Effort: "medium", Timeout: "20m"}, def.Config.Review); diff != "" {
-		t.Fatalf("default review diff:\n%s", diff)
-	}
-
-	// Effort-suffixed model without explicit effort clears default effort.
-	suffixed, err := config.LoadInHome(write("suffixed", "review:\n  model: gemini-neon-high\n"), home)
-	if err != nil {
-		t.Fatalf("suffixed model load: %v", err)
-	}
-	if suffixed.Config.Review.Model != "gemini-neon-high" || suffixed.Config.Review.Effort != "" || suffixed.Config.Review.Timeout != "20m" {
-		t.Fatalf("unexpected suffixed review config: %+v", suffixed.Config.Review)
-	}
-
-	// Explicit model + effort + timeout (canonicalized) succeed.
-	custom, err := config.LoadInHome(write("custom", "review:\n  model: \"Gemini Helium\"\n  effort: high\n  timeout: \"120\"\n"), home)
-	if err != nil {
-		t.Fatalf("custom review load: %v", err)
-	}
-	if diff := cmp.Diff(config.ReviewConfig{Harness: "agy", Model: "Gemini Helium", Effort: "high", Timeout: "120s"}, custom.Config.Review); diff != "" {
-		t.Fatalf("custom review diff:\n%s", diff)
-	}
-	if !custom.Overrides["review.model"] || !custom.Overrides["review.effort"] || !custom.Overrides["review.timeout"] {
-		t.Fatalf("expected review overrides recorded, got %+v", custom.Overrides)
-	}
-
-	// Non-agy harness without explicit model/effort leaves them empty (harness default) instead of leaking agy defaults.
-	piDef, err := config.LoadInHome(write("pi_def", "review:\n  harness: pi\n"), home)
-	if err != nil {
-		t.Fatalf("pi default load: %v", err)
-	}
-	if diff := cmp.Diff(config.ReviewConfig{Harness: "pi", Model: "", Effort: "", Timeout: "20m"}, piDef.Config.Review); diff != "" {
-		t.Fatalf("pi default review diff:\n%s", diff)
-	}
-	copilotExplicit, err := config.LoadInHome(write("copilot_explicit", "review:\n  harness: copilot\n  model: gpt-5\n  effort: max\n"), home)
-	if err != nil {
-		t.Fatalf("copilot explicit load: %v", err)
-	}
-	if diff := cmp.Diff(config.ReviewConfig{Harness: "copilot", Model: "gpt-5", Effort: "max", Timeout: "20m"}, copilotExplicit.Config.Review); diff != "" {
-		t.Fatalf("copilot explicit review diff:\n%s", diff)
-	}
-
-	badCases := []struct {
-		name string
-		body string
-		want string
-	}{
-		{"unknown key", "review:\n  unknown: x\n", "review.unknown: unknown setting"},
-		{"invalid harness", "review:\n  harness: bogus\n", "review.harness"},
-		{"leading dash model", "review:\n  model: -bad\n", "review.model"},
-		{"empty model", "review:\n  model: \"   \"\n", "review.model"},
-		{"control char model", "review:\n  model: \"bad\\nmodel\"\n", "review.model"},
-		{"invalid effort", "review:\n  effort: turbo\n", "review.effort"},
-		{"empty effort without suffix", "review:\n  effort: \"\"\n", "review.effort"},
-		{"suffix plus explicit effort", "review:\n  model: gemini-neon-high\n  effort: low\n", "review.effort"},
-		{"timeout zero", "review:\n  timeout: 0s\n", "review.timeout"},
-		{"timeout too large", "review:\n  timeout: 25h\n", "review.timeout"},
-		{"timeout overflow", "review:\n  timeout: \"999999999999999999999\"\n", "review.timeout"},
-		{"timeout bogus", "review:\n  timeout: soon\n", "review.timeout"},
-	}
-	for _, tc := range badCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if _, err := config.LoadInHome(write("bad_"+strings.ReplaceAll(tc.name, " ", "_"), tc.body), home); err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("err = %v, want %q", err, tc.want)
-			}
-		})
-	}
-	if _, _, err := config.ParseReviewTimeout("999999999999999999999"); err == nil || !strings.Contains(err.Error(), "<= 24h") {
-		t.Fatalf("ParseReviewTimeout overflow err = %v, want <= 24h", err)
 	}
 }

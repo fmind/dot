@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,20 +12,21 @@ import (
 	"strings"
 
 	"github.com/fmind/dot/dot/internal/fsx"
-	"github.com/fmind/dot/dot/internal/repocheck"
+	"github.com/fmind/dot/dot/internal/miseutil"
 )
 
 var (
-	pinInstallMiseRe   = regexp.MustCompile(`(?m)^(MINIMUM_MISE_VERSION=")([0-9.]+)(")$`)
-	pinTomlGoLineRe    = regexp.MustCompile(`^(go\s*=\s*")([^"]+)(")(.*)$`)
-	pinTomlPyLineRe    = regexp.MustCompile(`^(python\s*=\s*")([^"]+)(")(.*)$`)
-	pinTomlPyPIPyRe    = regexp.MustCompile(`^("pypi:[^"]+"\s*=\s*\{[^}\n]*\bpython\s*=\s*")([^"]+)(".*)$`)
-	pinGoModDirRe      = regexp.MustCompile(`(?m)^(go\s+)(\d+\.\d+)(?:\.\d+)?(\s*)$`)
-	pinPyScriptReqRe   = regexp.MustCompile(`(?m)^(# requires-python = ">=\s*)(\d+\.\d+)(".*)$`)
-	pinTomlPyVerLineRe = regexp.MustCompile(`^(python-version\s*=\s*")([^"]+)(")(.*)$`)
-	pinTomlSectionRe   = regexp.MustCompile(`^\s*\[([^\]]+)\]\s*$`)
-	pinWfStepStartRe   = regexp.MustCompile(`^\s*-\s+`)
-	pinWfMiseMinVerRe  = regexp.MustCompile(`^(\s+min_version:\s*")([^"]+)(")\s*$`)
+	pinInstallMiseRe    = regexp.MustCompile(`(?m)^(MINIMUM_MISE_VERSION=")([0-9.]+)(")$`)
+	pinInstallMiseSHARe = regexp.MustCompile(`(?m)^(MISE_INSTALLER_SHA256=")([0-9a-f]{64})(")$`)
+	pinTomlGoLineRe     = regexp.MustCompile(`^(go\s*=\s*")([^"]+)(")(.*)$`)
+	pinTomlPyLineRe     = regexp.MustCompile(`^(python\s*=\s*")([^"]+)(")(.*)$`)
+	pinTomlPyPIPyRe     = regexp.MustCompile(`^("pypi:[^"]+"\s*=\s*\{[^}\n]*\bpython\s*=\s*")([^"]+)(".*)$`)
+	pinGoModDirRe       = regexp.MustCompile(`(?m)^(go\s+)(\d+\.\d+)(?:\.\d+)?(\s*)$`)
+	pinPyScriptReqRe    = regexp.MustCompile(`(?m)^(# requires-python = ">=\s*)(\d+\.\d+)(".*)$`)
+	pinTomlPyVerLineRe  = regexp.MustCompile(`^(python-version\s*=\s*")([^"]+)(")(.*)$`)
+	pinTomlSectionRe    = regexp.MustCompile(`^\s*\[([^\]]+)\]\s*$`)
+	pinWfStepStartRe    = regexp.MustCompile(`^\s*-\s+`)
+	pinWfMiseMinVerRe   = regexp.MustCompile(`^(\s+min_version:\s*")([^"]+)(")\s*$`)
 )
 
 func replaceTOMLSectionPin(text, section string, re *regexp.Regexp, want string) string {
@@ -115,8 +118,35 @@ func writeRelIfChanged(root, rel, orig, updated string, changed *[]string) error
 	return nil
 }
 
-func syncPins(root string, out io.Writer) error {
-	pins, err := repocheck.LoadCanonicalPins(root)
+func miseInstallerURL(ver string) string {
+	return "https://github.com/jdx/mise/releases/download/v" + ver + "/install.sh"
+}
+
+func updateInstallMisePin(ctx context.Context, orig, wantMise string, fetchDigest func(context.Context, string) (string, error)) (string, error) {
+	m := pinInstallMiseRe.FindStringSubmatch(orig)
+	if len(m) < 3 {
+		return "", errors.New("install.sh: missing MINIMUM_MISE_VERSION")
+	}
+	if m[2] == wantMise {
+		return orig, nil
+	}
+	if !pinInstallMiseSHARe.MatchString(orig) {
+		return "", errors.New("install.sh: missing MISE_INSTALLER_SHA256")
+	}
+	digest, err := fetchDigest(ctx, miseInstallerURL(wantMise))
+	if err != nil {
+		return "", fmt.Errorf("fetch mise v%s installer SHA-256: %w", wantMise, err)
+	}
+	updated := replaceSingleRegexPin(orig, pinInstallMiseRe, wantMise)
+	return replaceSingleRegexPin(updated, pinInstallMiseSHARe, digest), nil
+}
+
+func syncPins(ctx context.Context, root string, out io.Writer) error {
+	return syncPinsWithFetcher(ctx, root, out, fetchSHA256)
+}
+
+func syncPinsWithFetcher(ctx context.Context, root string, out io.Writer, fetchDigest func(context.Context, string) (string, error)) error {
+	pins, err := miseutil.LoadCanonicalPins(root)
 	if err != nil {
 		return err
 	}
@@ -140,8 +170,11 @@ func syncPins(root string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := writeRelIfChanged(root, "install.sh", installOrig,
-		replaceSingleRegexPin(installOrig, pinInstallMiseRe, wantMise), &changed); err != nil {
+	installUpdated, err := updateInstallMisePin(ctx, installOrig, wantMise, fetchDigest)
+	if err != nil {
+		return err
+	}
+	if err := writeRelIfChanged(root, "install.sh", installOrig, installUpdated, &changed); err != nil {
 		return err
 	}
 
@@ -184,7 +217,8 @@ func syncPins(root string, out io.Writer) error {
 			return replaceTOMLSectionPin(s, "tools", pinTomlPyPIPyRe, wantPyMinor)
 		}},
 		{"dot/go.mod", func(s string) string { return replaceSingleRegexPin(s, pinGoModDirRe, wantGoMinor) }},
-		{"skills/python/templates/script.py", func(s string) string { return replaceSingleRegexPin(s, pinPyScriptReqRe, wantPyMinor) }},
+		{"skills/gws/scripts/docs_text.py", func(s string) string { return replaceSingleRegexPin(s, pinPyScriptReqRe, wantPyMinor) }},
+		{"skills/gws/scripts/drive_upload.py", func(s string) string { return replaceSingleRegexPin(s, pinPyScriptReqRe, wantPyMinor) }},
 	} {
 		orig, rerr := readRel(edit.rel)
 		if rerr != nil {

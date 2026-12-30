@@ -44,7 +44,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		if len(args) != 1 {
 			return errors.New("usage: dot-ops sync-pins")
 		}
-		return syncPins(root, out)
+		return syncPins(ctx, root, out)
 	case "sync-global-lock":
 		bump := false
 		switch len(args) {

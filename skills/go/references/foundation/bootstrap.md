@@ -20,16 +20,16 @@ go mod edit -go="$(go env GOVERSION | sed -E 's/^go([0-9]+\.[0-9]+).*/\1/')"
 
 **Lean / Solo tier** (private tools, scripts, small CLIs):
 
-| Target              | Template                                                               |
-| :------------------ | :--------------------------------------------------------------------- |
-| `mise.toml`         | [mise-lean.toml](../../templates/mise-lean.toml)                       |
-| `.golangci.yml`     | [golangci.yml](../../templates/golangci.yml)                           |
-| `.betterleaks.toml` | [betterleaks.toml](../../../code-security/templates/betterleaks.toml)  |
-| `.gitignore`        | [gitignore](../../templates/gitignore)                                 |
-| `README.md`         | [README.md](../../../docs/templates/README.md)                         |
-| `LICENSE`           | [bootstrap licenses](../../../github/references/bootstrap.md#licenses) |
+| Target              | Source                                                                                   |
+| :------------------ | :--------------------------------------------------------------------------------------- |
+| `mise.toml`         | [repo-core.toml](../../../mise/templates/repo-core.toml) + Go delta (drop CI/hook tasks) |
+| `.golangci.yml`     | [golangci.yml](../../templates/golangci.yml)                                             |
+| `.betterleaks.toml` | [betterleaks.toml](../../../code-security/templates/betterleaks.toml)                    |
+| `.gitignore`        | [gitignore](../../templates/gitignore)                                                   |
+| `README.md`         | [README standard](../../../docs/references/repository/docs.md#readme-standard)           |
+| `LICENSE`           | [bootstrap licenses](../../../github/references/bootstrap.md#licenses)                   |
 
-**Standard tier** (replace `mise-lean.toml` with [mise.toml](../../templates/mise.toml) and add):
+**Standard tier** (keep all [repo-core.toml](../../../mise/templates/repo-core.toml) tasks + Go delta below, and add):
 
 | Target         | Template                                                                                                                                                                                                                                         |
 | :------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -37,10 +37,36 @@ go mod edit -go="$(go env GOVERSION | sed -E 's/^go([0-9]+\.[0-9]+).*/\1/')"
 | `dprint.jsonc` | [dprint.jsonc.template](../../../mise/templates/dprint.jsonc.template)                                                                                                                                                                           |
 | `lychee.toml`  | [lychee.toml](../../../mise/templates/lychee.toml)                                                                                                                                                                                               |
 | `.ignore`      | [ignore](../../templates/ignore)                                                                                                                                                                                                                 |
-| `AGENTS.md`    | [AGENTS.md.template](../../templates/AGENTS.md.template)                                                                                                                                                                                         |
+| `AGENTS.md`    | [AGENTS.md.template](../../../agent-harnesses/templates/AGENTS.md.template)                                                                                                                                                                      |
 | `.github/`     | [ci-go.yml](../../../github/templates/workflows/ci-go.yml), [security.yml](../../../github/templates/workflows/security.yml), [arbitre.yaml](../../../github/templates/arbitre.yaml), [dependabot.yml](../../../github/templates/dependabot.yml) |
 
-Add `goreleaser` and `gh` to `mise.toml` when shipping released binaries. Create the isolated `govulncheck` tool module on Standard repos:
+Go delta on top of [repo-core.toml](../../../mise/templates/repo-core.toml) (add `goreleaser` and `gh` when shipping released binaries, and `golangci-lint fmt` / `go mod tidy -diff` / `go mod verify` / `golangci-lint` steps into `format` and `check`):
+
+```toml
+[env]
+GOTOOLCHAIN = "local"
+
+[tools]
+go = "latest"
+golangci-lint = "latest"
+
+[tasks.all]
+depends = ["check", "test"]
+run = [{ task = "build" }]
+
+[tasks.build]
+env = { CGO_ENABLED = "0" }
+run = "go build -trimpath ./..."
+
+[tasks.test]
+env.TZ = "UTC"
+run = "go test -race -count=1 -shuffle=on -cover ./..."
+
+[tasks.vuln]
+run = "go tool -modfile=tools/govulncheck.mod govulncheck ./..."
+```
+
+Create the isolated `govulncheck` tool module on Standard repos:
 
 ```bash
 mkdir -p tools
@@ -48,14 +74,14 @@ go -C tools mod init <import_path>/tools/govulncheck && mv tools/go.mod tools/go
 go get -modfile=tools/govulncheck.mod -tool golang.org/x/vuln/cmd/govulncheck
 ```
 
-### 3. Copy app-profile sources
+### 3. Implement app-profile entrypoints
 
-- **Library**: [lib.go.template](../../templates/lib.go.template) and [lib_test.go.template](../../templates/lib_test.go.template) (public libs add `doc.go` and `Example*` tests).
-- **CLI**: [cli](../cli.md) (`templates/cli/{main.go,main_test.go}.template`).
-- **HTTP API**: [http-api](../http-api.md) (`templates/http-api/{main.go,server.go}.template`).
-- **Web UI (GOTH)**: [web-ui](../web-ui.md) (`templates/web-ui/*` + `templates/http-api/main.go.template`).
-- **Worker / Job**: [database-and-jobs](../database-and-jobs.md) (`templates/worker/main.go.template`).
-- **MCP / ADK / Release**: [mcp](../../../agent-frameworks/references/mcp.md), [google-adk](../../../agent-frameworks/references/google-adk.md), or [release](../release.md).
+- **Library**: Export focused types in the root package with table-driven tests (public libs add `doc.go` and `Example*` tests).
+- **CLI**: Follow [cli](../cli.md) (`cmd/<slug>/main.go` and black-box `main_test.go`).
+- **HTTP API**: Follow [http-api](../http-api.md) (`server.go` exporting `NewHandler` + `cmd/<slug>/main.go`).
+- **Web UI (GOTH)**: Follow [web-ui](../web-ui.md) (`templates/*.templ`, `assets/styles.css`, `server.go`).
+- **Worker / Job**: Follow [database-and-jobs](../database-and-jobs.md) (`--once` or polling worker with graceful drain).
+- **MCP / ADK / Release**: Follow [mcp](../../../agent-frameworks/references/mcp.md), [google-adk](../../../agent-frameworks/references/google-adk.md), or [release](../release.md).
 
 ### 4. Pin, lock, and verify
 

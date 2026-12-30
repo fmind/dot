@@ -15,10 +15,10 @@ Generic release rules live in [release guide](../../../skills/git-delivery/refer
 1. **Subreviews and tests**: Fan out read-only subreviews on large diffs and add regression tests for behavior fixes.
 1. **Sync and gate**: Align docs and skills with live `--help`, `mise tasks`, and JSON schemas, then run `mise run format && mise run all`.
 1. **Smoke-test checkout `dot`**: Check `--help` and run read-only smoke commands on `./dot/dist/dot` (use `go -C dot run ./cmd/dot` with `..` if skipping `build`).
-1. **Check workstation state**: Run `mise run diff && mise run doctor` (`STALE` on installed `dot` is expected before deploy). Stop here on qualification-only runs.
+1. **Check workstation state**: Run `mise run diff && mise run doctor`. Stop here on qualification-only runs.
 
 ```bash
-./dot/dist/dot config --json && ./dot/dist/dot doctor && ./dot/dist/dot doctor --headroom
+./dot/dist/dot config --json && ./dot/dist/dot doctor
 ./dot/dist/dot context --project . --check && ./dot/dist/dot privacy .
 ./dot/dist/dot status && ./dot/dist/dot trust list
 ```
@@ -38,7 +38,7 @@ gh run list --workflow cd.yml --branch vX.Y.Z
 gh run watch <run-id> --exit-status
 git ls-remote --exit-code --tags origin "refs/tags/vX.Y.Z" "refs/tags/vX.Y.Z^{}"
 gh release view vX.Y.Z
-mise run deploy && ~/.local/bin/dot --version && ~/.local/bin/dot config --check --json
+mise run deploy && ~/.local/bin/dot --version && ~/.local/bin/dot config --json
 ```
 
 ## Gotchas & Recovery

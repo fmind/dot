@@ -7,25 +7,18 @@ description: "Build FastAPI ASGI services with Granian/uvicorn, RFC 9457 errors,
 
 Default framework for Python web APIs with `granian[uvloop]` (preserve `uvicorn` on existing customer repos) layered on [foundation](foundation/GUIDE.md).
 
-## Bootstrap & Template Map
+## Bootstrap & Layout
 
 - Install `fastapi` directly instead of `fastapi[standard*]` bundles, keeping `granian[reload]` in `--dev` only so `watchfiles` never ships in production.
 - Declare direct imports (`pydantic`, `starlette`, `structlog`) explicitly in `pyproject.toml`.
-- Wire `<slug> = "<package>:main"`, and uncomment `[tasks.dev]` in [mise.toml](../templates/mise.toml) for local reload.
+- Wire `<slug> = "<package>:main"` with `create_app(config: Settings)` + `create_default_app()` factory in `src/<package>/__init__.py`, optional async SQLAlchemy lifespan + `/ready` (`503`) in `src/<package>/db.py`, and optional [compose.yaml](../../infra/templates/compose.yaml) for local Postgres.
+- Add a `[tasks.dev]` reload task (`uv run --locked granian --interface asgi --factory --reload <package>:create_default_app`), a 3-line `__main__.py` calling `main()`, and `.env.example` listing variable names only (`HOST`, `PORT`, `ENVIRONMENT`, `DATABASE_URL`).
 
 ```bash
 uv add fastapi 'granian[uvloop]' pydantic pydantic-settings starlette structlog
 uv add --dev 'granian[reload]' httpx2 anyio
 uv add --optional telemetry 'fastapi[opentelemetry]'  # only when exporting OTLP
 ```
-
-| Path                        | Template                                                  | Notes                                                       |
-| :-------------------------- | :-------------------------------------------------------- | :---------------------------------------------------------- |
-| `src/<package>/__init__.py` | [init.py.template](../templates/fastapi/init.py.template) | Closed CORS, security headers, RFC 9457, `/health`, Granian |
-| `src/<package>/db.py`       | [db.py.template](../templates/fastapi/db.py.template)     | Opt-in async SQLAlchemy engine, lifespan, `/ready` (`503`)  |
-| `compose.yaml`              | [compose.yaml](../../infra/templates/compose.yaml)        | Opt-in local Postgres with `pg_isready`                     |
-
-- Add a 3-line `__main__.py` calling `main()`, plus `.env.example` listing variable names only (`HOST`, `PORT`, `ENVIRONMENT`, `DATABASE_URL`).
 
 ## Contracts, Security, Logs & SSE
 
@@ -42,3 +35,28 @@ uv add --optional telemetry 'fastapi[opentelemetry]'  # only when exporting OTLP
 - **Integration DB tests**: Gate Docker `testcontainers` runs behind `-m integration --force-enable-socket`.
 - **No `from __future__ import annotations`**: Stringized annotations break closure-scoped `Annotated[Dep, Depends(...)]` in `create_app()`.
 - **HTML SSR**: Use `jinja2` (`autoescape=True, undefined=StrictUndefined`), per-request nonce CSP, and [tailwind](../../web-frontend/references/tailwind.md).
+
+Pure-ASGI security header middleware (never buffers streaming responses, paired with the same headers on the `500` handler):
+
+```python
+class SecurityHeadersMiddleware:
+    def __init__(self, app: ASGIApp, *, headers: Mapping[str, str]) -> None:
+        self._app = app
+        self._headers = tuple((k.encode("ascii"), v.encode("ascii")) for k, v in headers.items())
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                raw = list(message.get("headers", []))
+                present = {k.lower() for k, _ in raw}
+                raw.extend((k, v) for k, v in self._headers if k not in present)
+                await send({**message, "headers": raw})
+                return
+            await send(message)
+
+        await self._app(scope, receive, send_with_headers)
+```

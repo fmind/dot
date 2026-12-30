@@ -19,7 +19,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/fmind/dot/dot/internal/errs"
-	"github.com/fmind/dot/dot/internal/report"
 )
 
 const (
@@ -97,23 +96,10 @@ func LocalGitEnvVars() []string {
 	return append(LocalGitDirEnvVars(), "GIT_INDEX_FILE")
 }
 
-// InteractiveOptions configures an interactive subprocess execution.
-type InteractiveOptions struct {
-	Dir      string
-	Stdin    io.Reader
-	Stdout   io.Writer
-	Stderr   io.Writer
-	Env      map[string]string
-	UnsetEnv []string
-	ExactEnv bool
-}
-
 // Runner executes external commands with bounded lifetimes and clean teardown.
 type Runner interface {
 	Which(command string) (string, bool)
 	Run(ctx context.Context, args []string, opts RunOptions) (CommandResult, error)
-	Interactive(ctx context.Context, args []string, opts InteractiveOptions) (int, error)
-	RequiresTTY() bool
 }
 
 // OSRunner executes real subprocesses in isolated process groups.
@@ -124,9 +110,6 @@ type OSRunner struct {
 
 // NewOSRunner returns the default subprocess runner.
 func NewOSRunner() OSRunner { return OSRunner{} }
-
-// RequiresTTY reports that real interactive auth flows require a terminal.
-func (OSRunner) RequiresTTY() bool { return true }
 
 // Which resolves command on PATH.
 func (OSRunner) Which(command string) (string, bool) {
@@ -367,79 +350,6 @@ func formatExitFailure(name string, res CommandResult) string {
 		return msg + ": " + detail
 	}
 	return msg
-}
-
-// Interactive attaches a subprocess to the caller streams and returns its exit code.
-func (r OSRunner) Interactive(ctx context.Context, args []string, opts InteractiveOptions) (int, error) {
-	if len(args) == 0 {
-		return 1, errors.New("cannot run an empty command")
-	}
-	grace := r.grace()
-	stdin, stdout, stderr := opts.Stdin, opts.Stdout, opts.Stderr
-	if stdin == nil {
-		stdin = os.Stdin
-	}
-	if stdout == nil {
-		stdout = os.Stdout
-	}
-	if stderr == nil {
-		stderr = os.Stderr
-	}
-	detached := !report.IsReaderTTY(stdin) && !report.IsTTY(stdout) && !report.IsTTY(stderr)
-	//nolint:gosec // G204: central argv-only interactive wrapper with no shell interpolation.
-	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-	cmd.Dir = opts.Dir
-	cmd.Env = buildEnv(opts.Env, opts.UnsetEnv, opts.ExactEnv)
-	cmd.Stdin = stdin
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	cmd.WaitDelay = grace + 500*time.Millisecond
-	if detached {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		cmd.Cancel = func() error {
-			return signalProcessGroup(cmd, syscall.SIGTERM)
-		}
-	} else {
-		cmd.Cancel = func() error {
-			if cmd.Process == nil {
-				return os.ErrProcessDone
-			}
-			return cmd.Process.Signal(os.Interrupt)
-		}
-	}
-	if err := cmd.Start(); err != nil {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return 1, &errs.TimeoutError{Command: args[0], Err: context.DeadlineExceeded}
-		}
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return 130, context.Canceled
-		}
-		return 1, fmt.Errorf("failed to run %s: %w", args[0], err)
-	}
-	var stopWatcher func()
-	if detached {
-		_, stopWatcher = startProcessGroupWatcher(ctx, cmd.Process.Pid, grace, nil)
-	}
-	err := cmd.Wait()
-	if detached && errors.Is(err, exec.ErrWaitDelay) {
-		killProcessGroup(cmd)
-	}
-	if stopWatcher != nil {
-		stopWatcher()
-	}
-	if err == nil {
-		return 0, nil
-	}
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return 1, &errs.TimeoutError{Command: args[0], Err: context.DeadlineExceeded}
-	}
-	if errors.Is(ctx.Err(), context.Canceled) {
-		return 130, context.Canceled
-	}
-	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
-		return exitErr.ExitCode(), nil
-	}
-	return 1, fmt.Errorf("failed to run %s: %w", args[0], err)
 }
 
 func (r OSRunner) grace() time.Duration {

@@ -370,3 +370,204 @@ func TestFishEnvRepairsBrokenShellAndPreservesValidLoginShell(t *testing.T) {
 		t.Fatalf("preserved SHELL = %q, want /bin/sh", preserved.Stdout)
 	}
 }
+
+func TestFishLoginFunctionsRejectEnvOverridesAndValidateFlags(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	fnDir := filepath.Join(root, "dot_config/fish/functions")
+	tmp := t.TempDir()
+
+	for _, tc := range []struct {
+		name    string
+		cmd     string
+		env     []string
+		wantErr string
+	}{
+		{
+			name:    "github-env-token",
+			cmd:     "login-github --check",
+			env:     []string{"HOME=" + tmp, "PATH=/usr/bin:/bin", "GH_TOKEN=dummy"},
+			wantErr: "GH_TOKEN",
+		},
+		{
+			name:    "github-unknown-flag",
+			cmd:     "login-github --nope",
+			env:     []string{"HOME=" + tmp, "PATH=/usr/bin:/bin"},
+			wantErr: "unknown option",
+		},
+		{
+			name:    "gcp-env-credentials",
+			cmd:     "login-gcp --check",
+			env:     []string{"HOME=" + tmp, "PATH=/usr/bin:/bin", "GOOGLE_APPLICATION_CREDENTIALS=/tmp/sa.json"},
+			wantErr: "GOOGLE_APPLICATION_CREDENTIALS",
+		},
+		{
+			name:    "gcp-unknown-flag",
+			cmd:     "login-gcp --nope",
+			env:     []string{"HOME=" + tmp, "PATH=/usr/bin:/bin"},
+			wantErr: "unknown option",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			script := fmt.Sprintf("set -p fish_function_path %q; %s", fnDir, tc.cmd)
+			res := runFishNoCfg(t, script, fishOpts{env: tc.env, timeout: 10 * time.Second})
+			if res.ExitCode == 0 || !strings.Contains(res.Stderr, tc.wantErr) {
+				t.Fatalf("%s: exit=%d stderr=%q want substring %q", tc.name, res.ExitCode, res.Stderr, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestFishLoginGitHubBehavioralContracts(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	fnDir := filepath.Join(root, "dot_config/fish/functions")
+	jqBin := testkit.RequireNativeBinary(t, "jq")
+	allScopes := "gist, notifications, project, read:audit_log, read:discussion, read:enterprise, read:gpg_key, read:org, read:packages, read:public_key, read:ssh_signing_key, read:user, repo, user:email, workflow"
+
+	runCase := func(t *testing.T, statusJSON, cmd string) (testkit.Result, []string) {
+		t.Helper()
+		tmp := t.TempDir()
+		binDir := filepath.Join(tmp, "bin")
+		logFile := filepath.Join(tmp, "gh.log")
+		if err := os.MkdirAll(binDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(jqBin, filepath.Join(binDir, "jq")); err != nil {
+			t.Fatal(err)
+		}
+		ghStub := `#!/bin/sh
+if [ "$1" = "auth" ] && [ "$2" = "status" ]; then
+  printf '%s\n' "$FAKE_GH_STATUS"
+  exit 0
+fi
+printf '%s\n' "$*" >> "$FAKE_GH_LOG"
+exit 0
+`
+		testkit.WriteExecutable(t, filepath.Join(binDir, "gh"), ghStub, 0o755)
+		env := []string{
+			"HOME=" + tmp,
+			"PATH=" + binDir + ":/usr/bin:/bin",
+			"FAKE_GH_STATUS=" + statusJSON,
+			"FAKE_GH_LOG=" + logFile,
+		}
+		script := fmt.Sprintf("set -p fish_function_path %q; %s", fnDir, cmd)
+		res := runFishNoCfg(t, script, fishOpts{env: env, timeout: 10 * time.Second})
+		var calls []string
+		if data, err := os.ReadFile(logFile); err == nil {
+			calls = testkit.SplitLines(string(data))
+		}
+		return res, calls
+	}
+
+	t.Run("ready-check-passes", func(t *testing.T) {
+		t.Parallel()
+		status := fmt.Sprintf(`{"hosts":{"github.com":[{"login":"alice","active":true,"state":"success","scopes":%q}]}}`, allScopes)
+		res, calls := runCase(t, status, "login-github --check")
+		if res.ExitCode != 0 || !strings.Contains(res.Stdout, "github: ready (alice)") || len(calls) != 0 {
+			t.Fatalf("ready check = (%+v, calls=%v)", res, calls)
+		}
+	})
+
+	t.Run("expired-token-fails-check", func(t *testing.T) {
+		t.Parallel()
+		status := fmt.Sprintf(`{"hosts":{"github.com":[{"login":"alice","active":true,"state":"error","scopes":%q}]}}`, allScopes)
+		res, _ := runCase(t, status, "login-github --check")
+		if res.ExitCode != 1 {
+			t.Fatalf("expired token exit=%d, want 1 (stdout=%q stderr=%q)", res.ExitCode, res.Stdout, res.Stderr)
+		}
+	})
+
+	t.Run("forbidden-scope-fails-check", func(t *testing.T) {
+		t.Parallel()
+		status := fmt.Sprintf(`{"hosts":{"github.com":[{"login":"alice","active":true,"state":"success","scopes":%q}]}}`, allScopes+", admin:enterprise")
+		res, _ := runCase(t, status, "login-github --check")
+		if res.ExitCode != 1 {
+			t.Fatalf("forbidden scope exit=%d, want 1", res.ExitCode)
+		}
+	})
+
+	t.Run("fresh-login-runs-single-oauth-flow", func(t *testing.T) {
+		t.Parallel()
+		res, calls := runCase(t, `{"hosts":{"github.com":[]}}`, "login-github")
+		if res.ExitCode != 0 || len(calls) != 1 || !strings.HasPrefix(calls[0], "auth login ") {
+			t.Fatalf("fresh login = (exit=%d stderr=%q calls=%v), want single auth login", res.ExitCode, res.Stderr, calls)
+		}
+	})
+
+	t.Run("missing-scope-runs-single-refresh", func(t *testing.T) {
+		t.Parallel()
+		status := `{"hosts":{"github.com":[{"login":"alice","active":true,"state":"success","scopes":"repo"}]}}`
+		res, calls := runCase(t, status, "login-github")
+		if res.ExitCode != 0 || len(calls) != 1 || !strings.HasPrefix(calls[0], "auth refresh ") {
+			t.Fatalf("scope repair = (exit=%d stderr=%q calls=%v), want single auth refresh", res.ExitCode, res.Stderr, calls)
+		}
+	})
+}
+
+func TestFishLoginGCPBehavioralContracts(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	fnDir := filepath.Join(root, "dot_config/fish/functions")
+	jqBin := testkit.RequireNativeBinary(t, "jq")
+
+	runCase := func(t *testing.T, acct, adcContent string, cliOK, adcTokenOK bool) testkit.Result {
+		t.Helper()
+		tmp := t.TempDir()
+		binDir := filepath.Join(tmp, "bin")
+		gcloudDir := filepath.Join(tmp, ".config/gcloud")
+		if err := os.MkdirAll(binDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(gcloudDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(jqBin, filepath.Join(binDir, "jq")); err != nil {
+			t.Fatal(err)
+		}
+		if adcContent != "" {
+			if err := os.WriteFile(filepath.Join(gcloudDir, "application_default_credentials.json"), []byte(adcContent), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cliExit, adcExit := "1", "1"
+		if cliOK {
+			cliExit = "0"
+		}
+		if adcTokenOK {
+			adcExit = "0"
+		}
+		gcloudStub := `#!/bin/sh
+case "$*" in
+  "config get-value core/account --quiet") printf '%s\n' "$FAKE_ACCT"; exit 0 ;;
+  "auth print-access-token --quiet") exit "$FAKE_CLI_EXIT" ;;
+  "auth application-default print-access-token --quiet") exit "$FAKE_ADC_EXIT" ;;
+esac
+exit 1
+`
+		testkit.WriteExecutable(t, filepath.Join(binDir, "gcloud"), gcloudStub, 0o755)
+		env := []string{
+			"HOME=" + tmp,
+			"PATH=" + binDir + ":/usr/bin:/bin",
+			"FAKE_ACCT=" + acct,
+			"FAKE_CLI_EXIT=" + cliExit,
+			"FAKE_ADC_EXIT=" + adcExit,
+		}
+		script := fmt.Sprintf("set -p fish_function_path %q; login-gcp --check", fnDir)
+		return runFishNoCfg(t, script, fishOpts{env: env, timeout: 10 * time.Second})
+	}
+
+	if res := runCase(t, "alice@example.com", `{"type":"authorized_user"}`, true, true); res.ExitCode != 0 || !strings.Contains(res.Stdout, "gcp: ready") {
+		t.Fatalf("ready gcp check failed: %+v", res)
+	}
+	if res := runCase(t, "alice@example.com", `{corrupted-json`, true, true); res.ExitCode != 1 {
+		t.Fatalf("corrupted ADC JSON should fail check, got %+v", res)
+	}
+	if res := runCase(t, "bot@"+"example.gserviceaccount.com", `{"type":"authorized_user"}`, true, true); res.ExitCode != 1 {
+		t.Fatalf("service account should fail check, got %+v", res)
+	}
+	if res := runCase(t, "alice@example.com", "", true, true); res.ExitCode != 1 {
+		t.Fatalf("missing ADC file should fail check, got %+v", res)
+	}
+}

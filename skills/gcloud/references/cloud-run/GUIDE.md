@@ -13,7 +13,7 @@ Deploy Go and Python services via one `@sha256:` digest, private IAM, keyless WI
 
 ### 1. Bootstrap, pin tools, and validate locally
 
-- Run [bootstrap](bootstrap.md) once, using [service.yaml](../../templates/cloud-run/service.yaml) (`GOMEMLIMIT` ~80% for Go) or [opentofu](../../../infra/references/opentofu.md).
+- Run [bootstrap](bootstrap.md) once, using `gcloud run deploy` (`GOMEMLIMIT` ~80% for Go), a checked-in Knative `service.yaml` (`gcloud run services replace`), or [opentofu](../../../infra/references/opentofu.md).
 - Pin `trivy` in `mise.toml`, pass `mise run all`, and build/scan locally per [containerize](../../../infra/references/containerize.md).
 
 ### 2. Push, scan, and deploy privately

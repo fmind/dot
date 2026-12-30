@@ -42,7 +42,7 @@ mindmap
 - **Editor**: Neovim (LazyVim) styled consistently with [fmind/theme](https://github.com/fmind/theme).
 - **Terminal**: Ghostty, Zellij, and Fish tuned for keyboard speed and ultrawide layouts.
 - **Agents**: **Antigravity** (`agy`), **Copilot** (`copilot`), and **Pi** (`pi`) share one persona, [skill catalog](skills/), and reviewer suite.
-- **Automation**: `dot` handles health checks, multi-repo sync, provider logins, trust, privacy scans, and context budgets.
+- **Automation**: `dot` handles health checks, multi-repo sync, trust, privacy scans, and context budgets.
 - **Development**: Python (`uv`, Ruff, `ty`) and Go (`golangci-lint`) plus cloud CLIs, while projects pin their own stack tools.
 
 ## Prerequisites
@@ -89,15 +89,14 @@ Start or resume a Zellij session with `zellij attach --create main`.
 ### Commands
 
 ```bash
-dot --help                             # List commands
-dot check -q                           # Audit repositories for pin and baseline drift
-dot config                             # Show effective dot.yaml settings
-dot doctor                             # Check workstation health
-dot context --check                    # Check global and project context budgets
-dot privacy .                          # Scan files and commits for private emails or tokens
-dot review --mode code --model <model> # Run a headless code review (agy, pi, or copilot)
-dot status --fetch                     # Fetch remotes and show repo status
-dot pull                               # Fast-forward clean repos
+dot --help          # List commands
+dot config          # Show effective dot.yaml settings
+dot doctor          # Check workstation health
+dot context --check # Check global and project context budgets
+dot privacy .       # Scan files and commits for private emails or tokens
+dot status --fetch  # Fetch remotes and show repo status
+dot pull            # Fast-forward clean repos
+dot trust list      # List trusted workspaces across harnesses
 ```
 
 Always edit sources in `~/.local/share/chezmoi`, preview with `mise run diff`, and apply with `mise run apply`.
@@ -111,9 +110,9 @@ Use `dot --help` for exact flags and [Dot CLI guide](skills/dot-cli/SKILL.md) fo
 ### Credentials
 
 ```bash
-dot login                                    # Refresh configured provider logins
-dot login --check                            # Exit 1 if any configured provider needs login
-fnox exec --only MY_KEY -- cmd               # Inject one scoped secret for a single command
+login-github && login-gcp                 # Refresh GitHub and GCP ADC logins (or hl in Fish)
+login-github --check && login-gcp --check # Exit 1 if login or scopes need attention
+fnox exec --only MY_KEY -- cmd            # Inject one scoped secret for a single command
 ```
 
 Secrets are **never** exported at shell startup or committed to Git.

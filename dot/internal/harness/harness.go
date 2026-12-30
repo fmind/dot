@@ -18,18 +18,18 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/miseutil"
-	"github.com/fmind/dot/dot/internal/runctx"
 	"github.com/fmind/dot/dot/internal/runner"
 )
 
 const miseTimeout = 15 * time.Second
 
-func normalizeState(st *runctx.State) *runctx.State {
+func normalizeState(st *app.State) *app.State {
 	if st == nil {
-		st = runctx.New(false, nil, nil, os.Stderr)
+		st = app.New("", false, nil, nil, os.Stderr)
 	}
 	if st.Stderr == nil {
 		st.Stderr = os.Stderr
@@ -372,7 +372,7 @@ func applyMiseDeactivate(env map[string]string, script string) {
 	}
 }
 
-func deactivateMise(ctx context.Context, envMap map[string]string, cleanPath, miseBin, tool string, st *runctx.State) error {
+func deactivateMise(ctx context.Context, envMap map[string]string, cleanPath, miseBin, tool string, st *app.State) error {
 	if miseBin == "" {
 		return &errs.ExitError{Code: 127, Message: tool + ": mise is required to deactivate mise environment"}
 	}
@@ -409,7 +409,7 @@ func readMiseShimTarget(bin string) (string, bool) {
 	return target, true
 }
 
-func bypassMiseShim(ctx context.Context, envMap map[string]string, bin, cleanPath, shims, home, tool, cachedMiseBin string, st *runctx.State) (string, error) {
+func bypassMiseShim(ctx context.Context, envMap map[string]string, bin, cleanPath, shims, home, tool, cachedMiseBin string, st *app.State) (string, error) {
 	realBinDir := fsx.EvalRealAncestor(filepath.Dir(bin))
 	if realBinDir != fsx.EvalRealAncestor(shims) {
 		return bin, nil
@@ -451,7 +451,7 @@ func bypassMiseShim(ctx context.Context, envMap map[string]string, bin, cleanPat
 	return resolved, nil
 }
 
-func loadGlobalMiseEnv(ctx context.Context, envMap map[string]string, cleanPath, home, xdgConfig, miseBin string, st *runctx.State) (map[string]string, error) {
+func loadGlobalMiseEnv(ctx context.Context, envMap map[string]string, cleanPath, home, xdgConfig, miseBin string, st *app.State) (map[string]string, error) {
 	cfgDir := envMap["MISE_CONFIG_DIR"]
 	if cfgDir == "" {
 		cfgDir = filepath.Join(xdgConfig, "mise")
@@ -534,7 +534,7 @@ func applyHarnessDefaults(envMap map[string]string, cleanPath, xdgConfig, tool s
 }
 
 // Run prepares an isolated harness environment and replaces the current process with tool.
-func Run(ctx context.Context, tool string, args []string, st *runctx.State) error {
+func Run(ctx context.Context, tool string, args []string, st *app.State) error {
 	if tool == "" {
 		return errs.NewUsage("usage: dot harness TOOL [ARGS...]")
 	}

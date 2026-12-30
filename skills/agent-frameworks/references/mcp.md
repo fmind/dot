@@ -11,8 +11,7 @@ Build typed MCP tools, resources, prompts, and clients with `modelcontextprotoco
 
 ## Go SDK (`modelcontextprotocol/go-sdk`, Default)
 
-- **Stdio starter**: Copy [server.go.template](../templates/mcp/server.go.template) to `cmd/<slug>/main.go`.
-- **Protocol test starter**: Copy [test_protocol.go.template](../templates/mcp/test_protocol.go.template) to `cmd/<slug>/main_test.go`, tested in-memory via `mcp.NewInMemoryTransports()`.
+- **Stdio entrypoint and protocol tests**: Keep `cmd/<slug>/main.go` thin (`mcp.StdioTransport{}`), declare `mcp.ToolAnnotations`, and test in-memory via `mcp.NewInMemoryTransports()`.
 - **Keep domain logic in package**: For real servers, import `<import_path>` domain functions from `cmd/<slug>/main.go`.
 - **No shell completions**: Omit GoReleaser shell completions because MCP binaries have no `completion` command.
 - **Hosted Streamable HTTP**: Mount `mcp.NewStreamableHTTPHandler` at `/mcp` with `Stateless: true` and `JSONResponse: true`.
@@ -24,6 +23,19 @@ Build typed MCP tools, resources, prompts, and clients with `modelcontextprotoco
 - **Registry releases**: Verify version parity with `server.json` before keyless **MCP Registry** OIDC publishes.
 
 ```go
+mcp.AddTool(srv, &mcp.Tool{
+	Name:        "<package>_greet",
+	Description: "Return a greeting for a name.",
+	Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: new(false), OpenWorldHint: new(false)},
+}, handleGreet)
+
+// Offline protocol test: connect server and client over mcp.NewInMemoryTransports().
+ct, st := mcp.NewInMemoryTransports()
+ss, _ := srv.Connect(ctx, st, nil)
+cs, _ := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0.0.0"}, nil).Connect(ctx, ct, nil)
+defer ss.Close()
+defer cs.Close()
+
 handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
 	Stateless:    true,
 	JSONResponse: true,

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -328,7 +329,8 @@ func TestGoreleaserLDFlagsMatchBuildinfoVersion(t *testing.T) {
 	if modPath == "" {
 		t.Fatal("dot/go.mod missing module path")
 	}
-	if want, got := modPath+"/internal/buildinfo.Version", reflect.TypeFor[buildinfo.BinaryMeta]().PkgPath()+".Version"; got != want {
+	fnName := runtime.FuncForPC(reflect.ValueOf(buildinfo.EffectiveVersion).Pointer()).Name()
+	if want, got := modPath+"/internal/buildinfo.Version", strings.TrimSuffix(fnName, ".EffectiveVersion")+".Version"; got != want {
 		t.Fatalf("buildinfo version target = %q, want %q", got, want)
 	}
 	gr := testkit.ReadYAMLMap(t, filepath.Join(root, ".goreleaser.yaml"))

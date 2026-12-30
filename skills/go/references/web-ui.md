@@ -15,19 +15,22 @@ Build server-rendered HTML apps as one static Go binary using `templ`, vendored 
 - **Native HTML before JS**: Prefer `<dialog>`, Popover API, `<details>`, and CSS transitions.
 - **Asset layout**: Keep authored CSS in `assets/` and compiled/vendored output in `static/`.
 - **Large media**: Serve media-heavy trees via `os.OpenRoot("static")` and `http.ServeContent` instead of `//go:embed`.
-- **Templates to copy**:
-  - [server.go.template](../templates/web-ui/server.go.template) (`server.go`, exports `NewHandler(logger, version)` directly compatible with [http-api/main.go.template](../templates/http-api/main.go.template))
-  - [layout.templ.template](../templates/web-ui/layout.templ.template) (`templates/layout.templ`)
-  - [home.templ.template](../templates/web-ui/home.templ.template) (`templates/home.templ`)
-  - [styles.css](../templates/web-ui/styles.css) (`assets/styles.css`)
+- **File layout**: Keep `server.go` (exporting `NewHandler(logger, version)` for `cmd/<slug>/main.go`), `templates/layout.templ` + page `.templ` views, and `assets/styles.css`.
 
 ## Security & HTMX Rules
 
 - **CSRF and headers**: Wrap routes with `http.NewCrossOriginProtection()` and `COOP`/`CORP` `same-origin` per [web-frontend](../../web-frontend/SKILL.md).
 - **Strict nonce CSP**: Apply per-request CSP nonces via `templ.WithNonce` and `templ.GetNonce`.
-- **HTMX strict CSP**: Keep `htmx-config` (`allowEval: false`, `allowScriptTags: false`, `includeIndicatorStyles: false`, `inlineScriptNonce`).
-- **CSP template**: Preserve that meta config in [layout.templ.template](../templates/web-ui/layout.templ.template) so HTMX never violates nonce CSP.
+- **HTMX strict CSP**: Emit `htmx-config` in `templates/layout.templ` so HTMX respects per-request nonces and blocks inline eval.
 - **HTMX fragments**: Prefer `hx-swap="innerHTML"` or `outerHTML` and validate `hx-swap-oob` targets so partial responses stay minimal and predictable.
+
+```go
+func htmxConfigMeta(nonce string) string {
+	return fmt.Sprintf(`{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"inlineScriptNonce":%q}`, nonce)
+}
+// In templates/layout.templ <head>:
+// <meta name="htmx-config" content={ htmxConfigMeta(templ.GetNonce(ctx)) }/>
+```
 
 ## Workflow
 

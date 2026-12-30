@@ -5,8 +5,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -58,19 +56,16 @@ type folderReport struct {
 }
 
 type trustJSONReport struct {
-	Mode            string         `json:"mode"`
-	Passed          bool           `json:"passed"`
-	Harnesses       []string       `json:"harnesses"`
-	Folders         []folderReport `json:"folders"`
-	Projects        []string       `json:"projects,omitempty"`
-	MissingProjects []string       `json:"missing_projects,omitempty"`
-	Skipped         []string       `json:"skipped,omitempty"`
+	Mode      string         `json:"mode"`
+	Passed    bool           `json:"passed"`
+	Harnesses []string       `json:"harnesses"`
+	Folders   []folderReport `json:"folders"`
+	Skipped   []string       `json:"skipped,omitempty"`
 }
 
 type detectedHarnesses struct {
 	names  []string
 	stores []harnessStore
-	hasAgy bool
 }
 
 func resolveListOrPruneHome(s *app.State) (string, error) {
@@ -81,7 +76,7 @@ func resolveListOrPruneHome(s *app.State) (string, error) {
 	return fsx.EvalReal(rawHome), nil
 }
 
-// RunList lists existing harness trust entries and Antigravity projects.
+// RunList lists existing harness trust entries.
 func RunList(s *app.State, opts ListOptions) error {
 	home, err := resolveListOrPruneHome(s)
 	if err != nil {
@@ -90,7 +85,7 @@ func RunList(s *app.State, opts ListOptions) error {
 	return executeList(s, home, opts)
 }
 
-// RunPrune removes stale, temp, and local forbidden trust entries across harnesses.
+// RunPrune removes stale, temp, and forbidden trust entries across harnesses.
 func RunPrune(s *app.State, opts PruneOptions) error {
 	home, err := resolveListOrPruneHome(s)
 	if err != nil {
@@ -100,11 +95,10 @@ func RunPrune(s *app.State, opts PruneOptions) error {
 }
 
 type trustScope struct {
-	home        string
-	agyProjects []string
-	folders     []string
-	skipped     []string
-	detected    detectedHarnesses
+	home     string
+	folders  []string
+	skipped  []string
+	detected detectedHarnesses
 }
 
 func prepareTrustScope(ctx context.Context, s *app.State, targets []string) (trustScope, error) {
@@ -129,15 +123,14 @@ func prepareTrustScope(ctx context.Context, s *app.State, targets []string) (tru
 		return trustScope{}, err
 	}
 	return trustScope{
-		home:        home,
-		agyProjects: cfg.Trust.AgyProjects,
-		folders:     folders,
-		skipped:     skipped,
-		detected:    detected,
+		home:     home,
+		folders:  folders,
+		skipped:  skipped,
+		detected: detected,
 	}, nil
 }
 
-// RunApply registers folder trust and Antigravity projects across installed harnesses.
+// RunApply registers folder trust across installed harnesses.
 func RunApply(ctx context.Context, s *app.State, opts ApplyOptions) error {
 	scope, err := prepareTrustScope(ctx, s, opts.Targets)
 	if err != nil {
@@ -151,18 +144,18 @@ func RunApply(ctx context.Context, s *app.State, opts ApplyOptions) error {
 	if len(scope.detected.names) == 0 {
 		return writeNoHarnesses(s, mode, false, opts.AsJSON, opts.Quiet, scope.skipped, color)
 	}
-	addedByHarness, projects, err := applyHarnessTrust(scope.home, scope.folders, scope.agyProjects, scope.detected, !opts.DryRun)
+	addedByHarness, err := applyHarnessTrust(scope.home, scope.folders, scope.detected, !opts.DryRun)
 	if err != nil {
 		return err
 	}
 	folderReports := buildFolderReports(scope.folders, scope.detected.names, addedByHarness, opts.DryRun)
 	if opts.AsJSON {
-		return writeTrustApplyJSON(s.Stdout, mode, scope.detected.names, folderReports, projects, scope.skipped, opts.Quiet)
+		return writeTrustApplyJSON(s.Stdout, mode, scope.detected.names, folderReports, scope.skipped, opts.Quiet)
 	}
-	return printTrustReport(s.Stdout, scope.home, folderReports, projects, scope.skipped, opts.DryRun, opts.Quiet, color)
+	return printTrustReport(s.Stdout, scope.home, folderReports, scope.skipped, opts.DryRun, opts.Quiet, color)
 }
 
-// RunCheck verifies folder trust and Antigravity projects across installed harnesses.
+// RunCheck verifies folder trust across installed harnesses.
 func RunCheck(ctx context.Context, s *app.State, opts CheckOptions) error {
 	if slices.Contains(opts.Targets, "all") {
 		return errs.NewUsage("cannot combine check with 'all'")
@@ -174,7 +167,7 @@ func RunCheck(ctx context.Context, s *app.State, opts CheckOptions) error {
 	if len(scope.detected.names) == 0 {
 		return writeNoHarnesses(s, "check", true, opts.AsJSON, opts.Quiet, scope.skipped, s.UseColor(s.Stdout))
 	}
-	return executeCheck(s, scope.folders, scope.agyProjects, scope.detected, scope.home, opts)
+	return executeCheck(s, scope.folders, scope.detected, scope.home, opts)
 }
 
 func collectTrustTargets(ctx context.Context, s *app.State, targets []string, home string, forbidden map[string]struct{}, owners []string) (folders, skipped []string, err error) {
@@ -220,9 +213,6 @@ func detectHarnesses(home string) (detectedHarnesses, error) {
 		if ok {
 			d.stores = append(d.stores, store)
 			d.names = append(d.names, store.name)
-			if store.name == "agy" {
-				d.hasAgy = true
-			}
 		}
 	}
 	return d, nil
@@ -254,7 +244,7 @@ func writeNoHarnesses(s *app.State, mode string, check, asJSON, quiet bool, skip
 	return nil
 }
 
-func writeTrustApplyJSON(w io.Writer, mode string, harnesses []string, folderReports []folderReport, projects, skipped []string, quiet bool) error {
+func writeTrustApplyJSON(w io.Writer, mode string, harnesses []string, folderReports []folderReport, skipped []string, quiet bool) error {
 	shown := make([]folderReport, 0, len(folderReports))
 	for _, fr := range folderReports {
 		if quiet && fr.Status == "already_trusted" {
@@ -271,7 +261,6 @@ func writeTrustApplyJSON(w io.Writer, mode string, harnesses []string, folderRep
 		Passed:    true,
 		Harnesses: harnesses,
 		Folders:   shown,
-		Projects:  projects,
 		Skipped:   shownSkipped,
 	})
 }
@@ -292,28 +281,19 @@ func planHarnessFolders(home string, folders []string, d detectedHarnesses) (map
 	return byHarness, writes, nil
 }
 
-func applyHarnessTrust(home string, folders, agyProjects []string, d detectedHarnesses, write bool) (map[string]map[string]struct{}, []string, error) {
+func applyHarnessTrust(home string, folders []string, d detectedHarnesses, write bool) (map[string]map[string]struct{}, error) {
 	addedByHarness, writes, err := planHarnessFolders(home, folders, d)
 	if err != nil {
-		return nil, nil, err
-	}
-	var projects []string
-	if d.hasAgy {
-		var projWrites []plannedTrustWrite
-		projects, projWrites, err = planAgyProjects(folders, agyProjects, home)
-		if err != nil {
-			return nil, nil, err
-		}
-		writes = append(writes, projWrites...)
+		return nil, err
 	}
 	if write {
 		for _, pw := range writes {
 			if err := pw.apply(home); err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 		}
 	}
-	return addedByHarness, projects, nil
+	return addedByHarness, nil
 }
 
 func buildFolderReports(folders, harnesses []string, addedByHarness map[string]map[string]struct{}, dryRun bool) []folderReport {
@@ -337,7 +317,7 @@ func buildFolderReports(folders, harnesses []string, addedByHarness map[string]m
 	return folderReports
 }
 
-func printTrustReport(w io.Writer, home string, folderReports []folderReport, projects, skipped []string, dryRun, quiet, color bool) error {
+func printTrustReport(w io.Writer, home string, folderReports []folderReport, skipped []string, dryRun, quiet, color bool) error {
 	verb := "trusted in "
 	if dryRun {
 		verb = "would trust in "
@@ -354,16 +334,6 @@ func printTrustReport(w io.Writer, home string, folderReports []folderReport, pr
 			line = report.Style("✓", "dim", color) + " " + report.Style(display, "bold", color) + ": " + report.Style("already trusted", "dim", color) + "\n"
 		}
 		if _, err := io.WriteString(w, line); err != nil {
-			return err
-		}
-	}
-	projVerb := "added to agy Remote Control projects"
-	if dryRun {
-		projVerb = "would add to agy Remote Control projects"
-	}
-	for _, p := range projects {
-		display := report.DisplayPathInHome(p, home)
-		if _, err := io.WriteString(w, report.Style("+", "pass", color)+" "+report.Style(display, "bold", color)+": "+projVerb+"\n"); err != nil {
 			return err
 		}
 	}
@@ -398,7 +368,7 @@ func buildTrustReports(folders, harnesses []string, missingMap map[string]map[st
 	return shown, allOK
 }
 
-func writeTrustCheckText(s *app.State, home string, harnesses []string, shown []folderReport, missingProjects []string) error {
+func writeTrustCheckText(s *app.State, home string, harnesses []string, shown []folderReport) error {
 	color := s.UseColor(s.Stdout)
 	for _, fr := range shown {
 		display := report.DisplayPathInHome(fr.Path, home)
@@ -412,43 +382,25 @@ func writeTrustCheckText(s *app.State, home string, harnesses []string, shown []
 			return err
 		}
 	}
-	for _, p := range missingProjects {
-		display := report.DisplayPathInHome(p, home)
-		line := report.Style("-", "warn", color) + " " + report.Style(display, "bold", color) + ": not registered in agy Remote Control projects\n"
-		if _, err := io.WriteString(s.Stdout, line); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
-func executeCheck(s *app.State, folders, agyProjects []string, d detectedHarnesses, home string, opts CheckOptions) error {
+func executeCheck(s *app.State, folders []string, d detectedHarnesses, home string, opts CheckOptions) error {
 	missingMap, _, err := planHarnessFolders(home, folders, d)
 	if err != nil {
 		return err
 	}
-	var missingProjects []string
-	if d.hasAgy {
-		missingProjects, _, err = planAgyProjects(folders, agyProjects, home)
-		if err != nil {
-			return err
-		}
-	}
 	shown, allOK := buildTrustReports(folders, d.names, missingMap, opts.Quiet)
-	if len(missingProjects) > 0 {
-		allOK = false
-	}
 	if opts.AsJSON {
 		if err := report.WriteJSON(s.Stdout, trustJSONReport{
-			Mode:            "check",
-			Passed:          allOK,
-			Harnesses:       d.names,
-			Folders:         shown,
-			MissingProjects: missingProjects,
+			Mode:      "check",
+			Passed:    allOK,
+			Harnesses: d.names,
+			Folders:   shown,
 		}); err != nil {
 			return err
 		}
-	} else if err := writeTrustCheckText(s, home, d.names, shown, missingProjects); err != nil {
+	} else if err := writeTrustCheckText(s, home, d.names, shown); err != nil {
 		return err
 	}
 	if !allOK {
@@ -463,44 +415,4 @@ func toSet(items []string) map[string]struct{} {
 		out[i] = struct{}{}
 	}
 	return out
-}
-
-// fullMatch mirrors Python's Path.full_match semantics, supporting ** across path segments.
-func fullMatch(target, pattern string) bool {
-	tParts := splitClean(filepath.ToSlash(target))
-	pParts := splitClean(filepath.ToSlash(pattern))
-	return matchSegments(tParts, pParts)
-}
-
-func splitClean(p string) []string {
-	cleaned := path.Clean(p)
-	trimmed := strings.Trim(cleaned, "/")
-	if trimmed == "" {
-		return nil
-	}
-	return strings.Split(trimmed, "/")
-}
-
-func matchSegments(tParts, pParts []string) bool {
-	tLen, pLen := len(tParts), len(pParts)
-	// dp[j] tracks whether pParts[j:] matches tParts[i:] for the current i.
-	dp := make([]bool, pLen+1)
-	dp[pLen] = true
-	for j := pLen - 1; j >= 0 && pParts[j] == "**"; j-- {
-		dp[j] = true
-	}
-	for i := tLen - 1; i >= 0; i-- {
-		next := make([]bool, pLen+1)
-		for j := pLen - 1; j >= 0; j-- {
-			if pParts[j] == "**" {
-				// Match zero segments (next[j+1]) or consume tParts[i] (dp[j]).
-				next[j] = next[j+1] || dp[j]
-				continue
-			}
-			ok, err := path.Match(pParts[j], tParts[i])
-			next[j] = err == nil && ok && dp[j+1]
-		}
-		dp = next
-	}
-	return dp[0]
 }

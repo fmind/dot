@@ -8,7 +8,7 @@ update:
   freeze: true
 rules:
   action-release-cooldown: warn
-  # GitHub Actions pins stay synchronized across .github/workflows/ and skills/**/templates/ via `mise run upgrade` (`arbitre update`).
+  # GitHub Actions pins in .github/workflows/ are updated via `mise run upgrade` (`arbitre update`).
   dependabot-missing-actions-update: off
 shellcheck:
   enable:

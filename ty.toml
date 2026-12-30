@@ -7,13 +7,6 @@ python-version = "3.15"
 [terminal]
 output-format = "concise"
 
-[src]
-# Exclude templates that import third-party packages. All other Python scripts and templates are checked without deps.
-exclude = [
-  "skills/python/references/foundation/templates/telemetry.py",
-  "skills/write/templates/page.py",
-]
-
 [analysis]
 respect-type-ignore-comments = false # require explicit `ty: ignore[<rule>]` and reject `# type: ignore`
 return-type-inference = "always" # infer returns on unannotated helpers

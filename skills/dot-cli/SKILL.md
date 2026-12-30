@@ -1,11 +1,11 @@
 ---
 name: dot-cli
-description: "Operate workstation dot CLI: repo checks, doctor, login, trust, gws, context budgets, and timers."
+description: "Operate workstation dot CLI: doctor, trust, context budgets, privacy, status, Fish logins, and timers."
 ---
 
 # Dot CLI
 
-Use `dot` for workstation checks, provider login, folder trust, headless reviews, context budgets, `dot gws` helpers, and local schedulers.
+Use `dot` for workstation checks, folder trust, context budgets, privacy scans, repo status/sync, and harness launching.
 
 Installed `dot --help` owns exact subcommands and flags, and native CLIs own stored credentials.
 
@@ -20,7 +20,7 @@ Installed `dot --help` owns exact subcommands and flags, and native CLIs own sto
 <!-- guides:start -->
 
 - [auth-status](references/auth-status.md): Check CLI/ADC logins: expiry, scopes, re-login commands.
-- [authentication](references/authentication.md): Reconcile configured provider logins, OAuth scopes, one-off grants, and scoped secrets.
+- [authentication](references/authentication.md): Reconcile workstation GitHub/GCP Fish logins, Workspace auth, one-off grants, and scoped secrets.
 - [context](references/context.md): Measure instruction, skill, and subagent discovery budgets in source or installed catalogs.
 - [daily-workflows](references/daily-workflows.md): Run dot daily workflows, resolve config, JSON errors, exit codes, and non-obvious CLI traps.
 - [disk-space](references/disk-space.md): Audit disk headroom, cache growth, and shared tool versions before large builds or downloads.
@@ -33,7 +33,7 @@ Installed `dot --help` owns exact subcommands and flags, and native CLIs own sto
 
 - Keep `dot` workstation-only: run it locally and mention it in `fmind/dot` skills, never making other repos depend on it (`mise.toml`, hooks, CI, or scripts).
 - Use [git-delivery](../git-delivery/SKILL.md#commit-messages) for commits, [pull-request](../github/references/pull-request.md) for pull requests, and repository mise tasks for releases.
-- Use `dot login` for configured provider policy per [authentication](references/authentication.md) and [auth-status](references/auth-status.md) for read-only login sweeps.
+- Use Fish functions `login-github` and `login-gcp` plus repo-local `gws` auth per [authentication](references/authentication.md) and [auth-status](references/auth-status.md).
 
 ## Documentation
 

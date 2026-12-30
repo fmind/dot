@@ -191,12 +191,15 @@ func collectDotConfigs(home, configPath string, allowEnvFallback, sameHome bool,
 		req  bool
 	}
 	list := []entry{{path: defaultCfg, req: false}}
-	profiles, err := config.DiscoverProfilePaths(home)
+	cfgEntries, err := listDirSorted(cfgDir)
 	if err != nil {
-		return nil, privacyErr(cfgDir, fmt.Sprintf("fix permissions (%v)", err))
+		return nil, err
 	}
-	for _, p := range profiles {
-		list = append(list, entry{path: p, req: true})
+	for _, e := range cfgEntries {
+		name := e.Name()
+		if strings.HasPrefix(name, "dot.") && strings.HasSuffix(name, ".yaml") && len(name) > len("dot..yaml") {
+			list = append(list, entry{path: filepath.Join(cfgDir, name), req: true})
+		}
 	}
 	for _, dir := range configDirs(home, sameHome, getenv)[1:] {
 		entries, err := listDirSorted(dir)
@@ -334,9 +337,6 @@ func extractDotTokens(results []config.LoadResult, add func(string)) {
 		}
 		for _, s := range cfg.Trust.GitHubOwners {
 			add(s)
-		}
-		for _, s := range cfg.Trust.AgyProjects {
-			addPathTokens(s, add)
 		}
 	}
 }

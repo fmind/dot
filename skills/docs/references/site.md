@@ -12,7 +12,7 @@ Opt-in Zensical setup after the [3-stage ladder](../SKILL.md#routing) earns a ho
 ### 1. Bootstrap site config and dependencies
 
 - Bootstrap repo files per [github/bootstrap](../../github/references/bootstrap.md), or run `uv init --bare <slug>` (`package = false` under `[tool.uv]`) for standalone sites.
-- Copy [zensical.toml](../templates/site/zensical.toml) and [mise.toml](../templates/site/mise.toml) (or suffix `build:docs`/`serve:docs` inside an existing app repo).
+- Copy [zensical.toml](../templates/site/zensical.toml) and layer `python`, `uv`, `typos`, `vale`, plus `build`/`serve` tasks onto [repo-core.toml](../../mise/templates/repo-core.toml) (or suffix `build:docs`/`serve:docs` inside an existing app repo).
 - Add [typos.toml](../../mise/templates/typos.toml) (`.typos.toml`) and [dprint.jsonc.template](../../mise/templates/dprint.jsonc.template) (`"list.indentKind": "pythonMarkdown"`).
 - Add [betterleaks.toml](../../code-security/templates/betterleaks.toml) and [docs.yml](../templates/site/docs.yml) (pin SHAs via `arbitre update --apply`).
 - Add `zensical` (plus `mkdocstrings-python` for Python API docs), ignoring `site/`, `.cache/`, and `.venv/`.

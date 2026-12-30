@@ -16,9 +16,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fmind/dot/dot/internal/config"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
+
+const (
+	defaultCalModel  = "flash"
+	defaultCalEffort = "medium"
+)
+
+func hasModelEffortSuffix(model string) bool {
+	return strings.HasSuffix(model, ")")
+}
 
 type calCase struct {
 	Role          string   `json:"role"`
@@ -88,7 +96,7 @@ func TestSupagentLiveCalibration(t *testing.T) {
 	if err := json.Unmarshal(casesBytes, &cases); err != nil {
 		t.Fatal(err)
 	}
-	schemaPath := filepath.Join(root, "dot/internal/review/review.schema.json")
+	schemaPath := filepath.Join(root, "skills/subagent/references/review.schema.json")
 	agyBin := testkit.RequireNativeBinary(t, "agy")
 	realEnv := testkit.EnvMap(testkit.RealHomeEnv(t))
 	home := realEnv["HOME"]
@@ -102,11 +110,11 @@ func TestSupagentLiveCalibration(t *testing.T) {
 			}
 			model := os.Getenv("SUPAGENT_CAL_MODEL")
 			if model == "" {
-				model = config.DefaultReviewModel
+				model = defaultCalModel
 			}
 			effort := os.Getenv("SUPAGENT_CAL_EFFORT")
-			if effort == "" && !config.HasModelEffortSuffix(model) {
-				effort = config.DefaultReviewEffort
+			if effort == "" && !hasModelEffortSuffix(model) {
+				effort = defaultCalEffort
 			}
 			timeoutSec := 120
 			if raw := os.Getenv("SUPAGENT_CAL_TIMEOUT"); raw != "" {

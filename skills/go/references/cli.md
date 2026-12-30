@@ -13,7 +13,7 @@ Follow [engineering/cli-contracts](../../engineering/references/cli-contracts.md
 
 ### Surface and entrypoints
 
-- **Thin `cmd/<slug>/main.go`**: Keep domain logic in the root package or `internal/`, starting from [main.go.template](../templates/cli/main.go.template) and [main_test.go.template](../templates/cli/main_test.go.template).
+- **Thin `cmd/<slug>/main.go`**: Keep domain logic in the root package or `internal/`, limiting `main.go` to flag parsing, wiring, and exit mapping.
 - **Env sources**: Use `Sources: cli.EnvVars(...)` (or `cli.NewValueSourceChain` with config files) instead of separate env libraries.
 - **ADK exception**: Keep `google.golang.org/adk/v2` launchers (`full.NewLauncher()`) separate from `urfave/cli/v3`.
 
@@ -41,5 +41,5 @@ go get github.com/urfave/cli/v3 golang.org/x/term
 
 ### 2. Wire and test the CLI
 
-- Start from [main.go.template](../templates/cli/main.go.template) and [main_test.go.template](../templates/cli/main_test.go.template).
+- Structure `cmd/<slug>/main.go` around a testable `run(args []string, stdout, stderr io.Writer) int` helper.
 - Build the real binary into `t.TempDir()` in `package main_test` to prove `--version`, `--help`, env overrides, JSON errors, `EPIPE`, and exit `2`.

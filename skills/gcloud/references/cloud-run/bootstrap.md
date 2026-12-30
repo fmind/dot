@@ -8,7 +8,7 @@ Pin numeric GitHub `repository_owner_id` and `repository_id` in federation condi
 
 ### 1. Choose the management tier
 
-- Use `gcloud run deploy` for single services, [service.yaml](../../templates/cloud-run/service.yaml) (`gcloud run services replace`) once settings grow, and [opentofu](../../../infra/references/opentofu.md) for app `infra/` or fleets.
+- Use `gcloud run deploy` for single services, a checked-in `service.yaml` (`gcloud run services replace`) once settings grow, and [opentofu](../../../infra/references/opentofu.md) for app `infra/` or fleets.
 
 ### 2. Bootstrap APIs, registry, and runtime SA
 

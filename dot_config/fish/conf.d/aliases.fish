@@ -25,7 +25,7 @@ if status is-interactive
     abbr -a b bat
     # c:gcloud
     abbr -a c gcloud
-    abbr -a clog "dot login gcp"
+    abbr -a clog login-gcp
     # d:docker
     abbr -a d docker
     # e:zellij
@@ -50,16 +50,11 @@ if status is-interactive
     # h:dot
     abbr -a h dot
     abbr -a hc "dot context"
-    abbr -a hck "dot check"
     abbr -a hdc "dot doctor"
-    abbr -a hdd "dot doctor --deep"
-    abbr -a hdh "dot doctor --headroom"
-    abbr -a hl "dot login"
-    abbr -a hlg "dot login github"
-    abbr -a hlw "dot login workspace"
+    abbr -a hl "login-github; and login-gcp"
+    abbr -a hlg login-github
     abbr -a hp "dot pull"
     abbr -a hpr "dot privacy"
-    abbr -a hr "dot review"
     abbr -a hs "dot status"
     abbr -a hsf "dot status --fetch --quiet"
     abbr -a ht "dot trust"

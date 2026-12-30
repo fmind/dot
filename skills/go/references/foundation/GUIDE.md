@@ -15,7 +15,7 @@ Preserve existing conventions on existing repos and route specialists to their d
 
 - **Latest Go release**: Use the latest stable Go minor in `go.mod` (`go <major>.<minor>`, minor-only with no `toolchain` line).
 - **Locked toolchain**: Lock exact Go versions in `mise.lock` with `GOTOOLCHAIN = "local"`.
-- **Self-contained `mise.toml`**: Copy [mise-lean.toml](../../templates/mise-lean.toml) for private solo repos or [mise.toml](../../templates/mise.toml) for Standard repos.
+- **Declarative `mise.toml`**: Layer Go tools and tasks from [bootstrap](bootstrap.md) onto [repo-core.toml](../../../mise/templates/repo-core.toml), dropping CI and hook tasks for private Lean repos.
 - **Cross-OS lockfiles**: Add `"windows-x64"` to `lockfile_platforms` only when CI runs Windows tests, scoping Unix-only linters with `os = ["linux", "macos"]`.
 - **Precompiled linters**: Run `golangci-lint` from `mise` instead of `go tool golangci-lint` to keep `go.mod` clean and avoid cold recompiles.
 

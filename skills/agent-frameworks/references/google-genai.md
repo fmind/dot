@@ -13,7 +13,7 @@ Docs: [Go SDK](https://pkg.go.dev/google.golang.org/genai), [Python SDK](https:/
 
 ## Go SDK (`google.golang.org/genai`, Primary)
 
-- **Authenticate explicitly**: Use ADC (`dot login gcp` locally, attached SA in deploys).
+- **Authenticate explicitly**: Use ADC (`login-gcp` locally, attached SA in deploys).
 - **Explicit client config**: Pass `Project`, `Location: "global"`, and `Backend` (`go doc google.golang.org/genai.Backend`) to `genai.NewClient`.
 - **Bounded calls**: Wrap every call in `context.WithTimeout` and pass `ThinkingConfig` per the live catalog.
 - **Typed schemas**: Set `ResponseJsonSchema` and decode responses with `encoding/json/v2`.

@@ -14,7 +14,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/fmind/dot/dot/internal/jsonc"
-	"github.com/fmind/dot/dot/internal/repocheck"
+	"github.com/fmind/dot/dot/internal/miseutil"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -101,7 +101,7 @@ func TestTemplatePinsMatchCanonicalRepoPins(t *testing.T) {
 	}
 	defer func() { _ = repoRoot.Close() }()
 
-	repoPins, err := repocheck.LoadCanonicalPins(root)
+	repoPins, err := miseutil.LoadCanonicalPins(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestTemplatePinsMatchCanonicalRepoPins(t *testing.T) {
 		}
 	}
 
-	// 3. Language runtime pins across repo configs and standalone script starter.
+	// 3. Language runtime pins across repo configs and standalone PEP 723 scripts.
 	checkTOMLSectionPin(readRel("ty.toml"), "environment", pinTomlPyVerLineRe, wantPyMinor, true, "ty.toml environment.python-version", &drifts)
 	checkTOMLSectionPin(readRel("mise.toml"), "tools", pinTomlPyPIPyRe, wantPyMinor, false, "mise.toml pypi python pin", &drifts)
 	globalMise := readRel("dot_config/mise/config.toml")
@@ -218,14 +218,10 @@ func TestTemplatePinsMatchCanonicalRepoPins(t *testing.T) {
 	checkTOMLSectionPin(globalMise, "tools", pinTomlPyLineRe, wantPyMinor, true, "dot_config/mise/config.toml tools.python", &drifts)
 	checkTOMLSectionPin(globalMise, "tools", pinTomlPyPIPyRe, wantPyMinor, false, "dot_config/mise/config.toml pypi python pin", &drifts)
 	checkSingleRegexPin(readRel("dot/go.mod"), pinGoModDirRe, wantGoMinor, "dot/go.mod go", &drifts)
-	checkSingleRegexPin(readRel("skills/python/templates/script.py"), pinPyScriptReqRe, wantPyMinor, "script.py requires-python", &drifts)
+	checkSingleRegexPin(readRel("skills/gws/scripts/docs_text.py"), pinPyScriptReqRe, wantPyMinor, "docs_text.py requires-python", &drifts)
+	checkSingleRegexPin(readRel("skills/gws/scripts/drive_upload.py"), pinPyScriptReqRe, wantPyMinor, "drive_upload.py requires-python", &drifts)
 
-	// 4. Skill templates stay durable (latest selectors, empty dprint plugins, non-digest Dockerfiles).
-	checkTOMLSectionPin(readRel("skills/go/templates/mise.toml"), "tools", pinTomlGoLineRe, "latest", true, "go starter tools.go", &drifts)
-	checkTOMLSectionPin(readRel("skills/go/templates/mise-lean.toml"), "tools", pinTomlGoLineRe, "latest", true, "go-lean starter tools.go", &drifts)
-	checkTOMLSectionPin(readRel("skills/python/templates/mise.toml"), "tools", pinTomlPyLineRe, "latest", true, "python starter tools.python", &drifts)
-	checkTOMLSectionPin(readRel("skills/docs/templates/site/mise.toml"), "tools", pinTomlPyLineRe, "latest", true, "docs starter tools.python", &drifts)
-
+	// 4. Skill templates stay durable (empty dprint plugins, non-digest Dockerfiles).
 	if plugins := readDprintPlugins(t, repoRoot, "skills/mise/templates/dprint.jsonc.template"); len(plugins) != 0 {
 		drifts = append(drifts, fmt.Sprintf("skills/mise/templates/dprint.jsonc.template: expected empty plugins [] (populated via dprint config add), got %v", plugins))
 	}

@@ -16,7 +16,7 @@ Manage local containers and Compose stacks with `docker` and `docker compose`. O
 
 ### 1. Check headroom and run Compose
 
-- Run `dot doctor --headroom` before large builds, and use a unique `-p <project>` for disposable stacks.
+- Check free disk with `df -h . "$HOME" /var/tmp` before large builds, and use a unique `-p <project>` for disposable stacks.
 - `up --wait` fails on 0-exit one-shot containers unless a dependent sets `condition: service_completed_successfully`.
 
 ```bash

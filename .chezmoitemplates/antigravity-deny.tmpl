@@ -1,82 +1,19 @@
 {{- $home := clean .chezmoi.destDir -}}
-{{- $envHome := trim (env "HOME") -}}
-{{- $realHome := clean (or $envHome .chezmoi.homeDir) -}}
-{{- $isRealHome := eq $home $realHome -}}
 {{- $catalog := include "dot/internal/policy/secrets.json" | fromJson -}}
 
-{{- $xdgCfg := "" -}}
-{{- $xdgCache := "" -}}
-{{- $gcloudCfg := "" -}}
-{{- $ghCfg := "" -}}
-{{- if $isRealHome -}}
-{{-   $rawXdgCfg := trim (env "XDG_CONFIG_HOME") -}}
-{{-   if and $rawXdgCfg (isAbs $rawXdgCfg) (ne (clean $rawXdgCfg) (joinPath $home ".config")) -}}
-{{-     $xdgCfg = clean $rawXdgCfg -}}
-{{-   end -}}
-{{-   $rawXdgCache := trim (env "XDG_CACHE_HOME") -}}
-{{-   if and $rawXdgCache (isAbs $rawXdgCache) (ne (clean $rawXdgCache) (joinPath $home ".cache")) -}}
-{{-     $xdgCache = clean $rawXdgCache -}}
-{{-   end -}}
-{{-   $rawGcloud := trim (env "CLOUDSDK_CONFIG") -}}
-{{-   if $rawGcloud -}}
-{{-     $expGcloud := clean $rawGcloud -}}
-{{-     if eq $rawGcloud "~" -}}
-{{-       $expGcloud = $home -}}
-{{-     else if hasPrefix "~/" $rawGcloud -}}
-{{-       $expGcloud = joinPath $home (trimPrefix "~/" $rawGcloud) -}}
-{{-     end -}}
-{{-     if ne $expGcloud (joinPath $home ".config/gcloud") -}}
-{{-       $gcloudCfg = $expGcloud -}}
-{{-     end -}}
-{{-   end -}}
-{{-   $rawGh := trim (env "GH_CONFIG_DIR") -}}
-{{-   if $rawGh -}}
-{{-     if eq $rawGh "~" -}}
-{{-       $ghCfg = $home -}}
-{{-     else if hasPrefix "~/" $rawGh -}}
-{{-       $ghCfg = joinPath $home (trimPrefix "~/" $rawGh) -}}
-{{-     else -}}
-{{-       $ghCfg = clean $rawGh -}}
-{{-     end -}}
-{{-   end -}}
+{{- $extraGWS := list -}}
+{{- range (glob (joinPath $home ".config/gws-*")) -}}
+{{-   $extraGWS = append $extraGWS (printf "read_file(%s)" (clean .)) -}}
 {{- end -}}
+{{- $extraGWS = sortAlpha (uniq $extraGWS) -}}
 
-{{- $gwsRaw := list -}}
-{{- $gwsScanDirs := list (joinPath $home ".config") -}}
-{{- if $xdgCfg -}}
-{{-   $gwsScanDirs = append $gwsScanDirs $xdgCfg -}}
-{{- end -}}
-{{- range $dir := $gwsScanDirs -}}
-{{-   if lstat (joinPath $dir "gws") -}}
-{{-     $gwsRaw = append $gwsRaw (printf "read_file(%s)" (joinPath $dir "gws")) -}}
-{{-   end -}}
-{{-   range (glob (joinPath $dir "gws-*")) -}}
-{{-     $gwsRaw = append $gwsRaw (printf "read_file(%s)" (clean .)) -}}
-{{-   end -}}
-{{- end -}}
-{{- if $isRealHome -}}
-{{-   range $envKey := list "GOOGLE_WORKSPACE_CLI_CONFIG_DIR" "GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE" -}}
-{{-     $raw := trim (env $envKey) -}}
-{{-     if $raw -}}
-{{-       $exp := clean $raw -}}
-{{-       if eq $raw "~" -}}
-{{-         $exp = $home -}}
-{{-       else if hasPrefix "~/" $raw -}}
-{{-         $exp = joinPath $home (trimPrefix "~/" $raw) -}}
-{{-       end -}}
-{{-       $gwsRaw = append $gwsRaw (printf "read_file(%s)" $exp) -}}
-{{-     end -}}
-{{-   end -}}
-{{- end -}}
-{{- $extraGWS := sortAlpha (uniq $gwsRaw) -}}
-
-{{- $signRaw := list -}}
+{{- $extraSigning := list -}}
 {{- range (glob (joinPath $home ".ssh/id_ed25519_signing_*")) -}}
 {{-   if not (hasSuffix ".pub" .) -}}
-{{-     $signRaw = append $signRaw (printf "read_file(%s)" (clean .)) -}}
+{{-     $extraSigning = append $extraSigning (printf "read_file(%s)" (clean .)) -}}
 {{-   end -}}
 {{- end -}}
-{{- $extraSigning := sortAlpha (uniq $signRaw) -}}
+{{- $extraSigning = sortAlpha (uniq $extraSigning) -}}
 
 {{- $denyPaths := list -}}
 {{- range $catalog.workstation_secrets -}}
@@ -98,18 +35,6 @@
 {{-     $target = joinPath $home (trimPrefix "~/" $p) -}}
 {{-   end -}}
 {{-   $cands := list (printf "read_file(%s)" $target) -}}
-{{-   if and $xdgCfg (hasPrefix "~/.config/" $p) -}}
-{{-     $cands = append $cands (printf "read_file(%s)" (joinPath $xdgCfg (trimPrefix "~/.config/" $p))) -}}
-{{-   end -}}
-{{-   if and $xdgCache (hasPrefix "~/.cache/" $p) -}}
-{{-     $cands = append $cands (printf "read_file(%s)" (joinPath $xdgCache (trimPrefix "~/.cache/" $p))) -}}
-{{-   end -}}
-{{-   if and $gcloudCfg (hasPrefix "~/.config/gcloud/" $p) -}}
-{{-     $cands = append $cands (printf "read_file(%s)" (joinPath $gcloudCfg (trimPrefix "~/.config/gcloud/" $p))) -}}
-{{-   end -}}
-{{-   if and $ghCfg (eq $p "~/.config/gh/hosts.yml") -}}
-{{-     $cands = append $cands (printf "read_file(%s)" (joinPath $ghCfg "hosts.yml")) -}}
-{{-   end -}}
 {{-   if eq $p "~/.config/gws" -}}
 {{-     range $extraGWS -}}
 {{-       $cands = append $cands . -}}
@@ -124,25 +49,6 @@
 {{-     if not (hasKey $seen $r) -}}
 {{-       $_ := set $seen $r true -}}
 {{-       $rules = append $rules $r -}}
-{{-     end -}}
-{{-   end -}}
-{{- end -}}
-
-{{- if $isRealHome -}}
-{{-   range $envKey := list "FNOX_AGE_KEY_FILE" "GOOGLE_APPLICATION_CREDENTIALS" "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE" -}}
-{{-     $raw := trim (env $envKey) -}}
-{{-     if $raw -}}
-{{-       $exp := clean $raw -}}
-{{-       if eq $raw "~" -}}
-{{-         $exp = $home -}}
-{{-       else if hasPrefix "~/" $raw -}}
-{{-         $exp = joinPath $home (trimPrefix "~/" $raw) -}}
-{{-       end -}}
-{{-       $r := printf "read_file(%s)" $exp -}}
-{{-       if not (hasKey $seen $r) -}}
-{{-         $_ := set $seen $r true -}}
-{{-         $rules = append $rules $r -}}
-{{-       end -}}
 {{-     end -}}
 {{-   end -}}
 {{- end -}}

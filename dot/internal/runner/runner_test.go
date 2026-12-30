@@ -374,13 +374,10 @@ func TestOSRunnerExactEnvAndCheckStderr(t *testing.T) {
 	}
 }
 
-func TestOSRunnerInteractiveWhichGitEnvAndParallelEdges(t *testing.T) {
+func TestOSRunnerWhichGitEnvAndParallelEdges(t *testing.T) {
 	t.Parallel()
 
 	r := runner.OSRunner{TerminationGrace: 150 * time.Millisecond}
-	if !r.RequiresTTY() {
-		t.Fatal("OSRunner.RequiresTTY() = false, want true")
-	}
 	if p, ok := r.Which("sh"); !ok || p == "" {
 		t.Fatalf("Which(sh) = (%q, %v), want found", p, ok)
 	}
@@ -412,58 +409,6 @@ func TestOSRunnerInteractiveWhichGitEnvAndParallelEdges(t *testing.T) {
 		t.Fatalf("expired Run err = %v, want TimeoutError wrapping DeadlineExceeded", err)
 	} else if _, ok := errors.AsType[*errs.TimeoutError](err); !ok {
 		t.Fatalf("expired Run err = %T (%v), want *errs.TimeoutError", err, err)
-	}
-
-	// Interactive: empty command, exit 0 with piped streams, non-zero exit code, and cancellation.
-	if code, err := r.Interactive(t.Context(), nil, runner.InteractiveOptions{}); err == nil || code != 1 {
-		t.Fatalf("Interactive(nil) = (%d, %v), want (1, err)", code, err)
-	}
-	var outBuf, errBuf strings.Builder
-	code, err := r.Interactive(t.Context(), []string{"sh", "-c", "cat; echo err >&2"}, runner.InteractiveOptions{
-		Stdin:  strings.NewReader("interactive-in"),
-		Stdout: &outBuf,
-		Stderr: &errBuf,
-	})
-	if err != nil || code != 0 || outBuf.String() != "interactive-in" || strings.TrimSpace(errBuf.String()) != "err" {
-		t.Fatalf("Interactive ok = (%d, %v, out=%q, err=%q)", code, err, outBuf.String(), errBuf.String())
-	}
-	var unsetOut strings.Builder
-	code, err = r.Interactive(t.Context(), []string{"sh", "-c", "printf '%s|%s' \"${HOME:-unset}\" \"${KEEP_ME:-unset}\""}, runner.InteractiveOptions{
-		Stdin:    strings.NewReader(""),
-		Stdout:   &unsetOut,
-		Stderr:   &errBuf,
-		Env:      map[string]string{"KEEP_ME": "kept"},
-		UnsetEnv: []string{"HOME"},
-	})
-	if err != nil || code != 0 || unsetOut.String() != "unset|kept" {
-		t.Fatalf("Interactive UnsetEnv = (%d, %v, out=%q)", code, err, unsetOut.String())
-	}
-	var exactOut strings.Builder
-	code, err = r.Interactive(t.Context(), []string{"sh", "-c", "printf '%s|%s' \"${HOME:-unset}\" \"${ONLY_ME:-unset}\""}, runner.InteractiveOptions{
-		Stdin:    strings.NewReader(""),
-		Stdout:   &exactOut,
-		Stderr:   &errBuf,
-		Env:      map[string]string{"PATH": os.Getenv("PATH"), "ONLY_ME": "yes"},
-		ExactEnv: true,
-	})
-	if err != nil || code != 0 || exactOut.String() != "unset|yes" {
-		t.Fatalf("Interactive ExactEnv = (%d, %v, out=%q)", code, err, exactOut.String())
-	}
-	code, err = r.Interactive(t.Context(), []string{"sh", "-c", "exit 7"}, runner.InteractiveOptions{
-		Stdin:  strings.NewReader(""),
-		Stdout: &outBuf,
-		Stderr: &errBuf,
-	})
-	if err != nil || code != 7 {
-		t.Fatalf("Interactive exit 7 = (%d, %v), want (7, nil)", code, err)
-	}
-	code, err = r.Interactive(canceledCtx, []string{"sleep", "5"}, runner.InteractiveOptions{
-		Stdin:  strings.NewReader(""),
-		Stdout: &outBuf,
-		Stderr: &errBuf,
-	})
-	if code != 130 || !errors.Is(err, context.Canceled) {
-		t.Fatalf("Interactive canceled = (%d, %v), want (130, context.Canceled)", code, err)
 	}
 
 	// RunParallel edge cases: invalid workers, empty, single item, worker error propagation.
@@ -582,18 +527,6 @@ func TestDiagnosticTailAndStopAfterStdoutBytes(t *testing.T) {
 	tight := runner.DiagnosticBlock(strings.Repeat("x", 60)+"\nsecond line", 10, 29)
 	if len(tight) > 29 {
 		t.Fatalf("DiagnosticBlock exceeded maxBytes (len=%d > 29): %q", len(tight), tight)
-	}
-	// Interactive returns TimeoutError when deadline expires.
-	intCtx, intCancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer intCancel()
-	if _, err := r.Interactive(intCtx, []string{"sh", "-c", "sleep 10"}, runner.InteractiveOptions{
-		Stdin:  strings.NewReader(""),
-		Stdout: &strings.Builder{},
-		Stderr: &strings.Builder{},
-	}); err == nil {
-		t.Fatal("Interactive should return timeout error on deadline exceeded")
-	} else if _, ok := errors.AsType[*errs.TimeoutError](err); !ok {
-		t.Fatalf("Interactive timeout err = %T %v, want *errs.TimeoutError", err, err)
 	}
 }
 

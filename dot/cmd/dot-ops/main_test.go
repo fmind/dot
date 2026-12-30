@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/fmind/dot/dot/internal/contextbudget"
 )
 
 func TestLatestThemeTag(t *testing.T) {
@@ -150,10 +153,40 @@ func TestPinAndGuideReplacers(t *testing.T) {
 		t.Fatalf("replaceSingleRegexPin got %q", installGot)
 	}
 
+	oldHash := strings.Repeat("a", 64)
+	newHash := strings.Repeat("b", 64)
+	installScript := "MINIMUM_MISE_VERSION=\"2026.12.12\"\nMISE_INSTALLER_SHA256=\"" + oldHash + "\"\n"
+	fetchCalls := 0
+	noopFetcher := func(_ context.Context, _ string) (string, error) {
+		fetchCalls++
+		return newHash, nil
+	}
+	sameOut, err := updateInstallMisePin(t.Context(), installScript, "2026.12.12", noopFetcher)
+	if err != nil || sameOut != installScript || fetchCalls != 0 {
+		t.Fatalf("unchanged install pin = (%q, %v, calls=%d), want unchanged with 0 fetches", sameOut, err, fetchCalls)
+	}
+	var fetchedURL string
+	bumpedOut, err := updateInstallMisePin(t.Context(), installScript, "2027.1.1", func(_ context.Context, url string) (string, error) {
+		fetchedURL = url
+		return newHash, nil
+	})
+	if err != nil {
+		t.Fatalf("updateInstallMisePin bump failed: %v", err)
+	}
+	wantBumped := "MINIMUM_MISE_VERSION=\"2027.1.1\"\nMISE_INSTALLER_SHA256=\"" + newHash + "\"\n"
+	if bumpedOut != wantBumped || fetchedURL != "https://github.com/jdx/mise/releases/download/v2027.1.1/install.sh" {
+		t.Fatalf("bumped install pin = (%q, url=%q), want (%q)", bumpedOut, fetchedURL, wantBumped)
+	}
+	if _, err := updateInstallMisePin(t.Context(), installScript, "2027.1.1", func(_ context.Context, _ string) (string, error) {
+		return "", errors.New("network down")
+	}); err == nil {
+		t.Fatal("expected fetch error to fail closed on MINIMUM_MISE_VERSION bump")
+	}
+
 	guideIn := "# Skill\n\n<!-- guides:start -->\n\nold\n\n<!-- guides:end -->\n"
-	guideGot, changed := replaceSkillGuideBlock(guideIn, "<!-- guides:start -->\n\nnew\n\n<!-- guides:end -->")
+	guideGot, changed := contextbudget.ReplaceGuideBlock(guideIn, "<!-- guides:start -->\n\nnew\n\n<!-- guides:end -->")
 	if !changed || guideGot != "# Skill\n\n<!-- guides:start -->\n\nnew\n\n<!-- guides:end -->\n" {
-		t.Fatalf("replaceSkillGuideBlock got (%q, %v)", guideGot, changed)
+		t.Fatalf("ReplaceGuideBlock got (%q, %v)", guideGot, changed)
 	}
 }
 

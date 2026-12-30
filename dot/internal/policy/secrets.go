@@ -1,3 +1,4 @@
+// Package policy defines workstation secret paths shared by agent deny templates and `dot doctor`.
 package policy
 
 import (
@@ -51,12 +52,12 @@ type rawSecretsCatalog struct {
 	} `json:"workstation_secrets"`
 }
 
-func loadSecretsCatalog() (dotenv []string, secrets []SecretSpec) {
+func loadSecretsCatalog() []SecretSpec {
 	var raw rawSecretsCatalog
 	if err := json.Unmarshal(secretsCatalogJSON, &raw); err != nil {
 		panic("policy: invalid embedded secrets.json: " + err.Error())
 	}
-	secrets = make([]SecretSpec, 0, len(raw.WorkstationSecrets))
+	secrets := make([]SecretSpec, 0, len(raw.WorkstationSecrets))
 	for _, entry := range raw.WorkstationSecrets {
 		var kind SecretKind
 		switch entry.Kind {
@@ -75,25 +76,59 @@ func loadSecretsCatalog() (dotenv []string, secrets []SecretSpec) {
 			NoRecurse:   entry.NoRecurse,
 		})
 	}
-	return raw.DotenvDeny, secrets
+	return secrets
 }
 
-var (
-	dotenvDenyPaths, WorkstationSecrets = loadSecretsCatalog()
+// WorkstationSecrets holds the embedded secret path catalog loaded from secrets.json.
+var WorkstationSecrets = loadSecretsCatalog()
 
-	// AntigravityDenyPaths lists the canonical pure-secret deny floor shared across
-	// Antigravity settings, Remote Control, and headless `dot review`.
-	AntigravityDenyPaths = buildAntigravityDenyPaths()
-)
+func normalizeGetenv(getenv func(string) string) func(string) string {
+	if getenv == nil {
+		return os.Getenv
+	}
+	return getenv
+}
 
-func buildAntigravityDenyPaths() []string {
-	out := make([]string, 0, len(WorkstationSecrets)+len(dotenvDenyPaths))
-	for _, spec := range WorkstationSecrets {
-		if spec.DenyAgent {
-			out = append(out, spec.Path)
+func resolveHome(home string, getenv func(string) string) (effectiveHome string, isRealHome bool) {
+	effectiveHome = home
+	if effectiveHome == "" {
+		if getenv != nil {
+			effectiveHome = getenv("HOME")
+		} else if realHome, err := os.UserHomeDir(); err == nil && realHome != "" {
+			effectiveHome = realHome
 		}
 	}
-	return append(out, dotenvDenyPaths...)
+	return effectiveHome, fsx.IsRealHomeWith(effectiveHome, getenv)
+}
+
+func customXDGDir(envKey, defaultSub, home string, isRealHome bool, getenv func(string) string) string {
+	if !isRealHome {
+		return ""
+	}
+	val := strings.TrimSpace(getenv(envKey))
+	if val == "" || !filepath.IsAbs(val) {
+		return ""
+	}
+	if fsx.EvalReal(val) == fsx.EvalReal(filepath.Join(home, defaultSub)) {
+		return ""
+	}
+	return filepath.Clean(val)
+}
+
+func customGcloudConfigDir(home string, isRealHome bool, getenv func(string) string) string {
+	if !isRealHome {
+		return ""
+	}
+	raw := strings.TrimSpace(getenv("CLOUDSDK_CONFIG"))
+	if raw == "" {
+		return ""
+	}
+	cleaned := filepath.Clean(fsx.ExpandPath(raw, home))
+	defGcloudDir := filepath.Clean(filepath.Join(home, ".config", "gcloud"))
+	if fsx.EvalReal(cleaned) == fsx.EvalReal(defGcloudDir) {
+		return ""
+	}
+	return cleaned
 }
 
 func discoverGWSDirs(home string, includeGWSEnv bool, xdgCfg string, getenv func(string) string) []DoctorSecretTarget {
@@ -144,8 +179,8 @@ func discoverGWSDirs(home string, includeGWSEnv bool, xdgCfg string, getenv func
 // honoring GOOGLE_WORKSPACE_CLI_CONFIG_DIR and XDG_CONFIG_HOME only when home matches the real user home.
 func ResolveDoctorGWSDirs(home string, getenv func(string) string) []DoctorSecretTarget {
 	lookup := normalizeGetenv(getenv)
-	effectiveHome, isRealHome := resolveDenyHome(home, getenv)
-	xdgCfg := customXDGConfigDir(effectiveHome, isRealHome, lookup)
+	effectiveHome, isRealHome := resolveHome(home, getenv)
+	xdgCfg := customXDGDir("XDG_CONFIG_HOME", ".config", effectiveHome, isRealHome, lookup)
 	return discoverGWSDirs(effectiveHome, isRealHome, xdgCfg, lookup)
 }
 
@@ -176,7 +211,7 @@ func discoverExtraSigningKeys(home string) []DoctorSecretTarget {
 
 // ResolveDoctorSigningKeys returns the primary SSH signing key followed by sorted ~/.ssh/id_ed25519_signing_* private keys.
 func ResolveDoctorSigningKeys(home string) []DoctorSecretTarget {
-	effectiveHome, _ := resolveDenyHome(home, nil)
+	effectiveHome, _ := resolveHome(home, nil)
 	extra := discoverExtraSigningKeys(effectiveHome)
 	out := make([]DoctorSecretTarget, 0, 1+len(extra))
 	out = append(out, DoctorSecretTarget{
@@ -200,7 +235,7 @@ func appendDoctorEnvSecretFiles(effectiveHome string, getenv func(string) string
 	if ghDir := strings.TrimSpace(getenv("GH_CONFIG_DIR")); ghDir != "" {
 		add("", filepath.Join(fsx.ExpandPath(ghDir, effectiveHome), "hosts.yml"), false)
 	}
-	if xdgCache := customXDGCacheDir(effectiveHome, true, getenv); xdgCache != "" {
+	if xdgCache := customXDGDir("XDG_CACHE_HOME", ".cache", effectiveHome, true, getenv); xdgCache != "" {
 		add("", filepath.Join(xdgCache, "huggingface", "token"), false)
 		add("", filepath.Join(xdgCache, "huggingface", "stored_tokens"), false)
 	}
@@ -208,8 +243,8 @@ func appendDoctorEnvSecretFiles(effectiveHome string, getenv func(string) string
 
 func resolveDoctorSecrets(home string, kind SecretKind, getenv func(string) string) []DoctorSecretTarget {
 	lookup := normalizeGetenv(getenv)
-	effectiveHome, isRealHome := resolveDenyHome(home, getenv)
-	xdgCfg := customXDGConfigDir(effectiveHome, isRealHome, lookup)
+	effectiveHome, isRealHome := resolveHome(home, getenv)
+	xdgCfg := customXDGDir("XDG_CONFIG_HOME", ".config", effectiveHome, isRealHome, lookup)
 	gcloudEnv := customGcloudConfigDir(effectiveHome, isRealHome, lookup)
 	var out []DoctorSecretTarget
 	seen := make(map[string]struct{}, len(WorkstationSecrets))

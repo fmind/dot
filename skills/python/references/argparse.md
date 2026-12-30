@@ -11,7 +11,7 @@ Default to stdlib `argparse` (`0` deps, fast startup), preserving `click` or `ty
 
 ## Starter & `argparse` Defaults
 
-- Wire `<slug> = "<package>:main"` under `[project.scripts]`, copy [init-cli.py](../templates/argparse/init-cli.py) to `src/<package>/__init__.py`, and add a 3-line `__main__.py` invoking `main()`.
+- Wire `<slug> = "<package>:main"` under `[project.scripts]`, expose `main(argv: Sequence[str] | None = None) -> int` in `src/<package>/__init__.py`, and add a 3-line `__main__.py` invoking `raise SystemExit(main())`.
 - **Isolate `Namespace`**: Build parsers inside `build_parser()`, bind subparsers via `set_defaults(handler=...)`, and unpack `args` into typed handlers.
 - **Exit `2` parsing**: Pass `allow_abbrev=False` and `add_subparsers(title="commands", metavar="COMMAND", required=True)`.
 - **Pipe & timeout safety**: Exit cleanly on `BrokenPipeError` and catch `TimeoutError` before `OSError`.

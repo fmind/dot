@@ -18,15 +18,12 @@ type RecordedCall struct {
 
 // FakeRunner is a thread-safe recording test double for runner.Runner.
 type FakeRunner struct {
-	mu               sync.Mutex
-	calls            []RecordedCall
-	interactiveCalls [][]string
+	mu    sync.Mutex
+	calls []RecordedCall
 
-	WhichFn       func(cmd string) (string, bool)
-	Bins          map[string]string
-	RunFn         func(args []string, opts runner.RunOptions) (runner.CommandResult, error)
-	InteractiveFn func(args []string, opts runner.InteractiveOptions) (int, error)
-	NeedTTY       bool
+	WhichFn func(cmd string) (string, bool)
+	Bins    map[string]string
+	RunFn   func(args []string, opts runner.RunOptions) (runner.CommandResult, error)
 }
 
 // Which resolves cmd using WhichFn, Bins, or a default /usr/bin/<cmd> hit when both are nil.
@@ -52,20 +49,6 @@ func (f *FakeRunner) Run(_ context.Context, args []string, opts runner.RunOption
 	return runner.CommandResult{}, nil
 }
 
-// Interactive records the invocation and delegates to InteractiveFn outside the mutex.
-func (f *FakeRunner) Interactive(_ context.Context, args []string, opts runner.InteractiveOptions) (int, error) {
-	f.mu.Lock()
-	f.interactiveCalls = append(f.interactiveCalls, slices.Clone(args))
-	f.mu.Unlock()
-	if f.InteractiveFn != nil {
-		return f.InteractiveFn(args, opts)
-	}
-	return 0, nil
-}
-
-// RequiresTTY returns NeedTTY.
-func (f *FakeRunner) RequiresTTY() bool { return f.NeedTTY }
-
 // Calls returns a snapshot of recorded Run calls.
 func (f *FakeRunner) Calls() []RecordedCall {
 	f.mu.Lock()
@@ -73,17 +56,9 @@ func (f *FakeRunner) Calls() []RecordedCall {
 	return slices.Clone(f.calls)
 }
 
-// InteractiveCalls returns a snapshot of recorded Interactive argv slices.
-func (f *FakeRunner) InteractiveCalls() [][]string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.interactiveCalls)
-}
-
-// ResetCalls clears all recorded Run and Interactive calls.
+// ResetCalls clears all recorded Run calls.
 func (f *FakeRunner) ResetCalls() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = nil
-	f.interactiveCalls = nil
 }

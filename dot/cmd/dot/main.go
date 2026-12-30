@@ -1,4 +1,4 @@
-// Command dot manages workstation dotfiles, configs, auth, and privacy checks.
+// Command dot manages workstation privacy, repo sync, folder trust, context budgets, and agent harnesses.
 //
 // Usage:
 //
@@ -6,16 +6,12 @@
 //
 // Commands:
 //
-//	check    Audit repositories for drift against canonical dot pins, baseline files, and context budgets
-//	config   Show, validate (--check), or initialize (init) workstation configuration
+//	config   Show effective workstation configuration from ~/.config/dot.yaml and defaults
 //	context  Measure global and project AGENTS.md, skill, and subagent discovery budgets
-//	doctor   Check local workstation health (--deep or --only auth probes provider logins)
-//	gws      Google Workspace Docs extraction and Drive upload helpers (docs-text, drive-upload)
+//	doctor   Check secret permissions, chezmoi sync, and agent hygiene
 //	harness  Launch a coding-agent harness with clean mise shims and non-interactive defaults
-//	login    Authenticate configured providers (gcp, github, workspace)
 //	privacy  Scan directories and Git history for unapproved emails, SSH comments, and local tokens
 //	pull     Fast-forward configured repositories without merging, rebasing, or touching dirty checkouts
-//	review   Run structured headless reviews (agy, pi, or copilot) with preflight checks and fail-closed validation
 //	status   Show repository status using cached upstream refs (--fetch refreshes them)
 //	trust    Pre-accept, check, list, or prune folder trust in agy, copilot, and pi
 //
@@ -50,7 +46,6 @@ import (
 	"github.com/fmind/dot/dot/internal/buildinfo"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
-	"github.com/fmind/dot/dot/internal/runctx"
 )
 
 const rootDescription = `Exit codes: 0 success or broken pipe; 1 failure or unhealthy result; 2 usage error; 130 SIGINT; 143 SIGTERM.
@@ -59,23 +54,18 @@ Reports go to stdout; prompts and errors go to stderr.
 -j/--json emits one deterministic JSON object on stdout and structured JSON error envelopes on stderr.
 Run dot COMMAND --help for contract details and examples.`
 
-func stateFrom(c *cli.Command, stdin io.Reader, flags *runFlags) *app.State {
+func stateFrom(c *cli.Command, stdin io.Reader, configExplicit bool) *app.State {
 	st := app.New(effectiveString(c, "config"), effectiveBool(c, "no-color"), stdin, c.Root().Writer, c.Root().ErrWriter)
-	if mode, err := report.ParseColorMode(effectiveString(c, "color")); err == nil {
+	st.ConfigExplicit = configExplicit
+	if mode, err := resolveColorMode(c); err == nil {
 		st.ColorMode = mode
-	}
-	if flags != nil {
-		st.ConfigExplicit = flags.explicitConfig
 	}
 	return st
 }
 
-func handleRootVersion(ctx context.Context, c *cli.Command, flags *runFlags) (context.Context, error) {
+func handleRootVersion(ctx context.Context, c *cli.Command) (context.Context, error) {
 	if !c.Bool("version") {
 		return ctx, nil
-	}
-	if flags != nil && flags.explicitConfig {
-		return ctx, errs.NewUsage("flag --config is not supported with --version")
 	}
 	if c.Args().Len() > 0 {
 		return ctx, errs.NewUsage("unexpected argument with --version: " + c.Args().First())
@@ -86,42 +76,31 @@ func handleRootVersion(ctx context.Context, c *cli.Command, flags *runFlags) (co
 	return ctx, &errs.SilentExitError{Code: 0}
 }
 
-func captureRunFlags(c *cli.Command, flags *runFlags) error {
-	if c == nil || flags == nil {
-		return nil
-	}
-	if c.Root() != c && flags.explicitConfig && !subtreeAcceptsConfig(c) {
-		return errs.NewUsage("flag --config is not supported by " + c.FullName())
-	}
-	if c.SkipFlagParsing {
-		return nil
-	}
-	mode, err := resolveColorMode(c)
-	if err != nil {
-		return err
-	}
-	flags.noColor = c.Bool("no-color")
-	flags.colorMode = mode
-	if c.Root() == c {
-		return nil
-	}
-	leaf := len(visibleSubcommands(c.Commands)) == 0
-	jsonSet := effectiveBool(c, "json")
-	if leaf || jsonSet || isAlwaysJSONCommand(c) {
-		flags.asJSON = jsonSet || isAlwaysJSONCommand(c)
-	}
-	return nil
-}
-
 func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string, flags *runFlags) *cli.Command {
-	capture := func(c *cli.Command) error {
-		return captureRunFlags(c, flags)
-	}
 	onUsage := onUsageError
+	capture := func(c *cli.Command) error {
+		if c == nil || c.SkipFlagParsing {
+			return nil
+		}
+		mode, err := resolveColorMode(c)
+		if err != nil {
+			return err
+		}
+		flags.noColor = effectiveBool(c, "no-color")
+		flags.colorMode = mode
+		if effectiveBool(c, "json") {
+			flags.asJSON = true
+		}
+		return nil
+	}
+
+	stateOf := func(c *cli.Command) *app.State {
+		return stateFrom(c, stdin, flags.configExplicit)
+	}
 
 	root := &cli.Command{
 		Name:                            "dot",
-		Usage:                           "Manage workstation tools, repositories, and agent setup",
+		Usage:                           "Manage workstation privacy, repositories, and agent setup",
 		Description:                     rootDescription,
 		Version:                         buildinfo.EffectiveVersion(),
 		HideVersion:                     true,
@@ -129,46 +108,39 @@ func newCommand(stdin io.Reader, stdout, stderr io.Writer, unknownCmd *string, f
 		Writer:                          stdout,
 		ErrWriter:                       stderr,
 		EnableShellCompletion:           true,
-		ConfigureShellCompletionCommand: func(c *cli.Command) { attachFlagCapture(c, capture) },
+		ConfigureShellCompletionCommand: func(c *cli.Command) { attachBefore(c, capture) },
 		ExitErrHandler:                  func(context.Context, *cli.Command, error) {},
 		OnUsageError:                    onUsage,
-		CommandNotFound:                 captureCommandNotFound(unknownCmd),
+		CommandNotFound:                 func(_ context.Context, _ *cli.Command, name string) { *unknownCmd = name },
 		Flags:                           rootFlags(),
-		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
-			return handleRootVersion(ctx, c, flags)
-		},
+		Before:                          handleRootVersion,
 		Commands: []*cli.Command{
-			checkCmd(stdin, onUsage, flags),
-			configCmd(stdin, onUsage, flags),
-			contextCmd(stdin, onUsage, flags),
-			doctorCmd(stdin, onUsage, flags),
-			gwsCmd(stdin, onUsage),
-			harnessCmd(stdin, onUsage),
-			loginCmd(stdin, onUsage, flags),
-			privacyCmd(stdin, onUsage, flags),
-			pullCmd(stdin, onUsage, flags),
-			reviewCmd(stdin, onUsage, flags),
-			statusCmd(stdin, onUsage, flags),
-			trustCmd(stdin, onUsage, flags),
+			configCmd(stateOf, onUsage),
+			contextCmd(stateOf, onUsage),
+			doctorCmd(stateOf, onUsage),
+			harnessCmd(stateOf, onUsage),
+			privacyCmd(stateOf, onUsage),
+			pullCmd(stateOf, onUsage),
+			statusCmd(stateOf, onUsage),
+			trustCmd(stateOf, onUsage),
 		},
 	}
-	attachFlagCapture(root, capture)
+	attachBefore(root, capture)
 	return root
 }
 
 func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	ctx, stop := runctx.SignalContext()
+	ctx, stop := app.SignalContext()
 	defer stop()
 
 	var unknownCmd string
-	var flags runFlags
+	flags := scanErrorFlags(args[1:])
 	rootCmd := newCommand(stdin, stdout, stderr, &unknownCmd, &flags)
-	flags = prescanRunFlags(rootCmd, args[1:])
 	err := rootCmd.Run(ctx, args)
 	if err == nil && unknownCmd != "" {
 		err = errs.NewUsage("unknown command: " + unknownCmd)
 	}
-	if code, handled := runctx.HandleEarlyExit(ctx, err, stderr); handled {
+	if code, handled := app.HandleEarlyExit(ctx, err, stderr); handled {
 		return code
 	}
 	if usageErr, ok := errors.AsType[*errs.UsageError](err); ok {

@@ -49,7 +49,7 @@ func TestDotBinaryContracts(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("--help exit %d", code)
 	}
-	for _, sub := range []string{"check", "config", "context", "doctor", "gws", "harness", "login", "privacy", "pull", "review", "status", "trust"} {
+	for _, sub := range []string{"config", "context", "doctor", "harness", "privacy", "pull", "status", "trust"} {
 		if !strings.Contains(help, sub) {
 			t.Fatalf("--help missing command %q:\n%s", sub, help)
 		}
@@ -85,26 +85,16 @@ func TestDotBinaryContracts(t *testing.T) {
 		t.Fatalf("completion fish = (%d, %q)", code, comp)
 	}
 
-	// Unknown flags, conflicting flags, unknown provider, and unknown subcommand exit 2 with empty stdout.
-	out, _, code = run("--unknown-flag")
-	if code != 2 || out != "" {
-		t.Fatalf("--unknown-flag = (%q, %d), want empty/2", out, code)
-	}
-	out, _, code = run("doctor", "--headroom", "--fix")
-	if code != 2 || out != "" {
-		t.Fatalf("doctor --headroom --fix = (%q, %d), want empty/2", out, code)
-	}
-	out, _, code = run("login", "bogus")
-	if code != 2 || out != "" {
-		t.Fatalf("login bogus = (%q, %d), want empty/2", out, code)
-	}
-	out, _, code = run("nonexistent")
-	if code != 2 || out != "" {
-		t.Fatalf("nonexistent = (%q, %d), want empty/2", out, code)
-	}
-	out, errOut, code = run("-c", "/nonexistent/dot.yaml", "harness", "nonexistent")
-	if code != 2 || out != "" || !strings.Contains(errOut, "--config is not supported") {
-		t.Fatalf("-c harness nonexistent = (%q, %q, %d), want --config usage error/2", out, errOut, code)
+	// Unknown flags, bad doctor group, and unknown subcommand exit 2 with empty stdout.
+	for _, bad := range [][]string{
+		{"--unknown-flag"},
+		{"doctor", "--only", "bogus"},
+		{"nonexistent"},
+	} {
+		out, _, code = run(bad...)
+		if code != 2 || out != "" {
+			t.Fatalf("%v = (%q, %d), want empty/2", bad, out, code)
+		}
 	}
 
 	// Broken stdout pipe (EPIPE) exits 0 without stderr noise.
@@ -124,7 +114,7 @@ func TestDotBinaryContracts(t *testing.T) {
 		t.Fatalf("EPIPE exit = %v, want 0 (stderr=%q)", runErr, pipeErr.String())
 	}
 
-	// Deterministic SIGTERM exits 143 using a blocking PATH stub.
+	// Deterministic SIGTERM exits 143 using a blocking PATH stub for git (invoked by doctor secrets/git-signing).
 	stubDir := t.TempDir()
 	readyFIFO := filepath.Join(stubDir, "started.fifo")
 	if err := syscall.Mkfifo(readyFIFO, 0o600); err != nil {
@@ -135,11 +125,11 @@ func TestDotBinaryContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = fifo.Close() }()
-	stub := filepath.Join(stubDir, "mise")
+	stub := filepath.Join(stubDir, "git")
 	if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf ok > "+readyFIFO+"\nexec sleep 10\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	sigCmd := exec.CommandContext(t.Context(), bin, "doctor", "--deep")
+	sigCmd := exec.CommandContext(t.Context(), bin, "doctor", "--only", "secrets")
 	sigCmd.Env = slices.Concat(env, []string{"PATH=" + stubDir + ":/usr/bin:/bin"})
 	if err := sigCmd.Start(); err != nil {
 		t.Fatal(err)

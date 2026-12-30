@@ -29,12 +29,12 @@ For `fmind/dot`, run the canonical live calibration harness (owns sandbox isolat
 go -C dot test -race -count=1 -shuffle=on -tags live -timeout 5m ./tests/workstation
 ```
 
-For standalone repos, probe each fixture in a `/var/tmp` sandbox and verify on every run:
+For standalone repos, probe each fixture in a `/var/tmp` sandbox against [review.schema.json](review.schema.json) and verify on every run:
 
 ```bash
 agy --no-server --agent <role> --model <model> --effort medium --print-timeout 2m \
   --output-format json --sandbox --disable-slash-commands \
-  --settings '{"allowNonWorkspaceAccess":false}' --json-schema <(dot review --print-schema) \
+  --settings '{"allowNonWorkspaceAccess":false}' --json-schema ~/.agents/skills/subagent/references/review.schema.json \
   -p "Audit $sandbox/bad.py read-only strictly against your Audit Rubric and Output Contract."
 ```
 

@@ -12,7 +12,7 @@ Installed `dot --help` owns exact subcommands, flags, and JSON fields. Examples 
 - **Precedence**: `--config`, `DOT_CONFIG_PATH`, `~/.config/dot.yaml`, falling back to built-ins when the default is missing.
 - **Config fail-closed**: Broken symlinks, unknown keys, or missing explicit paths fail closed.
 - **Commands ignoring `dot.yaml`**: Subcommands without `--config` in `dot <cmd> --help` exit `2` on `-c`.
-- **Explicit path overrides**: Explicit paths on `pull`, `status`, and `check` ignore implicit `dot.yaml`.
+- **Explicit path overrides**: Explicit paths on `pull` and `status` ignore implicit `dot.yaml`.
 - **Streams**: Data on stdout, progress/errors on stderr (`--color=always` rejects `--no-color`).
 - **Exit codes**: `0` ok/`EPIPE`, `1` error/incomplete, `2` usage, `130` `SIGINT`, `143` `SIGTERM`.
 - **JSON mode**: `-j`/`--json` emits empty stdout and stderr `{"error_code","message","hint"?}` on failures.
@@ -20,20 +20,18 @@ Installed `dot --help` owns exact subcommands, flags, and JSON fields. Examples 
 
 ## Non-obvious command traps
 
-- **`check`**: Exits `1` on broken locks, missing baselines, `dot` coupling, or drift, and warns (`0`) on pin lag.
-- **`review`**: Supports `--harness agy|pi|copilot` (`factcheck` requires `agy`).
-- Rejects `--effort` with suffixed `--model`, `--base` in `factcheck`, and invalid `--allow-repo-mcp` (`2`). See [headless-review](../../subagent/references/headless-review.md).
-- **`trust`**: Refuses `$HOME` and ancestors, registers `trust.agy_projects` as `local-<slug>`, and stays separate from `mise trust`.
-- **`dot gws <action>`**: Compiled first-party helpers (`dot gws drive-upload`, `dot gws docs-text`).
+- **`doctor`**: Checks workstation `secrets` (file permissions and Git SSH signing), `sync` (chezmoi status and skill links), and `agents` (host discovery, global context budget, and trust hygiene).
+- **`trust`**: Refuses `$HOME` and ancestors, manages trusted GitHub owners across harnesses, and stays separate from `mise trust`.
+- **`privacy`**: Scans working trees or `--staged` diffs for private identifiers, local paths, and configured patterns before pushing to public repos.
+- **`harness`**: Launches `agy`, `copilot`, or `pi` with clean global mise shims and non-interactive defaults.
 - **Completions**: `carapace` serves live Fish completions, with `dot_config/carapace/specs/` bridging first-party `urfave/cli` CLIs.
 
 ## Core commands
 
 ```bash
-dot doctor --json && dot doctor --headroom
-dot check -q
-dot config --check -q && dot privacy --staged -q
-dot review --base origin/main --agent code --agent security --fail-on block --json
+dot doctor --json
+dot config --json && dot privacy --staged -q
+dot context --project . --check
 dot status --fetch --json && dot trust list
 # authorized mutations:
 dot pull . && dot trust all ~/.local/share/chezmoi

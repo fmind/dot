@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -34,6 +33,7 @@ func stageModifySource(tb testing.TB, root string) (src, cfg, state string) {
 		"private_dot_gemini/private_antigravity-cli/modify_private_keybindings.json",
 		"private_dot_gemini/private_antigravity-cli/modify_private_settings.json",
 		"private_dot_gemini/private_config/modify_private_config.json",
+		"private_dot_gemini/private_config/projects/create_private_local-chezmoi.json.tmpl",
 		"private_dot_pi/private_agent/modify_private_settings.json",
 	} {
 		testkit.CopyFile(tb, filepath.Join(root, filepath.FromSlash(rel)), filepath.Join(src, filepath.FromSlash(rel)))
@@ -168,19 +168,13 @@ func TestChezmoiModifyTemplatesMergePreserveAndIdempotence(t *testing.T) {
 	}
 }
 
-func TestChezmoiAntigravityDenyParityWithPolicy(t *testing.T) {
+func TestChezmoiStaticAntigravityDenyAndRemoteProject(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	src, cfg, state := stageModifySource(t, root)
 	home := testkit.RealTempDir(t)
-	xdgCfg := filepath.Join(testkit.RealTempDir(t), "xdg-cfg")
-	xdgCache := filepath.Join(testkit.RealTempDir(t), "xdg-cache")
-	gcloudCfg := filepath.Join(testkit.RealTempDir(t), "custom-gcloud")
-	ghCfg := filepath.Join(testkit.RealTempDir(t), "custom-gh")
 	for _, d := range []string{
 		filepath.Join(home, ".config/gws-personal"),
-		filepath.Join(xdgCfg, "gws"),
-		filepath.Join(xdgCfg, "gws-client"),
 		filepath.Join(home, ".ssh"),
 	} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -192,27 +186,15 @@ func TestChezmoiAntigravityDenyParityWithPolicy(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	envMap := map[string]string{
-		"HOME":                                   home,
-		"XDG_CONFIG_HOME":                        xdgCfg,
-		"XDG_CACHE_HOME":                         xdgCache,
-		"CLOUDSDK_CONFIG":                        gcloudCfg,
-		"GH_CONFIG_DIR":                          ghCfg,
-		"FNOX_AGE_KEY_FILE":                      filepath.Join(home, "custom-fnox-age.txt"),
-		"GOOGLE_APPLICATION_CREDENTIALS":         filepath.Join(home, "adc.json"),
-		"CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE": filepath.Join(home, "gcloud-override.json"),
-		"GOOGLE_WORKSPACE_CLI_CONFIG_DIR":        filepath.Join(home, "custom-gws"),
-		"GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE":  filepath.Join(home, "gws-creds.json"),
-	}
-	env := make([]string, 0, 1+len(envMap))
-	env = append(env, "PATH="+os.Getenv("PATH"))
-	for k, v := range envMap {
-		env = append(env, k+"="+v)
+	// Ephemeral credential env vars must NOT be baked into managed deny lists.
+	env := []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + home,
+		"GOOGLE_APPLICATION_CREDENTIALS=" + filepath.Join(home, "ephemeral-adc.json"),
+		"GOOGLE_WORKSPACE_CLI_CONFIG_DIR=" + filepath.Join(home, "ephemeral-gws"),
 	}
 	testkit.RunChezmoi(t, src, cfg, "", env,
 		"apply", "--force", "--source", src, "--destination", home, "--config", cfg, "--persistent-state", state)
-
-	want := policy.ExpandAntigravityDenyRules(home, func(k string) string { return envMap[k] })
 
 	var agySettings struct {
 		Permissions struct {
@@ -226,10 +208,6 @@ func TestChezmoiAntigravityDenyParityWithPolicy(t *testing.T) {
 	if err := json.Unmarshal(rawSettings, &agySettings); err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff(want, agySettings.Permissions.Deny); diff != "" {
-		t.Fatalf("settings.json deny floor diverged from policy.ExpandAntigravityDenyRules (-want +got):\n%s", diff)
-	}
-
 	var agyRemote struct {
 		UserSettings struct {
 			GlobalPermissionGrants struct {
@@ -244,8 +222,62 @@ func TestChezmoiAntigravityDenyParityWithPolicy(t *testing.T) {
 	if err := json.Unmarshal(rawRemote, &agyRemote); err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff(want, agyRemote.UserSettings.GlobalPermissionGrants.Deny); diff != "" {
-		t.Fatalf("config.json deny floor diverged from policy.ExpandAntigravityDenyRules (-want +got):\n%s", diff)
+	if diff := cmp.Diff(agySettings.Permissions.Deny, agyRemote.UserSettings.GlobalPermissionGrants.Deny); diff != "" {
+		t.Fatalf("settings.json and config.json deny floors diverged (-settings +config):\n%s", diff)
+	}
+	deny := agySettings.Permissions.Deny
+	for _, wantRule := range []string{
+		"read_file(" + filepath.Join(home, ".config/gws-personal") + ")",
+		"read_file(" + filepath.Join(home, ".ssh/id_ed25519_signing_work") + ")",
+		"read_file(" + filepath.Join(home, ".ssh/id_ed25519_signing_personal") + ")",
+	} {
+		if !slices.Contains(deny, wantRule) {
+			t.Fatalf("missing expected static deny rule %q in %v", wantRule, deny)
+		}
+	}
+	for _, forbid := range []string{"ephemeral-adc.json", "ephemeral-gws", "id_ed25519_signing_personal.pub"} {
+		for _, rule := range deny {
+			if strings.Contains(rule, forbid) {
+				t.Fatalf("unexpected rule %q containing %q", rule, forbid)
+			}
+		}
+	}
+
+	// Verify static Remote Control project seed file (0600, create_-only semantics).
+	projPath := filepath.Join(home, ".gemini/config/projects/local-chezmoi.json")
+	info, err := os.Stat(projPath)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("local-chezmoi.json mode = %v (err=%v), want 0600", info, err)
+	}
+	var proj struct {
+		ID               string `json:"id"`
+		Name             string `json:"name"`
+		ProjectResources struct {
+			Resources []struct {
+				FolderURI string `json:"folderUri"`
+			} `json:"resources"`
+		} `json:"projectResources"`
+	}
+	projBytes, err := os.ReadFile(projPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(projBytes, &proj); err != nil {
+		t.Fatalf("decode local-chezmoi.json: %v", err)
+	}
+	wantURI := "file://" + src
+	if proj.ID != "local-chezmoi" || proj.Name != "chezmoi" || len(proj.ProjectResources.Resources) != 1 || proj.ProjectResources.Resources[0].FolderURI != wantURI {
+		t.Fatalf("unexpected local-chezmoi.json: %+v (want folderUri=%s)", proj, wantURI)
+	}
+	custom := `{"id":"local-chezmoi","name":"custom"}` + "\n"
+	if err := os.WriteFile(projPath, []byte(custom), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testkit.RunChezmoi(t, src, cfg, "", env,
+		"apply", "--force", "--source", src, "--destination", home, "--config", cfg, "--persistent-state", state)
+	after, err := os.ReadFile(projPath)
+	if err != nil || string(after) != custom {
+		t.Fatalf("create_ template overwrote existing project file: got %q (err=%v)", string(after), err)
 	}
 }
 

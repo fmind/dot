@@ -29,7 +29,7 @@ Favor explicit SQL, pure-Go drivers (`CGO_ENABLED=0`), and simple graceful-drain
 
 - **Transactional queues**: Use `riverqueue/river` (`InsertTx`) when already on PostgreSQL for transactional jobs.
 - **Serverless queues**: Use **GCP Cloud Tasks** or **Cloud Scheduler** for serverless HTTP push.
-- **Worker and one-shot job starter**: Copy [worker/main.go.template](../templates/worker/main.go.template) for either a long-running polling/queue worker or a `--once` Cloud Run Job / cron binary.
+- **Worker and one-shot job entrypoints**: Support both long-running polling/queue loops and `--once` Cloud Run Job or cron invocations from one `cmd/<slug>/main.go` entrypoint.
 - **Bounded concurrency**: Bound per-batch work with `errgroup.WithContext(ctx)` + `g.SetLimit(n)`.
 - **Shutdown signals**: Listen for `SIGINT`/`SIGTERM` via `signal.NotifyContext` and stop claiming new jobs on shutdown.
 - **In-flight drain**: Let in-flight work finish under a deadline (`riverClient.Stop(shutdownCtx)`).

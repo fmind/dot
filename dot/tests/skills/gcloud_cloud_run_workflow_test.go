@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -97,88 +95,6 @@ func TestCloudRunInstallsExactImageToolsBeforePush(t *testing.T) {
 		if !slices.Contains(diGoLines, allow) {
 			t.Fatalf(".dockerignore.go missing allowlist entry %q", allow)
 		}
-	}
-}
-
-func TestSecretSeedValidatesBeforeStartingWriter(t *testing.T) {
-	t.Parallel()
-	depBytes, err := os.ReadFile(filepath.Join(testkit.RepoRoot(t), "skills/gcloud/references/cloud-run/GUIDE.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, section, ok := strings.Cut(string(depBytes), "Seed a runtime secret when authorized")
-	if !ok {
-		t.Fatal("missing secret seed section in GUIDE.md")
-	}
-	m := regexp.MustCompile("(?s)```bash\n(.*?)\n\\s*```").FindStringSubmatch(section)
-	if m == nil {
-		t.Fatal("missing bash snippet in GUIDE.md")
-	}
-	snippet := m[1]
-
-	cases := []struct {
-		name   string
-		hasKey bool
-		apiKey string
-		wantOK bool
-	}{
-		{"literal-shell-chars", true, "literal $(text) `value`", true},
-		{"preserve-spaces", true, "preserve spaces ", true},
-		{"unset", false, "", false},
-		{"empty", true, "", false},
-		{"embedded-newline", true, "invalid\nline", false},
-		{"embedded-cr", true, "invalid\rline", false},
-		{"trailing-newline", true, "trailing newline\n", false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			tmp := t.TempDir()
-			tools := filepath.Join(tmp, "bin")
-			work := filepath.Join(tmp, "work")
-			if err := os.MkdirAll(work, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			writerInput := filepath.Join(tmp, "writer-input")
-			writerArgv := filepath.Join(tmp, "writer-argv")
-			testkit.WriteArgvStdinRecorder(t, filepath.Join(tools, "gcloud"), writerArgv, writerInput, "")
-			env := []string{
-				"PATH=" + tools + string(os.PathListSeparator) + "/usr/bin:/bin",
-			}
-			if tc.hasKey {
-				env = append(env, "API_KEY="+tc.apiKey)
-			}
-			res := testkit.Run(t, testkit.RunOpts{Dir: work, Env: env, Timeout: 60 * time.Second}, "bash", "-c", snippet)
-			if (res.ExitCode == 0) != tc.wantOK {
-				t.Fatalf("exit=%d wantOK=%v stderr=%s", res.ExitCode, tc.wantOK, res.Stderr)
-			}
-			_, statErr := os.Stat(writerInput)
-			if (statErr == nil) != tc.wantOK {
-				t.Fatalf("writer started=%v, wantOK=%v", statErr == nil, tc.wantOK)
-			}
-			if tc.wantOK {
-				gotIn, _ := os.ReadFile(writerInput)
-				if string(gotIn) != tc.apiKey {
-					t.Fatalf("writer stdin = %q, want %q", string(gotIn), tc.apiKey)
-				}
-				argvBytes, _ := os.ReadFile(writerArgv)
-				var argv []string
-				if err := json.Unmarshal(argvBytes, &argv); err != nil {
-					t.Fatal(err)
-				}
-				wantArgv := []string{"secrets", "versions", "add", "api-key", "--project=<project>", "--data-file=-"}
-				if diff := cmp.Diff(wantArgv, argv); diff != "" {
-					t.Fatalf("writer argv mismatch (-want +got):\n%s", diff)
-				}
-			}
-			entries, _ := os.ReadDir(work)
-			if len(entries) != 0 || res.Stdout != "" {
-				t.Fatalf("unexpected workdir files or stdout: entries=%v stdout=%q", entries, res.Stdout)
-			}
-			if tc.apiKey != "" && strings.Contains(res.Stderr, tc.apiKey) {
-				t.Fatalf("secret leaked in stderr: %q", res.Stderr)
-			}
-		})
 	}
 }
 

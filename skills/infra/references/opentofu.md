@@ -11,10 +11,9 @@ Prefer a small `infra/` directory inside the app repository over a separate IaC 
 
 ## Scaffold Starter
 
-Copy templates from `skills/infra/templates/opentofu/` into `infra/` (or repo root for standalone infra repos):
+Copy [versions.tf](../templates/opentofu/versions.tf) into `infra/` (or repo root for standalone infra repos) and add `variables.tf`, `main.tf`, `tests/main.tftest.hcl`, and `terraform.example.tfvars`:
 
-- [versions.tf](../templates/opentofu/versions.tf), [variables.tf](../templates/opentofu/variables.tf), [main.tf](../templates/opentofu/main.tf), [main.tftest.hcl](../templates/opentofu/main.tftest.hcl) (under `tests/`), [terraform.example.tfvars](../templates/opentofu/terraform.example.tfvars).
-- For standalone infra repos, also copy [mise.toml](../templates/opentofu/mise.toml) and add the OpenTofu delta in [lefthook](../../git-delivery/references/lefthook.md#stack-formatter-deltas).
+- For standalone infra repos, layer `TF_IN_AUTOMATION = "1"`, `opentofu`, `trivy`, and `tofu` format/validate/test/plan tasks onto [repo-core.toml](../../mise/templates/repo-core.toml) with the OpenTofu delta in [lefthook](../../git-delivery/references/lefthook.md#stack-formatter-deltas).
 - Generate `.terraform.lock.hcl` locally via `tofu init -backend=false` and commit it (never copy another repo's lockfile).
 - Add `*.tfstate*`, `*.tfplan`, `*.tfvars` (except `terraform.example.tfvars`), `fnox.local.toml`, `.fnox.local.toml`, and `.terraform/` to `.gitignore`.
 

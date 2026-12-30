@@ -53,11 +53,6 @@ func NewNotFound(msg, hint string) *CodedError {
 	return &CodedError{Code: "not_found", Message: msg, Hint: hint}
 }
 
-// NewConflict constructs a CodedError with error_code "conflict".
-func NewConflict(msg, hint string) *CodedError {
-	return &CodedError{Code: "conflict", Message: msg, Hint: hint}
-}
-
 // Error returns the error message.
 func (e *CodedError) Error() string {
 	if e.Message != "" {

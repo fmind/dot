@@ -3,62 +3,50 @@ package miseutil_test
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/fmind/dot/dot/internal/miseutil"
 )
 
-func TestDataDirAndParseBinPaths(t *testing.T) {
+func TestMiseutilPathsAndPins(t *testing.T) {
 	t.Parallel()
-
-	if got := miseutil.ParseBinPaths("/a/bin\n\n/b/bin\n"); got != "/a/bin:/b/bin" {
-		t.Fatalf("ParseBinPaths = %q, want /a/bin:/b/bin", got)
-	}
-	if got := miseutil.ParseBinPaths("relative/bin\n"); got != "" {
-		t.Fatalf("ParseBinPaths(relative) = %q, want empty", got)
-	}
 	if got := miseutil.DataDir("/h", func(k string) string {
 		if k == "MISE_DATA_DIR" {
-			return "/"
+			return "/custom/mise/"
 		}
 		return ""
-	}); got != "/" {
-		t.Fatalf("DataDir('/') = %q, want /", got)
+	}); got != "/custom/mise" {
+		t.Fatalf("DataDir = %q, want /custom/mise", got)
 	}
 	if got := miseutil.ShimsDir("/h", func(string) string { return "" }); got != "/h/.local/share/mise/shims" {
 		t.Fatalf("ShimsDir = %q", got)
 	}
-}
 
-func TestGlobalToolBinariesFromRepoConfig(t *testing.T) {
-	t.Parallel()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "dot_config", "mise", "config.toml"))
-	if err != nil {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "mise.toml"), []byte("min_version = \"2026.12.12\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	linuxBins, err := miseutil.GlobalToolBinaries(raw, "linux")
-	if err != nil {
+	lock := `
+[[tools.go]]
+version = "1.27.5"
+
+[[tools.python]]
+version = "3.15.2"
+
+[[tools.fish]]
+version = "4.0.0"
+`
+	if err := os.WriteFile(filepath.Join(dir, "mise.lock"), []byte(lock), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.IsSorted(linuxBins) {
-		t.Fatalf("linuxBins not sorted: %v", linuxBins)
-	}
-	for _, want := range []string{"bf", "fmind", "go", "golangci-lint", "gws", "nvim", "rg", "supagents", "witr"} {
-		if !slices.Contains(linuxBins, want) {
-			t.Fatalf("linuxBins missing %q: %v", want, linuxBins)
-		}
-	}
-	if slices.Contains(linuxBins, "colima") || slices.Contains(linuxBins, "limactl") {
-		t.Fatalf("linuxBins must exclude macOS-only tools: %v", linuxBins)
-	}
-	darwinBins, err := miseutil.GlobalToolBinaries(raw, "darwin")
+	pins, err := miseutil.LoadCanonicalPins(dir)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("LoadCanonicalPins failed: %v", err)
 	}
-	for _, want := range []string{"colima", "eza", "limactl"} {
-		if !slices.Contains(darwinBins, want) {
-			t.Fatalf("darwinBins missing %q: %v", want, darwinBins)
-		}
+	if pins.MinMiseVersion != "2026.12.12" || pins.CanonicalGoMinor != "1.27" || pins.CanonicalPythonMinor != "3.15" {
+		t.Fatalf("unexpected pins: %+v", pins)
+	}
+	if _, hasFish := pins.Tools["fish"]; hasFish {
+		t.Fatalf("workstation-only fish should be excluded: %+v", pins.Tools)
 	}
 }

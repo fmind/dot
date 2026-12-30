@@ -53,18 +53,18 @@ func TestStateResolveHomeValidationAndRequireTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Config default: %v", err)
 	}
-	origLogin := c1.Auth.Login[0]
-	c1.Auth.Login[0] = "mutated"
+	origDir := c1.Pull.Directories[0]
+	c1.Pull.Directories[0] = "mutated"
 	c2, err := s.Config()
 	if err != nil {
 		t.Fatalf("Config cached: %v", err)
 	}
-	if c2.Auth.Login[0] != origLogin {
-		t.Fatalf("State.Config mutated cached slice: got %q, want %q", c2.Auth.Login[0], origLogin)
+	if c2.Pull.Directories[0] != origDir {
+		t.Fatalf("State.Config mutated cached slice: got %q, want %q", c2.Pull.Directories[0], origDir)
 	}
 }
 
-func TestResolveChezmoiSourcePrecedence(t *testing.T) {
+func TestProbeChezmoiSourcePrecedence(t *testing.T) {
 	home := t.TempDir()
 	if resolved, err := filepath.EvalSymlinks(home); err == nil {
 		home = resolved
@@ -72,10 +72,8 @@ func TestResolveChezmoiSourcePrecedence(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("CHEZMOI_SOURCE_DIR", "")
 
-	explicit := filepath.Join(home, "explicit-src")
 	envSrc := filepath.Join(home, "env-src")
 	czSrc := filepath.Join(home, "custom-cz")
-	fallback := filepath.Join(home, ".local", "share", "chezmoi")
 
 	s := app.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
 	s.Home = home
@@ -89,30 +87,21 @@ func TestResolveChezmoiSourcePrecedence(t *testing.T) {
 		},
 	}
 
-	// Explicit wins over env and chezmoi.
 	t.Setenv("CHEZMOI_SOURCE_DIR", envSrc)
-	got, err := s.ResolveChezmoiSource(t.Context(), "~/explicit-src", nil)
-	if err != nil || got != explicit {
-		t.Fatalf("explicit ResolveChezmoiSource = (%q, %v), want %q", got, err, explicit)
+	got, has, err := s.ProbeChezmoiSource(t.Context(), nil)
+	if err != nil || !has || got != envSrc {
+		t.Fatalf("env ProbeChezmoiSource = (%q, %v, %v), want (%q, true, nil)", got, has, err, envSrc)
 	}
 
-	// CHEZMOI_SOURCE_DIR wins over chezmoi source-path.
-	got, err = s.ResolveChezmoiSource(t.Context(), "", nil)
-	if err != nil || got != envSrc {
-		t.Fatalf("env ResolveChezmoiSource = (%q, %v), want %q", got, err, envSrc)
-	}
-
-	// chezmoi source-path wins over default fallback when valid.
 	t.Setenv("CHEZMOI_SOURCE_DIR", "")
-	got, err = s.ResolveChezmoiSource(t.Context(), "", func(p string) bool { return p == czSrc })
-	if err != nil || got != czSrc {
-		t.Fatalf("chezmoi ResolveChezmoiSource = (%q, %v), want %q", got, err, czSrc)
+	got, has, err = s.ProbeChezmoiSource(t.Context(), func(p string) bool { return p == czSrc })
+	if err != nil || !has || got != czSrc {
+		t.Fatalf("chezmoi ProbeChezmoiSource = (%q, %v, %v), want (%q, true, nil)", got, has, err, czSrc)
 	}
 
-	// Rejected chezmoi source-path falls back to ~/.local/share/chezmoi.
-	got, err = s.ResolveChezmoiSource(t.Context(), "", func(string) bool { return false })
-	if err != nil || got != fallback {
-		t.Fatalf("fallback ResolveChezmoiSource = (%q, %v), want %q", got, err, fallback)
+	got, has, err = s.ProbeChezmoiSource(t.Context(), func(string) bool { return false })
+	if err != nil || !has || got != "" {
+		t.Fatalf("rejected ProbeChezmoiSource = (%q, %v, %v), want (\"\", true, nil)", got, has, err)
 	}
 }
 

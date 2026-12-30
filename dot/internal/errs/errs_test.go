@@ -32,10 +32,6 @@ func TestErrorTypes(t *testing.T) {
 	if nf.Code != "not_found" || nf.Error() != "missing file" || nf.Hint != "Check the path." {
 		t.Fatalf("NewNotFound = %+v", nf)
 	}
-	cf := errs.NewConflict("drift detected", "Re-run sync.")
-	if cf.Code != "conflict" || cf.Error() != "drift detected" {
-		t.Fatalf("NewConflict = %+v", cf)
-	}
 	codeOnly := &errs.CodedError{Code: "io_error"}
 	if codeOnly.Error() != "io_error" {
 		t.Fatalf("codeOnly.Error() = %q, want io_error", codeOnly.Error())

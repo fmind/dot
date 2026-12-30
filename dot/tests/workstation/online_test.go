@@ -3,7 +3,11 @@
 package workstation_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/v2"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,9 +22,16 @@ import (
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
-const themeRepoURL = "https://github.com/fmind/theme"
+const (
+	themeRepoURL          = "https://github.com/fmind/theme"
+	maxMiseInstallerBytes = 4 << 20
+)
 
-var themeRevRe = regexp.MustCompile(`\{\{ \$rev := "([0-9a-f]{40})" \}\}`)
+var (
+	themeRevRe          = regexp.MustCompile(`\{\{ \$rev := "([0-9a-f]{40})" \}\}`)
+	installMiseVerRe    = regexp.MustCompile(`(?m)^MINIMUM_MISE_VERSION="([0-9.]+)"$`)
+	installMiseSHA256Re = regexp.MustCompile(`(?m)^MISE_INSTALLER_SHA256="([0-9a-f]{64})"$`)
+)
 
 func isolatedGlobalMiseEnv(t *testing.T, ws, cfg, physRoot, locked string) []string {
 	t.Helper()
@@ -212,5 +223,45 @@ func TestOnlineThemeBlocks(t *testing.T) {
 		if diff := cmp.Diff(upStar[key], localStar[key]); diff != "" {
 			t.Errorf("dot_config/starship.toml %s differs from fmind/theme %s (-upstream +local):\n%s", key, rev, diff)
 		}
+	}
+}
+
+func TestOnlineMiseInstallerChecksum(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	raw, err := fsx.ReadRootFile(root, "install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	verMatch := installMiseVerRe.FindSubmatch(raw)
+	shaMatch := installMiseSHA256Re.FindSubmatch(raw)
+	if len(verMatch) < 2 || len(shaMatch) < 2 {
+		t.Fatal("install.sh missing MINIMUM_MISE_VERSION or MISE_INSTALLER_SHA256")
+	}
+	ver, want := string(verMatch[1]), string(shaMatch[1])
+	url := "https://github.com/jdx/mise/releases/download/v" + ver + "/install.sh"
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("download %s: %v", url, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("download %s: HTTP %s", url, resp.Status)
+	}
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(resp.Body, maxMiseInstallerBytes+1))
+	if err != nil {
+		t.Fatalf("read %s: %v", url, err)
+	}
+	if n > maxMiseInstallerBytes {
+		t.Fatalf("download %s exceeded %d bytes", url, maxMiseInstallerBytes)
+	}
+	if got := hex.EncodeToString(h.Sum(nil)); got != want {
+		t.Fatalf("install.sh MISE_INSTALLER_SHA256 = %s, upstream v%s install.sh is %s", want, ver, got)
 	}
 }

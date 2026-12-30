@@ -2,7 +2,6 @@ package doctor
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -15,27 +14,65 @@ import (
 	"github.com/fmind/dot/dot/internal/contextbudget"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
-	"github.com/fmind/dot/dot/internal/jsonc"
-	"github.com/fmind/dot/dot/internal/policy"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
 	"github.com/fmind/dot/dot/internal/trust"
 )
 
-var validDoctorGroups = []string{
-	"auth",
-	"secrets",
-	"sync",
-	"systemd",
-	"docker",
-	"resources",
-	"tools",
-	"install",
-	"agents",
-}
+const (
+	sharedPersona = "~/.agents/AGENTS.md"
+	sharedSkills  = "~/.agents/skills"
+)
+
+var (
+	validDoctorGroups = []string{"secrets", "sync", "agents"}
+	agentHosts        = map[string][2]string{
+		"agy":     {"~/.gemini/GEMINI.md", "~/.gemini/config/skills"},
+		"copilot": {"~/.copilot/copilot-instructions.md", ""},
+		"pi":      {"~/.pi/agent/AGENTS.md", ""},
+	}
+	agentReviewers = map[string][2]string{
+		"agy":     {"~/.gemini/config/agents", "fmind-review-*.md"},
+		"copilot": {"~/.copilot/agents", "fmind-review-*.agent.md"},
+		"pi":      {"~/.pi/agent/agents", "fmind-review-*.md"},
+	}
+)
 
 func probeTimeoutFor(s *app.State) time.Duration {
 	return s.TimeoutOr(probeTimeout)
+}
+
+func probeCmd(ctx context.Context, s *app.State, args []string, timeout time.Duration) (runner.CommandResult, string, error) {
+	var res runner.CommandResult
+	var err error
+	if len(args) > 0 && args[0] == "git" {
+		res, err = runner.RunGit(ctx, s.Runner, "", runner.RunOptions{Timeout: timeout, Check: false}, args[1:]...)
+	} else {
+		res, err = s.Runner.Run(ctx, args, runner.RunOptions{Timeout: timeout, Check: false})
+	}
+	if err != nil {
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return res, "", cerr
+		}
+		if _, isTimeout := errors.AsType[*errs.TimeoutError](err); isTimeout {
+			return res, fmt.Sprintf("timed out (%gs)", timeout.Seconds()), nil
+		}
+		if detail := runner.DiagnosticLine(err.Error(), 160); detail != "" {
+			return res, fmt.Sprintf("failed (%s)", detail), nil
+		}
+		return res, "failed", nil
+	}
+	return res, "", nil
+}
+
+func formatProbeFailure(label, errMsg string, res runner.CommandResult) string {
+	if errMsg != "" {
+		return label + " " + errMsg
+	}
+	if detail := res.Diagnostic(160); detail != "" {
+		return fmt.Sprintf("%s failed (exit %d: %s)", label, res.ReturnCode, detail)
+	}
+	return fmt.Sprintf("%s failed (exit %d)", label, res.ReturnCode)
 }
 
 func parseOnlyGroups(raw []string) (map[string]bool, error) {
@@ -137,111 +174,6 @@ func gitSigningResult(ctx context.Context, s *app.State, home string) (CheckResu
 	return CheckResult{Name: "git-signing", Status: "pass", Details: "ssh signing enabled (" + report.DisplayPathInHome(expanded, home) + ")", Condition: "healthy"}, nil
 }
 
-const maxFloorFileBytes = 4 << 20
-
-type denyFloorSpec struct {
-	label    string
-	relPath  string
-	srcTmpl  string
-	jsonPath []string
-}
-
-var antigravityFloorSpecs = []denyFloorSpec{
-	{
-		label:    "~/.gemini/antigravity-cli/settings.json",
-		relPath:  ".gemini/antigravity-cli/settings.json",
-		srcTmpl:  "private_dot_gemini/private_antigravity-cli/modify_private_settings.json",
-		jsonPath: []string{"permissions", "deny"},
-	},
-	{
-		label:    "~/.gemini/config/config.json",
-		relPath:  ".gemini/config/config.json",
-		srcTmpl:  "private_dot_gemini/private_config/modify_private_config.json",
-		jsonPath: []string{"userSettings", "globalPermissionGrants", "deny"},
-	},
-}
-
-func readJSONStringSliceAt(obj jsonc.Object, path []string) ([]string, bool) {
-	cur := obj
-	for i, key := range path {
-		raw, ok := cur[key]
-		if !ok {
-			return nil, false
-		}
-		if i == len(path)-1 {
-			var vals []string
-			if err := json.Unmarshal(raw, &vals); err != nil {
-				return nil, false
-			}
-			return vals, true
-		}
-		next, err := jsonc.ParseObject(string(raw), key, jsonc.FormatJSON)
-		if err != nil {
-			return nil, false
-		}
-		cur = next
-	}
-	return nil, false
-}
-
-func checkAntigravityFloor(home, src string, getenv func(string) string) (checked bool, drifts []string) {
-	want := policy.ExpandAntigravityDenyRules(home, getenv)
-	for _, spec := range antigravityFloorSpecs {
-		target := filepath.Join(home, filepath.FromSlash(spec.relPath))
-		_, err := os.Stat(target)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				if src != "" {
-					if _, serr := os.Stat(filepath.Join(src, filepath.FromSlash(spec.srcTmpl))); serr == nil {
-						checked = true
-						drifts = append(drifts, spec.label+" missing")
-					}
-				}
-				continue
-			}
-			checked = true
-			drifts = append(drifts, spec.label+" unreadable")
-			continue
-		}
-		checked = true
-		root, rerr := os.OpenRoot(filepath.Dir(target))
-		if rerr != nil {
-			drifts = append(drifts, spec.label+" unreadable")
-			continue
-		}
-		raw, rerr := fsx.ReadRootUTF8Bounded(root, filepath.Base(target), maxFloorFileBytes)
-		_ = root.Close()
-		if rerr != nil {
-			drifts = append(drifts, spec.label+" unreadable")
-			continue
-		}
-		obj, perr := jsonc.ParseObject(string(raw), target, jsonc.FormatJSONC)
-		if perr != nil {
-			drifts = append(drifts, spec.label+" invalid JSON")
-			continue
-		}
-		got, ok := readJSONStringSliceAt(obj, spec.jsonPath)
-		if !ok {
-			drifts = append(drifts, spec.label+" missing deny list")
-			continue
-		}
-		present := make(map[string]struct{}, len(got))
-		for _, r := range got {
-			present[r] = struct{}{}
-		}
-		missing := 0
-		for _, r := range want {
-			if _, has := present[r]; !has {
-				missing++
-			}
-		}
-		if missing > 0 {
-			drifts = append(drifts, fmt.Sprintf("%s missing %d deny rule(s)", spec.label, missing))
-		}
-	}
-	return checked, drifts
-}
-
 func checkSkillLinksDrift(home, src string) []string {
 	if src == "" {
 		return nil
@@ -322,30 +254,18 @@ func syncResults(ctx context.Context, s *app.State, home, src string, hasChezmoi
 			srcExists = true
 		}
 	}
-	effSrc := ""
-	if srcExists {
-		effSrc = src
+	if !hasChezmoi || !srcExists {
+		return []CheckResult{{Name: "config-sync", Status: "skip", Details: "chezmoi source unavailable", Condition: "skipped"}}, nil
 	}
-	floorChecked, floorDrifts := checkAntigravityFloor(home, effSrc, s.Getenv)
-	if len(floorDrifts) > 0 {
-		return []CheckResult{{
-			Name:      "config-sync",
-			Status:    "fail",
-			Details:   "Antigravity security floor drifted (" + strings.Join(floorDrifts, "; ") + "); run mise run diff && mise run apply",
-			Condition: "drifted",
-		}}, nil
-	}
-	drifted := checkSkillLinksDrift(home, effSrc)
-	if hasChezmoi && srcExists {
-		czDrifted, err := checkChezmoiStatus(ctx, s, home, effSrc)
-		if err != nil {
-			if cerr := runner.CanceledErr(ctx, err); cerr != nil {
-				return nil, cerr
-			}
-			return []CheckResult{{Name: "config-sync", Status: "fail", Details: "chezmoi status check failed: " + err.Error(), Condition: "broken"}}, nil
+	drifted := checkSkillLinksDrift(home, src)
+	czDrifted, err := checkChezmoiStatus(ctx, s, home, src)
+	if err != nil {
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return nil, cerr
 		}
-		drifted = append(drifted, czDrifted...)
+		return []CheckResult{{Name: "config-sync", Status: "fail", Details: "chezmoi status check failed: " + err.Error(), Condition: "broken"}}, nil
 	}
+	drifted = append(drifted, czDrifted...)
 	slices.Sort(drifted)
 	drifted = slices.Compact(drifted)
 	if len(drifted) > 0 {
@@ -356,10 +276,66 @@ func syncResults(ctx context.Context, s *app.State, home, src string, hasChezmoi
 			Condition: "drifted",
 		}}, nil
 	}
-	if !floorChecked && (!hasChezmoi || !srcExists) {
-		return []CheckResult{{Name: "config-sync", Status: "skip", Details: "chezmoi source unavailable", Condition: "skipped"}}, nil
-	}
 	return []CheckResult{{Name: "config-sync", Status: "pass", Details: "all managed configs, shell blocks, and skills in sync", Condition: "healthy"}}, nil
+}
+
+func sameFile(a, b string) bool {
+	ia, errA := os.Stat(a)
+	ib, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(ia, ib)
+}
+
+func hasGlobMatch(dir, pattern string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if ok, _ := filepath.Match(pattern, e.Name()); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func hasSkillDir(skillsDir string) bool {
+	entries, err := os.ReadDir(skillsDir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if info, err := os.Stat(filepath.Join(skillsDir, e.Name(), "SKILL.md")); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
+}
+
+func inspectAgent(home, name string) CheckResult {
+	spec := agentHosts[name]
+	shared := fsx.ExpandPath(sharedSkills, home)
+	personaOK := sameFile(fsx.ExpandPath(spec[0], home), fsx.ExpandPath(sharedPersona, home))
+	skillsTarget := spec[1]
+	if skillsTarget == "" {
+		skillsTarget = sharedSkills
+	}
+	skillsOK := sameFile(fsx.ExpandPath(skillsTarget, home), shared) && hasSkillDir(shared)
+	var problems []string
+	if !personaOK {
+		problems = append(problems, "persona")
+	}
+	if !skillsOK {
+		problems = append(problems, "skills")
+	}
+	if rev, ok := agentReviewers[name]; ok {
+		if !hasGlobMatch(fsx.ExpandPath(rev[0], home), rev[1]) {
+			problems = append(problems, "reviewers")
+		}
+	}
+	if len(problems) > 0 {
+		return CheckResult{Name: name, Status: "fail", Details: "discovery broken (" + strings.Join(problems, ",") + "); run chezmoi apply --force", Condition: "broken"}
+	}
+	return CheckResult{Name: name, Status: "pass", Details: "persona, skills, and reviewers configured", Condition: "healthy"}
 }
 
 func contextBudgetResult(ctx context.Context, home string) CheckResult {
@@ -395,41 +371,35 @@ func trustHygieneResult(home string) CheckResult {
 	if len(audit.Harnesses) == 0 {
 		return CheckResult{Name: "trust-hygiene", Status: "skip", Details: "no agent harnesses installed", Condition: "skipped"}
 	}
-	prunableForbidden := 0
-	manualForbidden := 0
+	forbidden := 0
 	stale := 0
 	for _, e := range audit.Entries {
 		if e.Status == "forbidden" {
-			prunableForbidden++
+			forbidden++
 		} else if e.Status != "ok" {
 			stale++
 		}
 	}
-	for _, p := range audit.Projects {
-		if p.Status == "forbidden" {
-			if p.Local {
-				prunableForbidden++
-			} else {
-				manualForbidden++
-			}
-		} else if p.Local && p.Status != "ok" {
-			stale++
+	if forbidden > 0 {
+		return CheckResult{
+			Name:      "trust-hygiene",
+			Status:    "fail",
+			Details:   fmt.Sprintf("%d forbidden trust entry(s); run dot trust prune", forbidden),
+			Condition: "insecure",
 		}
-	}
-	if prunableForbidden > 0 || manualForbidden > 0 {
-		var detail string
-		switch {
-		case prunableForbidden > 0 && manualForbidden > 0:
-			detail = fmt.Sprintf("%d forbidden trust entry(s); run dot trust prune and fix non-local project files in ~/.gemini/config/projects", prunableForbidden+manualForbidden)
-		case manualForbidden > 0:
-			detail = fmt.Sprintf("%d forbidden non-local agy project(s); edit or remove in ~/.gemini/config/projects", manualForbidden)
-		default:
-			detail = fmt.Sprintf("%d forbidden trust entry(s); run dot trust prune", prunableForbidden)
-		}
-		return CheckResult{Name: "trust-hygiene", Status: "fail", Details: detail, Condition: "insecure"}
 	}
 	if stale > 0 {
-		return CheckResult{Name: "trust-hygiene", Status: "warn", Details: fmt.Sprintf("%d stale/temp trust entry(s); run dot trust prune", stale), Condition: "stale"}
+		return CheckResult{
+			Name:      "trust-hygiene",
+			Status:    "warn",
+			Details:   fmt.Sprintf("%d stale/temp trust entry(s); run dot trust prune", stale),
+			Condition: "stale",
+		}
 	}
-	return CheckResult{Name: "trust-hygiene", Status: "pass", Details: fmt.Sprintf("%d trusted folder(s) clean across %s", len(audit.Entries), strings.Join(audit.Harnesses, ", ")), Condition: "healthy"}
+	return CheckResult{
+		Name:      "trust-hygiene",
+		Status:    "pass",
+		Details:   fmt.Sprintf("%d trusted folder(s) clean across %s", len(audit.Entries), strings.Join(audit.Harnesses, ", ")),
+		Condition: "healthy",
+	}
 }

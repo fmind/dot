@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,55 +12,12 @@ import (
 	"github.com/fmind/dot/dot/internal/fsx"
 )
 
-const (
-	skillGuideStart = "<!-- guides:start -->"
-	skillGuideEnd   = "<!-- guides:end -->"
-)
-
-type guideEntry struct {
-	path        string
-	name        string
-	description string
-}
-
 func relPOSIX(base, p string) string {
 	rel, err := filepath.Rel(base, p)
 	if err != nil {
 		return filepath.ToSlash(p)
 	}
 	return filepath.ToSlash(rel)
-}
-
-func hasBadGuideMarkers(text string) bool {
-	starts := strings.Count(text, skillGuideStart)
-	ends := strings.Count(text, skillGuideEnd)
-	if starts == 0 && ends == 0 {
-		return false
-	}
-	return starts != 1 || ends != 1 || strings.Index(text, skillGuideStart) > strings.Index(text, skillGuideEnd)
-}
-
-func replaceSkillGuideBlock(text, block string) (string, bool) {
-	before, rest, ok := strings.Cut(text, skillGuideStart)
-	if !ok {
-		return text, false
-	}
-	_, after, ok := strings.Cut(rest, skillGuideEnd)
-	if !ok {
-		return text, false
-	}
-	updated := before + block + after
-	return updated, updated != text
-}
-
-func renderSkillGuideIndex(dir string, entries []guideEntry) string {
-	lines := make([]string, 0, len(entries)+4)
-	lines = append(lines, skillGuideStart, "")
-	for _, e := range entries {
-		lines = append(lines, fmt.Sprintf("- [%s](%s): %s", e.name, relPOSIX(dir, e.path), e.description))
-	}
-	lines = append(lines, "", skillGuideEnd)
-	return strings.Join(lines, "\n")
 }
 
 func parseGuideFrontmatter(text, label string) (name, description string, err error) {
@@ -90,51 +45,6 @@ func parseGuideFrontmatter(text, label string) (name, description string, err er
 		return "", "", fmt.Errorf("%s: guide frontmatter requires non-empty name and description", label)
 	}
 	return name, description, nil
-}
-
-func listSkillGuides(dir string) ([]string, error) {
-	refs := filepath.Join(dir, "references")
-	info, err := os.Lstat(refs)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return nil, nil
-	}
-	refsRoot, err := os.OpenRoot(refs)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = refsRoot.Close() }()
-
-	var guides []string
-	walkErr := fs.WalkDir(refsRoot.FS(), ".", func(p string, d fs.DirEntry, werr error) error {
-		if werr != nil || d.IsDir() || d.Type()&os.ModeSymlink != 0 || filepath.Ext(p) != ".md" {
-			return nil //nolint:nilerr // skip unreadable guide candidates
-		}
-		parts := strings.Split(p, "/")
-		if slices.Contains(parts[:len(parts)-1], "templates") {
-			return nil
-		}
-		data, rerr := refsRoot.ReadFile(filepath.FromSlash(p))
-		if rerr != nil {
-			return nil //nolint:nilerr // skip unreadable file
-		}
-		clean := bytes.ReplaceAll(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), []byte("\r\n"), []byte("\n"))
-		hdr, _, _ := bytes.Cut(clean, []byte("\n---"))
-		if filepath.Base(p) == "GUIDE.md" || (bytes.HasPrefix(clean, []byte("---\n")) && bytes.Contains(hdr, []byte("\nname:"))) {
-			guides = append(guides, filepath.Join(refs, filepath.FromSlash(p)))
-		}
-		return nil
-	})
-	if walkErr != nil {
-		return nil, walkErr
-	}
-	slices.Sort(guides)
-	return guides, nil
 }
 
 func discoverSkillFiles(root string) ([]string, error) {
@@ -182,20 +92,20 @@ func syncGuides(root string, out io.Writer) error {
 			errs = append(errs, relSkill+": "+rerr.Error())
 			continue
 		}
-		if !strings.Contains(rawText, skillGuideStart) && !strings.Contains(rawText, skillGuideEnd) {
+		if !strings.Contains(rawText, contextbudget.GuideStartMarker) && !strings.Contains(rawText, contextbudget.GuideEndMarker) {
 			continue
 		}
-		if hasBadGuideMarkers(rawText) {
-			errs = append(errs, fmt.Sprintf("%s: malformed or inverted %s / %s markers", relSkill, skillGuideStart, skillGuideEnd))
+		if contextbudget.HasBadGuideMarkers(rawText) {
+			errs = append(errs, fmt.Sprintf("%s: malformed or inverted %s / %s markers", relSkill, contextbudget.GuideStartMarker, contextbudget.GuideEndMarker))
 			continue
 		}
 		dir := filepath.Dir(skillPath)
-		guidePaths, gerr := listSkillGuides(dir)
+		guidePaths, gerr := contextbudget.ListSkillGuides(dir)
 		if gerr != nil {
 			errs = append(errs, relSkill+": "+gerr.Error())
 			continue
 		}
-		entries := make([]guideEntry, 0, len(guidePaths))
+		entries := make([]contextbudget.GuideEntry, 0, len(guidePaths))
 		var metaErrs []string
 		for _, gp := range guidePaths {
 			relGuide := relPOSIX(root, gp)
@@ -209,14 +119,14 @@ func syncGuides(root string, out io.Writer) error {
 				metaErrs = append(metaErrs, perr.Error())
 				continue
 			}
-			entries = append(entries, guideEntry{path: gp, name: name, description: desc})
+			entries = append(entries, contextbudget.GuideEntry{Path: gp, Name: name, Description: desc})
 		}
 		if len(metaErrs) > 0 {
 			errs = append(errs, metaErrs...)
 			continue
 		}
-		wantBlock := renderSkillGuideIndex(dir, entries)
-		updated, changed := replaceSkillGuideBlock(rawText, wantBlock)
+		wantBlock := contextbudget.RenderGuideIndex(dir, entries)
+		updated, changed := contextbudget.ReplaceGuideBlock(rawText, wantBlock)
 		if !changed {
 			continue
 		}
