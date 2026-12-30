@@ -83,8 +83,6 @@ run = "chezmoi apply --force"
 description = "Build static dot binary to dot/dist/dot"
 dir = "{{config_root}}/dot"
 env.CGO_ENABLED = "0"
-sources = ["cmd/dot/**/*.go", "internal/**/*.go", "internal/**/*.json", "go.mod", "go.sum"]
-outputs = ["dist/dot"]
 run = '''
 ver="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo dev)"
 go build -trimpath -ldflags "-s -w -X github.com/fmind/dot/dot/internal/buildinfo.Version=${ver#v}" -o dist/dot ./cmd/dot
