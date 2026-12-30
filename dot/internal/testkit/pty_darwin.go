@@ -17,16 +17,16 @@ func openPTY() (master, slave *os.File, err error) {
 	}
 	closeMaster := func() { _ = master.Close() }
 	fd := master.Fd()
-	if _, _, errno := unix.Syscall(unix.SYS_IOCTL, fd, unix.TIOCPTYGRANT, 0); errno != 0 {
+	if err := unix.IoctlSetInt(int(fd), unix.TIOCPTYGRANT, 0); err != nil {
 		closeMaster()
-		return nil, nil, errno
+		return nil, nil, err
 	}
-	if _, _, errno := unix.Syscall(unix.SYS_IOCTL, fd, unix.TIOCPTYUNLK, 0); errno != 0 {
+	if err := unix.IoctlSetInt(int(fd), unix.TIOCPTYUNLK, 0); err != nil {
 		closeMaster()
-		return nil, nil, errno
+		return nil, nil, err
 	}
 	var name [128]byte
-	//nolint:gosec // G103: TIOCPTYGNAME writes the slave device path into the fixed buffer.
+	//nolint:staticcheck // SA1019: x/sys/unix provides no libSystem wrapper for TIOCPTYGNAME.
 	if _, _, errno := unix.Syscall(unix.SYS_IOCTL, fd, unix.TIOCPTYGNAME, uintptr(unsafe.Pointer(&name[0]))); errno != 0 {
 		closeMaster()
 		return nil, nil, errno
