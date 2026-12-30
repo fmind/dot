@@ -145,6 +145,7 @@ func TestDocsAndDriveUpload(t *testing.T) {
 				b, merr := json.Marshal(map[string]any{
 					"id": "file_12345678", "name": "doc.pdf", "mimeType": "application/pdf",
 					"trashed": false, "md5Checksum": sumHex, "size": len(data),
+					"copyRequiresWriterPermission": true,
 				})
 				if merr != nil {
 					t.Fatal(merr)
@@ -154,12 +155,16 @@ func TestDocsAndDriveUpload(t *testing.T) {
 		},
 	}
 	if err := gws.RunDriveUpload(t.Context(), st, gws.DriveUploadOptions{
-		Source: pdf, DriveFolder: "folder_12345678", HasDriveFolder: true, AsJSON: true,
+		Source: pdf, DriveFolder: "folder_12345678", HasDriveFolder: true, ProtectCopy: true, AsJSON: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), `"action":"created"`) {
-		t.Fatalf("unexpected drive upload output: %s", out.String())
+	var rep gws.DriveUploadReport
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatalf("decode drive upload JSON: %v\n%s", err, out.String())
+	}
+	if rep.Action != "created" || rep.Size != int64(len(data)) || !rep.ProtectCopy {
+		t.Fatalf("unexpected drive upload report: %+v", rep)
 	}
 }
 

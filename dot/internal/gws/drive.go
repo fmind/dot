@@ -536,6 +536,13 @@ func executeAndVerifyUpload(ctx context.Context, state *runctx.State, cwd string
 	if err := verifyUploadedReadback(verified, uploaded.ID, localMD5, localSize, p, opts.ProtectCopy); err != nil {
 		return DriveUploadReport{}, fmt.Errorf("drive file %s was %s, but read-back verification failed: %w", uploaded.ID, action, err)
 	}
+	reportedSize := parseRemoteSize(verified.Size)
+	if reportedSize < 0 && !p.isNative {
+		reportedSize = localSize
+	}
+	if reportedSize < 0 {
+		reportedSize = 0
+	}
 	return DriveUploadReport{
 		OK:          true,
 		Action:      action,
@@ -543,6 +550,8 @@ func executeAndVerifyUpload(ctx context.Context, state *runctx.State, cwd string
 		Name:        verified.Name,
 		MIMEType:    verified.MIMEType,
 		WebViewLink: verified.WebViewLink,
+		Size:        reportedSize,
+		ProtectCopy: verified.CopyRequiresWriterPermission,
 	}, nil
 }
 
