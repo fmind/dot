@@ -26,6 +26,30 @@ func TestThemeSymlinksAreStaticRelative(t *testing.T) {
 	}
 }
 
+func TestThemeCollectorsWalkRepoNamedDot(t *testing.T) {
+	t.Parallel()
+	repoDir := filepath.Join(t.TempDir(), "dot")
+	symPath := filepath.Join(repoDir, "dot_config/bat/themes/symlink_fmind.tmTheme")
+	refPath := filepath.Join(repoDir, "dot_config/fish/conf.d/env.fish")
+	for p, content := range map[string]string{
+		symPath: "../../../.agents/themes/bat/fmind.tmTheme\n",
+		refPath: "set -gx FZF_DEFAULT_OPTS_FILE \"$HOME/.agents/themes/fzf/fmind.conf\"\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := collectThemeSymlinkTargets(t, repoDir); len(got) != 1 || got[0] != "themes/bat/fmind.tmTheme" {
+		t.Fatalf("collectThemeSymlinkTargets on repo named dot = %v, want [themes/bat/fmind.tmTheme]", got)
+	}
+	if got := collectDotfileThemeRefs(t, repoDir); len(got) != 1 || got[0] != "themes/fzf/fmind.conf" {
+		t.Fatalf("collectDotfileThemeRefs on repo named dot = %v, want [themes/fzf/fmind.conf]", got)
+	}
+}
+
 func collectThemeSymlinkTargets(tb testing.TB, root string) []string {
 	tb.Helper()
 	var targets []string
@@ -34,7 +58,7 @@ func collectThemeSymlinkTargets(tb testing.TB, root string) []string {
 			return err
 		}
 		if d.IsDir() {
-			if d.Name() == ".git" || d.Name() == "dot" {
+			if path != root && (d.Name() == ".git" || d.Name() == "dot") {
 				return filepath.SkipDir
 			}
 			return nil
@@ -85,9 +109,11 @@ func collectDotfileThemeRefs(tb testing.TB, root string) []string {
 			return err
 		}
 		if d.IsDir() {
-			switch d.Name() {
-			case ".git", ".agents", "dot", "skills":
-				return filepath.SkipDir
+			if path != root {
+				switch d.Name() {
+				case ".git", ".agents", "dot", "skills":
+					return filepath.SkipDir
+				}
 			}
 			return nil
 		}
