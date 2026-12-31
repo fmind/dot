@@ -31,7 +31,6 @@ Sync canonical file shapes from their owning templates rather than repeating def
 
 ## Prose and spelling
 
-- Copy `~/.config/vale/styles/Fmind/` into `.vale/styles/Fmind/` for offline CI, keeping `vale test --coverage` owned solely by `fmind/dot`.
-- Add `claims/` skips and `[**/claims/CONTEXT.md]` re-enable in `.vale.ini` when `claims/` exists.
-- Scope `vale` and `typos` ([typos.toml](../../mise/templates/typos.toml)) by audience, not visibility: enable both on repos with human-facing copy.
+- Keep custom `Fmind` Vale styles, global `~/.config/vale/.vale.ini`, and `vale test --coverage` owned solely by `fmind/dot` without copying `.vale/` or pinning `vale` in downstream repos (optional repo `.vale.ini` overrides take priority when running plain `vale`).
+- Scope `typos` ([typos.toml](../../mise/templates/typos.toml)) by audience, not visibility: enable it on repos with human-facing copy.
 - Keep a `dot`-free `AGENTS.md` in every repo under 50 lines using the layout in [docs/repository](../../docs/references/repository.md#project-agentsmd).

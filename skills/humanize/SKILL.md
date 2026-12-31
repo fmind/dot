@@ -37,12 +37,12 @@ Load [examples](references/examples.md) when switching channels, and never copy 
 
 - **Align silently, challenge blind spots**: Resolve reader, takeaway, register, and medium upfront, asking when ambiguous and proactively challenging when the audience may need a concept or metric explainer.
 - **Offer framing options**: Default large docs or decks to **Working Draft** (`DRAFT` marker) and share a short inline outline when framing is open, reserving [calibrate](references/calibrate.md) for explicit style-calibration rounds.
-- **10-second check & lint**: Confirm a cold reader grasps stakes, unfamiliar terms, and ask fast with zero prompt leaks, running Vale on substantive docs and drafts via repo-root `.vale.ini` or `~/.config/vale/.vale.ini` (skip short chat or PR replies).
+- **10-second check & lint**: Confirm a cold reader grasps stakes, unfamiliar terms, and ask fast with zero prompt leaks, running plain `vale` on substantive docs and drafts so global `~/.config/vale/.vale.ini` merges with any local `.vale.ini` (local taking priority), skipping short chat or PR replies.
 - **Vale ignore scope**: `~/.config/vale/.vale.ini` skips local `.agents/` scratch folders, so `cd` into a calibration folder or pass `--ext=.<ext> < <file>`.
 - **Review externally when earned**: Run `fmind-review-human` (and `fmind-review-visuals` on visuals) only on explicit review asks or final external/public publish gates per [subagent](../subagent/SKILL.md) Tier 0, verifying links, `@handles`, and previews.
 
 ```bash
-vale --no-global --config ~/.config/vale/.vale.ini --output=JSON <draft.md>
+vale --output=JSON <draft.md>
 ```
 
 ## Task guides

@@ -50,7 +50,7 @@ uv run --script ~/.agents/skills/gws/scripts/drive_upload.py "$SCRATCH/report.md
 
 ```bash
 jq -r '.sections[].text' "$SCRATCH/sections.json" \
-  | vale --no-global --config ~/.config/vale/.vale.ini --output=JSON --ext=.txt
+  | vale --output=JSON --ext=.txt
 gws drive files export --params "$(jq -n --arg id "$FILE_ID" '{fileId:$id,mimeType:"application/pdf"}')" --output "$SCRATCH/preview.pdf"
 ```
 

@@ -23,12 +23,13 @@ Link to `claims/`, `--help`, `pkg.go.dev`, or `mise.toml` instead of duplicating
 1. **Inventory surfaces**: Check `README.md`, root and nested `AGENTS.md`, `docs/`, `.github/*.md`, `--help`, and `.agents/skills/*/SKILL.md`.
 1. **Verify live behavior**: Cross-check entry points, source, tests, manifests, `mise` tasks, hooks, CI, and `--help` for every path, flag, and example.
 1. **Route edits**: Use [humanize](../../humanize/SKILL.md) and the README/docs rules below for human docs, and the `AGENTS.md` schema below for agent instructions.
-1. **Gate and verify**: Run only checks matching touched surfaces (`dprint check`, `lychee --offline`, `typos`, Vale, `mermaid render`, or local `dot context --check`), requesting [subagent](../../subagent/SKILL.md) review only on major public rewrites or explicit asks.
+1. **Gate and verify**: Run only checks matching touched surfaces (`dprint check`, `lychee --offline`, `typos`, plain `vale` merging global `~/.config/vale/.vale.ini` with any local `.vale.ini` where local wins, `mermaid render`, or local `dot context --check`), requesting [subagent](../../subagent/SKILL.md) review only on major public rewrites or explicit asks.
 1. **Report honestly**: Separate local checks, CI, deploy, and publication status, noting any unverified external claims.
 
 ```bash
 dprint check
 lychee --offline --no-progress --include-fragments=full <files>
+vale --output=line <files>
 # when editing diagrams or agent instructions locally:
 mermaid render --format svg --warnings >/dev/null < diagram.mmd
 dot context --check

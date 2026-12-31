@@ -36,7 +36,7 @@ Baseline rules and the canonical Vale command live in [humanize](../SKILL.md#ali
 - When previewing local HTML or PNG renders interactively, serve the plain directory listing on `127.0.0.1` and share a comparison table (framing, warmth, density) above `http://127.0.0.1:<PORT>/` (skip the local server for plain Markdown or headless sessions).
 
 ```bash
-(cd .agents/calibrations/YYYY-MM-DD_<slug> && vale --no-global --config ~/.config/vale/.vale.ini <files>)
+(cd .agents/calibrations/YYYY-MM-DD_<slug> && vale <files>)
 python3 -I -m http.server 0 --bind 127.0.0.1 --directory .agents/calibrations/YYYY-MM-DD_<slug>
 ```
 
