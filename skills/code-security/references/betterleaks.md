@@ -40,7 +40,7 @@ betterleaks stdin --redact=100 --no-banner < <file>
 
 ### 2. Filter false positives narrowly
 
-- **Narrow Expr filters**: Scope `filter` by `attributes["git.sha"]`, `attributes["path"]`, `finding.rule_id`, and `finding.line`.
+- **Narrow Expr filters**: Scope `filter` by `attributes["git.sha"]`, `attributes["path"] ?? ""` (commit and tag messages omit `path`), `finding.rule_id`, and `finding.line`.
 - **Fingerprint ignores**: Prefer SHA-256 hashes in `--ignore-file <path>` over inline `betterleaks:allow`.
 
 ```bash

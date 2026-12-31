@@ -51,7 +51,7 @@ Add the Go-specific files and task deltas:
 
 - Copy [golangci.yml](../templates/golangci.yml) -> `.golangci.yml`, [gitignore](../templates/gitignore) -> `.gitignore`, and [ignore](../templates/ignore) -> `.ignore` (Standard).
 - Layer the Go delta below onto [repo-core.toml](../../mise/templates/repo-core.toml), dropping CI/hook tasks on Lean repos and adding `goreleaser` and `gh` for released binaries.
-- Add `golangci-lint fmt` to `format`, add `golangci-lint config verify`, `golangci-lint fmt --diff`, `golangci-lint run ./...`, `go mod tidy -diff`, and `go mod verify` to `check`, and wire `depends = ["vuln"]` on `[tasks.secure]`:
+- Add `golangci-lint fmt` to `format`, add `golangci-lint config verify`, `golangci-lint fmt --diff`, `golangci-lint run ./...`, `go mod tidy -diff`, `go mod verify`, and `goreleaser check` (when `.goreleaser.yaml` exists) to `check`, use `go tool go-claims check -race ./... -- -shuffle=on -cover` in `test` when `claims/` exists, and wire `depends = ["vuln"]` on `[tasks.secure]`:
 
 ```toml
 [env]

@@ -6,7 +6,7 @@ minVersion = "2.0.0"
 
 prefilter = '''
 !("git.sha" in attributes) && (
-  startsWithAny(trimPrefix(attributes["path"], "./"), [
+  startsWithAny(trimPrefix(attributes["path"] ?? "", "./"), [
     ".git/",
     ".hypothesis/",
     ".pytest_cache/",
@@ -16,7 +16,7 @@ prefilter = '''
     "dist/",
     "site/",
   ])
-  || attributes["path"] matches `(?:^|/)(?:__pycache__|\.terraform)/`
+  || (attributes["path"] ?? "") matches `(?:^|/)(?:__pycache__|\.terraform)/`
 )
 '''
 

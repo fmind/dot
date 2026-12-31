@@ -18,6 +18,7 @@ Apply [engineering/craft](../../engineering/references/craft.md#testing-discipli
 - **Acceptance recipes**: Compile CLIs into `t.TempDir()` and test HTTP APIs via `httptest` on `/health`, errors, and headers.
 - **Workers and specs**: Test workers via deterministic cancel/idempotency suites, mapping executable acceptance claims 1-to-1 per [docs/spec](../../docs/references/spec.md).
 - **Reproduce flakes**: Never hide flakes with sleeps or retries, rerunning concurrent suites with `-race -count=5 -shuffle=on`.
+- **macOS FIFO waits**: Avoid `SetReadDeadline` on named pipes (unsupported on macOS), reading in a goroutine with `select` plus `time.NewTimer` and closing the FIFO on timeout.
 
 ```bash
 go test -race -count=1 -shuffle=on -cover ./...
