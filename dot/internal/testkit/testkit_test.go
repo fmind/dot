@@ -1,7 +1,6 @@
 package testkit_test
 
 import (
-	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,12 +15,6 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	testkit.RunStubIfRequested(map[string]testkit.StubFunc{
-		"echo-name": func(invokedPath string, args []string) int {
-			_, _ = os.Stdout.WriteString(filepath.Base(invokedPath) + ":" + strings.Join(args, ","))
-			return 7
-		},
-	})
 	defer testkit.Cleanup()
 	m.Run()
 }
@@ -31,9 +24,6 @@ func TestRepoRootAndWorkflows(t *testing.T) {
 	root := testkit.RepoRoot(t)
 	if _, err := os.Stat(filepath.Join(root, "mise.toml")); err != nil {
 		t.Fatalf("expected mise.toml at repo root %s: %v", root, err)
-	}
-	if ver := testkit.CanonicalMiseVersion(t); ver == "" {
-		t.Fatal("expected non-empty min_version")
 	}
 	workflows := testkit.WorkflowPaths(t)
 	if len(workflows) < 4 {
@@ -75,20 +65,9 @@ func TestNativeBinaryAndDotBinary(t *testing.T) {
 	if info, err := os.Stat(dot); err != nil || !info.Mode().IsRegular() {
 		t.Fatalf("dot binary invalid at %s: %v", dot, err)
 	}
-}
-
-func TestAcquireHeavy(t *testing.T) {
-	t.Parallel()
-	// Re-entrant calls from the same testing.TB must not deadlock on the 4-slot semaphore.
-	for range 6 {
-		testkit.AcquireHeavy(t)
-	}
-	py := testkit.RequireNativeBinary(t, "python3")
-	res := testkit.Run(t, testkit.RunOpts{
-		Env: testkit.BaseEnv(t, t.TempDir()),
-	}, py, "-I", "-c", "print('ok')")
-	if res.ExitCode != 0 || strings.TrimSpace(res.Stdout) != "ok" {
-		t.Fatalf("expected python3 probe exit 0 with ok, got %d (%q): %s", res.ExitCode, res.Stdout, res.Stderr)
+	res := testkit.Run(t, testkit.RunOpts{Env: testkit.BaseEnv(t, t.TempDir())}, dot, "--version")
+	if res.ExitCode != 0 || res.Stderr != "" {
+		t.Fatalf("dot --version = (exit=%d, stdout=%q, stderr=%q), want 0/empty stderr", res.ExitCode, res.Stdout, res.Stderr)
 	}
 }
 
@@ -159,13 +138,6 @@ func TestFakeRunnerAndTTYHelpers(t *testing.T) {
 	if err != nil || res.Stdout != "git status" {
 		t.Fatalf("Run = (%+v, %v)", res, err)
 	}
-	if len(fr.Calls()) != 1 {
-		t.Fatalf("unexpected recorded calls: run=%v", fr.Calls())
-	}
-	fr.ResetCalls()
-	if len(fr.Calls()) != 0 {
-		t.Fatalf("expected ResetCalls to clear slices")
-	}
 
 	frBins := &testkit.FakeRunner{Bins: map[string]string{"git": "/custom/git"}}
 	if p, ok := frBins.Which("git"); !ok || p != "/custom/git" {
@@ -178,67 +150,5 @@ func TestFakeRunnerAndTTYHelpers(t *testing.T) {
 	var tw testkit.TTYBuffer
 	if !tw.IsTTY() {
 		t.Fatal("expected TTYBuffer.IsTTY() == true")
-	}
-	tr := testkit.NewTTYReader("hi")
-	if !tr.IsTTY() || tr.Len() != 2 {
-		t.Fatalf("unexpected TTYReader: tty=%v len=%d", tr.IsTTY(), tr.Len())
-	}
-}
-
-func TestDotBinaryBuildsAndRuns(t *testing.T) {
-	t.Parallel()
-	dot := testkit.DotBinary(t)
-	res := testkit.Run(t, testkit.RunOpts{Env: testkit.BaseEnv(t, t.TempDir())}, dot, "--version")
-	if res.ExitCode != 0 || res.Stderr != "" {
-		t.Fatalf("dot --version = (exit=%d, stdout=%q, stderr=%q), want 0/empty stderr", res.ExitCode, res.Stdout, res.Stderr)
-	}
-}
-
-func TestRunPTYAndStubs(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-
-	// Custom stub preserves invoked symlink name, args, and exit code.
-	stub := testkit.WriteStub(t, filepath.Join(dir, "custom-tool"), "echo-name")
-	res := testkit.Run(t, testkit.RunOpts{}, stub, "a", "b c")
-	if res.ExitCode != 7 || res.Stdout != "custom-tool:a,b c" {
-		t.Fatalf("custom stub = %+v, want exit 7 / custom-tool:a,b c", res)
-	}
-
-	// Argv recorder captures args and honors exit env var.
-	argvOut := filepath.Join(dir, "argv.json")
-	argvBin := testkit.WriteArgvRecorder(t, filepath.Join(dir, "rec-argv"), argvOut, "REC_EXIT")
-	if r := testkit.Run(t, testkit.RunOpts{Env: []string{"REC_EXIT=3"}}, argvBin, "one", "two words"); r.ExitCode != 3 {
-		t.Fatalf("argv recorder exit = %d, want 3 (stderr=%q)", r.ExitCode, r.Stderr)
-	}
-	rawArgv, err := os.ReadFile(argvOut)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var gotArgv []string
-	if err := json.Unmarshal(rawArgv, &gotArgv); err != nil || len(gotArgv) != 2 || gotArgv[0] != "one" || gotArgv[1] != "two words" {
-		t.Fatalf("argv recorder = (err=%v, got=%v, raw=%q)", err, gotArgv, string(rawArgv))
-	}
-
-	// Argv+stdin recorder captures raw stdin verbatim.
-	inArgvOut := filepath.Join(dir, "in-argv.json")
-	inBytesOut := filepath.Join(dir, "in-bytes")
-	inBin := testkit.WriteArgvStdinRecorder(t, filepath.Join(dir, "rec-in"), inArgvOut, inBytesOut, "")
-	if r := testkit.Run(t, testkit.RunOpts{Stdin: "line1\nline2 "}, inBin, "flag"); r.ExitCode != 0 {
-		t.Fatalf("argv-stdin recorder = %+v", r)
-	}
-	gotIn, err := os.ReadFile(inBytesOut)
-	if err != nil || string(gotIn) != "line1\nline2 " {
-		t.Fatalf("stdin recorder = (err=%v, got=%q)", err, string(gotIn))
-	}
-
-	// RunPTY attaches a real terminal and normalizes CRLF to LF.
-	ptyRes := testkit.RunPTY(t, testkit.PTYOpts{Timeout: 10 * time.Second}, "sh", "-c", "test -t 0 && test -t 1 && printf 'pty\\nok\\n'")
-	if ptyRes.ExitCode != 0 || ptyRes.Stdout != "pty\nok\n" {
-		t.Fatalf("RunPTY tty probe = %+v, want exit 0 / pty\\nok\\n", ptyRes)
-	}
-	pipeRes := testkit.RunPTY(t, testkit.PTYOpts{Stdin: "hello", PipeIn: true, Timeout: 10 * time.Second}, "sh", "-c", "test ! -t 0 && test -t 1 && cat")
-	if pipeRes.ExitCode != 0 || pipeRes.Stdout != "hello" {
-		t.Fatalf("RunPTY piped stdin = %+v, want exit 0 / hello", pipeRes)
 	}
 }

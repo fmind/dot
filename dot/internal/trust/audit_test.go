@@ -45,13 +45,14 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, ".gemini/antigravity-cli/settings.json"), agyJSON, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	const copilotHeader = "// User settings belong in settings.json.\n// This file is managed automatically.\n"
 	copilotJSON, err := json.Marshal(map[string]any{
 		"trustedFolders": []string{validDir, missingDir},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, ".copilot/config.json"), append([]byte("// keep-header\n"), copilotJSON...), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, ".copilot/config.json"), append([]byte(copilotHeader), copilotJSON...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	piJSON, err := json.Marshal(map[string]bool{
@@ -89,7 +90,7 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = home
 
 	// list --json reports passed=false and exits 1 when forbidden entries exist.
@@ -127,14 +128,10 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 		t.Fatalf("unexpected prune dry-run json: %+v", pruneDoc)
 	}
 
-	// Real prune removes forbidden/missing/temp entries and preserves valid dir and copilot header.
+	// Real prune removes forbidden/missing/temp entries and preserves valid dir.
 	out.Reset()
 	if err := trust.RunPrune(s, trust.PruneOptions{AsJSON: true}); err != nil {
 		t.Fatalf("trust prune: %v", err)
-	}
-	copilotRaw, _ := os.ReadFile(filepath.Join(home, ".copilot/config.json"))
-	if !strings.HasPrefix(string(copilotRaw), "// keep-header\n") {
-		t.Fatalf("copilot header comment lost after prune:\n%s", copilotRaw)
 	}
 
 	after, err := trust.Audit(home)
@@ -144,6 +141,13 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 	if len(after.Entries) != 1 || after.Entries[0].Path != validDir || after.Entries[0].Status != "ok" {
 		t.Fatalf("unexpected entries after prune: %+v", after.Entries)
 	}
+	copilotAfter, err := os.ReadFile(filepath.Join(home, ".copilot/config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(copilotAfter), copilotHeader) {
+		t.Fatalf("expected Copilot leading comments preserved after prune, got:\n%s", string(copilotAfter))
+	}
 
 	out.Reset()
 	if err := trust.RunPrune(s, trust.PruneOptions{}); err != nil {
@@ -151,6 +155,22 @@ func TestTrustAuditListAndPrune(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "No stale or forbidden trust entries found.") {
 		t.Fatalf("unexpected clean prune text: %q", out.String())
+	}
+
+	// Clean prune -q --json keeps stable schema keys (harnesses and empty pruned array).
+	out.Reset()
+	if err := trust.RunPrune(s, trust.PruneOptions{AsJSON: true, Quiet: true}); err != nil {
+		t.Fatalf("clean quiet prune json: %v", err)
+	}
+	var rawPrune map[string]any
+	if err := json.Unmarshal(out.Bytes(), &rawPrune); err != nil {
+		t.Fatalf("decode clean quiet prune json: %v\n%s", err, out.String())
+	}
+	if _, ok := rawPrune["harnesses"]; !ok {
+		t.Fatalf("clean quiet prune json missing harnesses key: %s", out.String())
+	}
+	if prunedList, ok := rawPrune["pruned"].([]any); !ok || len(prunedList) != 0 {
+		t.Fatalf("clean quiet prune json missing empty pruned array: %s", out.String())
 	}
 
 	out.Reset()
@@ -194,7 +214,7 @@ func TestTrustPruneRelativeAndEmptyDoNotDeleteCWD(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := &app.State{Home: home, Stdin: strings.NewReader(""), Stdout: &out, Stderr: &bytes.Buffer{}}
+	s := &app.State{Home: home, Stdout: &out, Stderr: &bytes.Buffer{}}
 	if err := trust.RunPrune(s, trust.PruneOptions{AsJSON: true}); err != nil {
 		t.Fatalf("trust prune failed: %v", err)
 	}
@@ -210,5 +230,55 @@ func TestTrustPruneRelativeAndEmptyDoNotDeleteCWD(t *testing.T) {
 	}
 	if len(updated.TrustedWorkspaces) != 1 || updated.TrustedWorkspaces[0] != cwdDir {
 		t.Fatalf("expected only healthy CWD preserved, got %v", updated.TrustedWorkspaces)
+	}
+}
+
+func TestTrustPruneMissingEntryUnderSymlinkedAncestor(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	realParent := filepath.Join(root, "private-var")
+	linkParent := filepath.Join(root, "var-link")
+	home := filepath.Join(realParent, "home")
+	validDir := filepath.Join(home, "proj")
+	if err := os.MkdirAll(validDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realParent, linkParent); err != nil {
+		t.Fatal(err)
+	}
+	// Missing child stored via symlinked ancestor (like macOS /var/... -> /private/var/...).
+	missingViaLink := filepath.Join(linkParent, "home", "deleted-project")
+
+	agySettings := filepath.Join(home, ".gemini/antigravity-cli/settings.json")
+	if err := os.MkdirAll(filepath.Dir(agySettings), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"trustedWorkspaces": []string{validDir, missingViaLink},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(agySettings, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	s := &app.State{Home: home, Stdout: &out, Stderr: &bytes.Buffer{}}
+	if err := trust.RunPrune(s, trust.PruneOptions{AsJSON: true}); err != nil {
+		t.Fatalf("trust prune failed: %v", err)
+	}
+	raw, err := os.ReadFile(agySettings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var updated struct {
+		TrustedWorkspaces []string `json:"trustedWorkspaces"`
+	}
+	if err := json.Unmarshal(raw, &updated); err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff([]string{validDir}, updated.TrustedWorkspaces); diff != "" {
+		t.Fatalf("missing symlinked-ancestor entry was not pruned (-want +got):\n%s", diff)
 	}
 }

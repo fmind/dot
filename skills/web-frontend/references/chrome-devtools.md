@@ -9,7 +9,7 @@ Live Chrome diagnostics via [Chrome DevTools MCP](https://github.com/ChromeDevTo
 
 [playwright](playwright.md) owns repeatable E2E journeys, and [web-frontend](../SKILL.md) owns UI implementation.
 
-## Setup & CLI Guardrails
+## Setup & CLI guardrails
 
 - Keep debugging headless on loopback in an ephemeral (`--isolated`) or `0700` profile, disabling telemetry, CrUX, and `file://` navs and redacting headers (`--help`).
 - Scope persistent runs with URL allowlists and idle timeouts, isolate concurrent daemons by session ID, check `status` first, and stop only daemons started by this task.

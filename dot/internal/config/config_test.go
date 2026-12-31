@@ -12,7 +12,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/fmind/dot/dot/internal/config"
-	"github.com/fmind/dot/dot/internal/report"
 )
 
 func TestLoadDefaultsAndStrictValidation(t *testing.T) {
@@ -39,28 +38,26 @@ func TestLoadDefaultsAndStrictValidation(t *testing.T) {
 		yaml string
 		want string
 	}{
-		{"retired schema_version", "schema_version: 3\n", "schema_version: unknown setting"},
-		{"retired auth section", "auth:\n  login: [github]\n", "auth: unknown setting"},
-		{"retired review section", "review:\n  model: x\n", "review: unknown setting"},
-		{"retired agy_projects", "trust:\n  agy_projects: [~/a]\n", "trust.agy_projects: unknown setting"},
-		{"unknown key", "extra_field: 1\n", "extra_field: unknown setting"},
-		{"deeply nested yaml", "a:\n  " + strings.Repeat("[", 70) + strings.Repeat("]", 70) + "\n", "nesting depth"},
-		{"excessive nodes", "privacy:\n  allowed_tokens:\n" + strings.Repeat("    - tok\n", 10005), "node count"},
-		{"duplicate key", "pull:\n  directories: [~/a]\n  directories: [~/b]\n", "duplicate YAML key"},
-		{"non-string scalar key", "123: foo\n", "keys must be strings"},
-		{"multi doc", "pull: {}\n---\npull: {}\n", "exactly one YAML document"},
+		{"retired schema_version", "schema_version: 3\n", "schema_version"},
+		{"retired auth section", "auth:\n  login: [github]\n", "auth"},
+		{"retired review section", "review:\n  model: x\n", "review"},
+		{"retired agy_projects", "trust:\n  agy_projects: [~/a]\n", "agy_projects"},
+		{"unknown key", "extra_field: 1\n", "extra_field"},
+		{"deeply nested yaml", "a:\n  " + strings.Repeat("[", 70) + strings.Repeat("]", 70) + "\n", "depth"},
+		{"duplicate key", "pull:\n  directories: [~/a]\n  directories: [~/b]\n", "directories"},
+		{"non-string scalar key", "123: foo\n", "123"},
+		{"multi doc", "pull: {}\n---\npull: {}\n", "validation error"},
 		{"relative workspace", "pull:\n  directories: [rel/dir]\n", "pull.directories.0"},
 		{"whitespace workspace", "pull:\n  directories: [\"~/   \"]\n", "pull.directories.0"},
 		{"bad github owner", "trust:\n  github_owners: [\"-bad\"]\n", "trust.github_owners.0"},
 		{"long github owner", "trust:\n  github_owners: [" + strings.Repeat("a", 40) + "]\n", "at most 39"},
-		{"non-string token", "privacy:\n  allowed_tokens: [123]\n", "must be a string"},
 		{"empty token", "privacy:\n  allowed_tokens: [\"\"]\n", "privacy.allowed_tokens.0"},
 		{"padded token", "privacy:\n  allowed_tokens: [\" padded \"]\n", "privacy.allowed_tokens.0"},
 		{"newline token", "privacy:\n  allowed_tokens: [\"bad\\ntok\"]\n", "privacy.allowed_tokens.0"},
 		{"duplicate token case insensitive", "privacy:\n  allowed_tokens: [PublicName, publicname]\n", "duplicate"},
 		{"bad email domain", "privacy:\n  allowed_email_domains: [BAD]\n", "privacy.allowed_email_domains.0"},
-		{"bad yaml", "pull: [\n", "invalid YAML"},
-		{"yaml alias", "pull: &p\n  directories: [~/a]\nother: *p\n", "YAML aliases are not supported"},
+		{"bad yaml", "pull: [\n", "validation error"},
+		{"yaml alias", "pull: &p\n  directories: [~/a]\nother: *p\n", "alias"},
 		{"secret not echoed", "trust:\n  github_owners: [bad$secretvalue!]\n", "does not match required format"},
 	}
 	for _, tc := range cases {
@@ -202,7 +199,7 @@ func TestPositiveOverridesAndWriteReport(t *testing.T) {
 	}
 
 	var jsonOut, textOut bytes.Buffer
-	if err := config.WriteReport(res, &jsonOut, home, report.ColorNever, true); err != nil {
+	if err := config.WriteReport(res, &jsonOut, home, true, true); err != nil {
 		t.Fatalf("WriteReport json: %v", err)
 	}
 	var doc struct {
@@ -217,7 +214,7 @@ func TestPositiveOverridesAndWriteReport(t *testing.T) {
 		t.Fatalf("unexpected WriteReport json: %+v", doc)
 	}
 
-	if err := config.WriteReport(res, &textOut, home, report.ColorNever, false); err != nil {
+	if err := config.WriteReport(res, &textOut, home, true, false); err != nil {
 		t.Fatalf("WriteReport text: %v", err)
 	}
 	for _, want := range []string{"pull.directories", "trust.github_owners", "privacy.allowed_tokens", "file"} {

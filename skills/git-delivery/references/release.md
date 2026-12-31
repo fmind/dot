@@ -44,23 +44,25 @@ git push origin "refs/tags/$tag"
 
 ### 4. Publish via single owner
 
-- Never run manual `gh release create` against a tag-triggered CD workflow. Wait for CD to finish, then verify below.
+- Never run manual `gh release create` against a tag-triggered CD workflow, waiting for CD to finish before verifying below.
 - For CLI-owned releases without CD, stage a draft first (immutable releases freeze tags and assets).
 - Scan notes with `betterleaks stdin --redact=100 --no-banner`, upload assets, then publish with `gh release edit "$tag" --draft=false --verify-tag`.
 
 ### 5. Verify published release (read-only)
 
-- Confirm the peeled remote tag matches `release_sha`, required workflows passed, and release metadata is immutable and non-draft.
-- Confirm binary checksums and attestations verify in a temp dir.
+- Confirm the peeled remote tag matches `release_sha`, required workflows passed, and release metadata is non-draft (and immutable when enabled).
+- For binary releases, confirm checksums (and attestations on attested public or Enterprise releases) verify in a temp dir.
 - Smoke-test the shipped artifact (`./<slug> --version`, `go list -m "<module>@$tag"`, or `uvx --from "$slug==${tag#v}" "$slug" --version`).
 - Report the highest verified rung on the [proof ladder](../../engineering/references/craft.md#proof-ladder).
 
 ```bash
 git ls-remote --exit-code --tags origin "refs/tags/$tag" "refs/tags/$tag^{}"
 gh release view "$tag" -R "$repo" --json tagName,isDraft,isImmutable,publishedAt,assets,url
+# when immutable releases are enabled:
+gh release verify "$tag" -R "$repo"
+# for binary releases shipping checksums.txt (and attestations on public/Enterprise repos):
 umask 077 && release_dir=$(mktemp -d) && trap 'rm -rf -- "$release_dir"' EXIT
 gh release download "$tag" -R "$repo" --dir "$release_dir"
-gh release verify "$tag" -R "$repo"
 (cd "$release_dir" && sha256sum -c checksums.txt)  # macOS: shasum -a 256 -c checksums.txt
 gh attestation verify "$release_dir/<asset>" --repo "$repo" --signer-workflow "$repo/.github/workflows/cd.yml" --source-ref "refs/tags/$tag" --source-digest "$release_sha"
 ```

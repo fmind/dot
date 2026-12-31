@@ -11,45 +11,25 @@ return {
     opts = function(_, opts)
       opts.linters_by_ft = opts.linters_by_ft or {}
       opts.linters = opts.linters or {}
-      local function assign_ft(filetypes, linters)
-        for _, filetype in ipairs(filetypes) do
-          opts.linters_by_ft[filetype] = vim.deepcopy(linters)
-        end
-      end
-      local function root_gated(name, bin, markers, spec)
-        local linter = spec or {}
-        linter.condition = function(ctx)
-          local lint = package.loaded.lint
-          local target = lint
-              and lint.linters
-              and type(rawget(lint.linters, name)) == "table"
-              and rawget(lint.linters, name)
-            or nil
-          local function disable()
-            if target then
-              target.cwd = nil
-            end
-            return false
-          end
-          if vim.bo.buftype ~= "" or not ctx.filename or ctx.filename == "" then
-            return disable()
-          end
-          local root = vim.fs.root(ctx.filename, markers)
-          if vim.fn.executable(bin) ~= 1 or not root then
-            return disable()
-          end
-          -- LazyVim runs condition(ctx) synchronously right before lint.try_lint(names),
-          -- and nvim-lint does not accept a function cwd.
-          if target then
-            target.cwd = real_path(root)
-          end
-          return true
-        end
-        opts.linters[name] = linter
-      end
       -- Gate Vale on an explicit project config so code-only repos stay quiet. This also overrides markdownlint-cli2.
-      root_gated("vale", "vale", { ".vale.ini", "_vale.ini" })
-      assign_ft({ "markdown", "markdown.mdx", "typst" }, { "vale" })
+      opts.linters.vale = {
+        condition = function(ctx)
+          local lint = package.loaded.lint
+          local target = lint and lint.linters and rawget(lint.linters, "vale")
+          local root = vim.bo.buftype == ""
+            and ctx.filename
+            and ctx.filename ~= ""
+            and vim.fn.executable("vale") == 1
+            and vim.fs.root(ctx.filename, { ".vale.ini", "_vale.ini" })
+          if type(target) == "table" then
+            target.cwd = root and real_path(root) or nil
+          end
+          return root ~= nil and root ~= false
+        end,
+      }
+      for _, ft in ipairs({ "markdown", "markdown.mdx", "typst" }) do
+        opts.linters_by_ft[ft] = { "vale" }
+      end
       return opts
     end,
   },

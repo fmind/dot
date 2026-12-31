@@ -9,13 +9,13 @@ Define a stable human and machine CLI contract before choosing flags or librarie
 
 Apply the full contract below to published multi-command CLIs, keeping standalone scripts minimal while preserving safe help, version, consent, escaping, and redaction.
 
-## Commands and Help
+## Commands and help
 
 - **Command shape**: Use explicit subcommands for multi-action toolboxes and a single command for one job.
 - **Side-effect-free help and version**: Make `-h`, `--help`, and `--version` run without credentials, network, or side effects, exiting `0` on help and `2` on bad args.
 - **Subcommand epilogs**: Keep root `--help` concise with exit codes, noting mutating behavior, `[env: FOO]` defaults, `--json` schema, and examples on subcommands.
 
-## Streams, Exits, and JSON
+## Streams, exits, and JSON
 
 - **Clean stream split**: Write requested data to stdout and send progress plus redacted recovery errors (cause and next command) to stderr.
 - **Safe verbosity**: Never let `-v` or debug flags dump raw tracebacks, auth headers, or secrets to external streams.
@@ -30,14 +30,13 @@ Apply the full contract below to published multi-command CLIs, keeping standalon
 - **Error taxonomy**: Standardize snake_case `error_code` values (`usage_error`, `auth_required`, `not_found`, `conflict`, `timeout`, `io_error`, `runtime_error`).
 - **Machine branching**: Agents can branch on `error_code` instead of parsing stderr prose.
 
-## Secrets, Config, and TTY Safety
+## Secrets, config, and TTY safety
 
 - **Secret input**: Accept secrets from secret stores, protected files, hidden TTY prompts, or stdin, never CLI flags or argv.
 - **Config precedence and XDG**: Resolve flags over `<APP>_*` env over project config over user config over defaults with lazy validation under XDG directories.
 - **Independent TTY checks**: Detect stdout and stderr TTY separately, disabling decoration, spinners, pagers, and prompts on non-TTY streams.
-- **Color controls**: Support `--color=auto|always|never` (`always` overrides `NO_COLOR` and non-TTY) and `--no-color`.
-- **Color env vars**: Honor `NO_COLOR`, `FORCE_COLOR`, `CLICOLOR_FORCE`, `CLICOLOR=0`, and `TERM=dumb`.
+- **Color controls (when emitting ANSI color)**: Support `--no-color`, `NO_COLOR`, and `TERM=dumb` as the baseline, adding `--color=auto|always|never`, `FORCE_COLOR`, or `CLICOLOR*` only when styling warrants them.
 - **Safe interactivity**: Escape untrusted markup, expose flags for required inputs, and never prompt on non-TTY stdin with `--no-input`.
-- **Mutating safety**: Require `-n`/`--dry-run` (structured planned actions under `--json`) plus confirmation or `--yes` for destructive or mutating actions.
+- **Mutating safety**: Require confirmation or `--yes` for destructive, irreversible, or remote high-impact actions, and `-n`/`--dry-run` (structured planned actions under `--json`) for batch, destructive, or remote mutations.
 - **Bounded timeouts**: Expose `--timeout` with a safe default, propagate cancellation, and fail closed with `error_code` `timeout` instead of hanging.
 - **Help snapshots**: Snapshot multi-command `--help` under `NO_COLOR=1` and `COLUMNS=80` to catch UX drift.

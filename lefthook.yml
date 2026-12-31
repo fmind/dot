@@ -19,11 +19,8 @@ pre-commit:
             stage_fixed: true
           - name: Lua
             glob: "**/*.lua"
+            exclude: "**/symlink_*"
             run: stylua -- {staged_files}
-            stage_fixed: true
-          - name: OpenTofu
-            glob: "**/*.{tf,tofu,tfvars,tftest.hcl,tofutest.hcl}"
-            run: tofu fmt -- {staged_files}
             stage_fixed: true
           - name: Python
             glob: "**/*.py"

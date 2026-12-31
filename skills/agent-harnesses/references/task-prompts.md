@@ -9,7 +9,7 @@ Write self-contained prompts for agents without this conversation, or resume nat
 
 [agent-frameworks](../../agent-frameworks/SKILL.md) owns embedded application prompts.
 
-## Task Prompts
+## Task prompts
 
 ### 1. Lock scope and capture live state
 
@@ -33,7 +33,7 @@ Write self-contained prompts for agents without this conversation, or resume nat
 
 Prefer native resume, compact, or fork (`agy -c`, `agy -r <id>`, `/compact`, `/fork` paired with [worktree](../../git-delivery/references/worktree.md)) over manual handoffs when history carries over.
 
-Re-check `git status --short --branch` and `.agents/prompts/TODO.md` before starting a wave slice, and prune old threads via [antigravity](antigravity.md#shared-server-remote-control--maintenance).
+Re-check `git status --short --branch` and `.agents/prompts/TODO.md` before starting a wave slice, and prune old threads via [workstation-hosts](workstation-hosts.md#antigravity-agy).
 
 ### Handoff before `/clear`
 

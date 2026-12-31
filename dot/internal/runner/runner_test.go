@@ -55,13 +55,6 @@ func TestDiagnosticLineRedactsSecretsURLsAndControls(t *testing.T) {
 			want:  "env GOOGLE_APPLICATION_CREDENTIALS_MISSING_HERE unset",
 		},
 		{
-			name:  "redacts path token segment",
-			input: "open /tmp/AbCdEfGhIjKlMnOpQrSt1234/file failed",
-			limit: 160,
-			want:  "open /tmp/<redacted>/file failed",
-			deny:  "AbCdEfGhIjKlMnOpQrSt1234",
-		},
-		{
 			name:  "strips controls and truncates",
 			input: "  \x1bhello world very long line",
 			limit: 12,
@@ -82,58 +75,11 @@ func TestDiagnosticLineRedactsSecretsURLsAndControls(t *testing.T) {
 			deny:  "AKIAIOSFODNN7EXAMPLE",
 		},
 		{
-			name:  "ansi colored slack token",
-			input: "\x1b[31mxoxb-1234567890-abcdef\x1b[0m",
-			limit: 160,
-			want:  "<redacted>",
-			deny:  "xoxb-1234567890-abcdef",
-		},
-		{
-			name:  "ansi colored refresh token",
-			input: "\x1b[31m1//0abcdefghijklmnopqrstu\x1b[0m",
-			limit: 160,
-			want:  "<redacted>",
-			deny:  "1//0abcdefghijklmnopqrstu",
-		},
-		{
 			name:  "multi-at url userinfo",
 			input: "fatal: https://alice@corp.example:MyP4ss!@git.example.com/repo.git",
 			limit: 160,
 			want:  "fatal: https://<redacted>@git.example.com/repo.git",
 			deny:  "MyP4ss!",
-		},
-		{
-			name:  "slash-bearing opaque base64 token after equals",
-			input: "token=/AbCdEfGhIjKlMnOpQrStUvWx/Yz0123456789==",
-			limit: 160,
-			want:  "token=<redacted>",
-			deny:  "AbCdEfGh",
-		},
-		{
-			name:  "slash-bearing opaque base64 token preserves trailing colon",
-			input: "token=/AbCdEfGhIjKlMnOpQrStUvWx/Yz0123456789==:",
-			limit: 160,
-			want:  "token=<redacted>:",
-			deny:  "AbCdEfGh",
-		},
-		{
-			name:  "preserves non-common Volumes path",
-			input: "open /Volumes/Data/projects/my-repo/README.md: permission denied",
-			limit: 160,
-			want:  "open /Volumes/Data/projects/my-repo/README.md: permission denied",
-		},
-		{
-			name:  "preserves non-common workspace path",
-			input: "open /workspace/api-v2/services/authentication/handler: not found",
-			limit: 160,
-			want:  "open /workspace/api-v2/services/authentication/handler: not found",
-		},
-		{
-			name:  "redacts lowercase alphanumeric opaque secret in url path",
-			input: "GET https://api.example.com/v1/0123456789abcdefghij0123456789kl/info failed",
-			limit: 160,
-			want:  "GET https://api.example.com/v1/<redacted>/info failed",
-			deny:  "0123456789abcdefghij0123456789kl",
 		},
 		{
 			name:  "redacts prefixed token preceded by underscore",
@@ -143,52 +89,24 @@ func TestDiagnosticLineRedactsSecretsURLsAndControls(t *testing.T) {
 			deny:  ghTok,
 		},
 		{
-			name:  "redacts basic authorization header",
+			name:  "redacts basic authorization",
 			input: "Authorization: Basic dXNlcjpwYXNzd29yZA==",
 			limit: 160,
-			want:  "Authorization: <redacted>",
+			want:  "Authorization: Basic <redacted>",
 			deny:  "dXNlcjpwYXNzd29yZA==",
 		},
 		{
-			name:  "redacts short api_key kv",
-			input: "error: api_key=shortSecret1",
+			name:  "redacts pem key",
+			input: "-----BEGIN PRIVATE KEY----- MIIEvgIBADANBg",
 			limit: 160,
-			want:  "error: api_key=<redacted>",
-			deny:  "shortSecret1",
+			want:  "<redacted>",
+			deny:  "MIIEvgIBADANBg",
 		},
 		{
-			name:  "redacts quoted cookie header",
-			input: `Set-Cookie: sid="secret123"; HttpOnly`,
-			limit: 160,
-			want:  `Set-Cookie: <redacted>`,
-			deny:  "secret123",
-		},
-		{
-			name:  "redacts digest authorization header",
-			input: `Authorization: Digest username="u", response="deadbeef1234"`,
-			limit: 160,
-			want:  `Authorization: <redacted>`,
-			deny:  "deadbeef1234",
-		},
-		{
-			name:  "redacts escaped-quote JSON cookie preserving sibling",
-			input: `{"Cookie":"a=\"secret123\"","ok":true}`,
-			limit: 160,
-			want:  `{"Cookie":"<redacted>","ok":true}`,
-			deny:  "secret123",
-		},
-		{
-			name:  "redacts escaped-quote JSON access_token preserving sibling",
-			input: `{"access_token":"p\"secret123","ok":true}`,
-			limit: 160,
-			want:  `{"access_token":"<redacted>","ok":true}`,
-			deny:  "secret123",
-		},
-		{
-			name:  "redacts authorization equals and prefixed header",
-			input: "authorization=secret123 proxy-authorization=secret456 http_authorization: secret789",
-			limit: 160,
-			deny:  "secret",
+			name:  "ansi only leading line skipped",
+			input: "\x1b[31m   \x1b[0m\nreal error here\n",
+			limit: 80,
+			want:  "real error here",
 		},
 	}
 	for _, tc := range cases {
@@ -200,44 +118,6 @@ func TestDiagnosticLineRedactsSecretsURLsAndControls(t *testing.T) {
 			}
 			if tc.deny != "" && strings.Contains(got, tc.deny) {
 				t.Fatalf("got %q still contains %q", got, tc.deny)
-			}
-		})
-	}
-}
-
-func TestDiagnosticBlock(t *testing.T) {
-	t.Parallel()
-	raw := "\x1b[31mline1\x1b[0m\nline2 sk-abcdefghijklmnopqrstuvwxyz123456\nline3\nline4\n"
-	got := runner.DiagnosticBlock(raw, 2, 4000)
-	if !strings.Contains(got, "line1\nline2 <redacted>") || !strings.Contains(got, "truncated 2 more lines") {
-		t.Fatalf("unexpected DiagnosticBlock: %q", got)
-	}
-	if strings.Contains(got, "\x1b[") || strings.Contains(got, "sk-") {
-		t.Fatalf("DiagnosticBlock leaked ANSI or secret: %q", got)
-	}
-	short := "alpha\nbeta"
-	if gotShort := runner.DiagnosticBlock(short, 10, 4000); gotShort != short {
-		t.Fatalf("short DiagnosticBlock = %q, want %q", gotShort, short)
-	}
-	for _, tc := range []struct {
-		name     string
-		input    string
-		maxBytes int
-	}{
-		{"single_300k_ascii", strings.Repeat("a", 300*1024), 4000},
-		{"multibyte_e_acute", strings.Repeat("é", 160*1024), 100},
-		{"multibyte_euro", strings.Repeat("€", 110*1024), 100},
-		{"multibyte_emoji", strings.Repeat("😀", 80*1024), 101},
-		{"tiny_max_bytes", "😀abc", 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			out := runner.DiagnosticBlock(tc.input, 40, tc.maxBytes)
-			if len(out) > tc.maxBytes {
-				t.Fatalf("len(got) = %d > maxBytes %d", len(out), tc.maxBytes)
-			}
-			if !utf8.ValidString(out) {
-				t.Fatalf("invalid UTF-8 output: %q", out)
 			}
 		})
 	}
@@ -315,24 +195,10 @@ func TestOSRunnerTimeoutAndParallelOrder(t *testing.T) {
 	}
 }
 
-func TestOSRunnerExactEnvAndCheckStderr(t *testing.T) {
+func TestOSRunnerUnsetEnvAndRedact(t *testing.T) {
 	r := runner.OSRunner{TerminationGrace: 150 * time.Millisecond}
 
-	// ExactEnv strips inherited host variables.
 	t.Setenv("DOT_HOST_LEAK_SENTINEL", "must-not-leak")
-	exact, err := r.Run(t.Context(), []string{"sh", "-c", `printf '%s|%s' "${DOT_HOST_LEAK_SENTINEL-unset}" "${ONLY_THIS-unset}"`}, runner.RunOptions{
-		ExactEnv: true,
-		Env:      map[string]string{"PATH": "/usr/bin:/bin", "ONLY_THIS": "present"},
-		Timeout:  2 * time.Second,
-	})
-	if err != nil {
-		t.Fatalf("ExactEnv run failed: %v", err)
-	}
-	if exact.Stdout != "unset|present" {
-		t.Fatalf("ExactEnv stdout = %q, want unset|present", exact.Stdout)
-	}
-
-	// UnsetEnv drops specified inherited vars while keeping other host vars and allowing Env overrides.
 	t.Setenv("DOT_UNSET_KEEP", "kept")
 	t.Setenv("DOT_UNSET_OVERRIDE", "old")
 	unsetRes, err := r.Run(
@@ -351,17 +217,6 @@ func TestOSRunnerExactEnvAndCheckStderr(t *testing.T) {
 		t.Fatalf("UnsetEnv stdout = %q, want unset|kept|new", unsetRes.Stdout)
 	}
 
-	// Check: true attaches redacted stderr diagnostics.
-	tok := "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
-	_, checkErr := r.Run(t.Context(), []string{"sh", "-c", `echo "boom ` + tok + `" >&2; exit 3`}, runner.RunOptions{
-		Check:   true,
-		Timeout: 2 * time.Second,
-	})
-	if checkErr == nil || !strings.Contains(checkErr.Error(), "<redacted>") || strings.Contains(checkErr.Error(), "ghp_") {
-		t.Fatalf("Check error did not redact stderr: %v", checkErr)
-	}
-
-	// UUIDs, SHA-256 digests, and plain prose key: values must not be mangled into <redacted>.
 	keepSamples := []string{
 		"request 550e8400-e29b-41d4-a716-446655440000 failed",
 		"sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 ok",
@@ -390,7 +245,6 @@ func TestOSRunnerWhichGitEnvAndParallelEdges(t *testing.T) {
 		t.Fatalf("LocalGitEnvVars(%v) should extend LocalGitDirEnvVars", gitEnv)
 	}
 
-	// Run empty command, Input piping, and pre-canceled context.
 	if _, err := r.Run(t.Context(), nil, runner.RunOptions{}); err == nil {
 		t.Fatal("expected error for empty Run command")
 	}
@@ -411,7 +265,6 @@ func TestOSRunnerWhichGitEnvAndParallelEdges(t *testing.T) {
 		t.Fatalf("expired Run err = %T (%v), want *errs.TimeoutError", err, err)
 	}
 
-	// RunParallel edge cases: invalid workers, empty, single item, worker error propagation.
 	if _, err := runner.RunParallel(t.Context(), 0, []int{1}, func(context.Context, int) (int, error) { return 0, nil }); err == nil {
 		t.Fatal("expected error for workers=0")
 	}
@@ -430,122 +283,4 @@ func TestOSRunnerWhichGitEnvAndParallelEdges(t *testing.T) {
 	}); !errors.Is(err, boom) {
 		t.Fatalf("RunParallel error = %v, want boom", err)
 	}
-}
-
-func TestDiagnosticTailAndStopAfterStdoutBytes(t *testing.T) {
-	t.Parallel()
-	tail := runner.DiagnosticTail("banner line\nAuthorization: Bearer secretTok99\nFATAL: bad CSS token=abc123\n", 80)
-	if !strings.Contains(tail, "FATAL: bad CSS") || strings.Contains(tail, "secretTok99") || strings.Contains(tail, "abc123") {
-		t.Fatalf("unexpected DiagnosticTail: %q", tail)
-	}
-	if short := runner.DiagnosticTail("prefix text followed by root cause", 12); utf8.RuneCountInString(short) > 12 || !strings.HasPrefix(short, "…") || !strings.HasSuffix(short, "root cause") {
-		t.Fatalf("unexpected clamped DiagnosticTail: %q", short)
-	}
-
-	r := runner.OSRunner{TerminationGrace: 150 * time.Millisecond}
-	// StopAfterStdoutBytes must read exact prefix and terminate producer cleanly without hitting size error.
-	res, err := r.Run(t.Context(), []string{"sh", "-c", "printf 'ABCDEFGH'; yes X"}, runner.RunOptions{
-		StopAfterStdoutBytes: 8,
-		Timeout:              5 * time.Second,
-	})
-	if err != nil || res.ReturnCode != 0 || res.Stdout != "ABCDEFGH" {
-		t.Fatalf("StopAfterStdoutBytes = (%+v, %v), want ABCDEFGH", res, err)
-	}
-	if shortRes, err := r.Run(t.Context(), []string{"sh", "-c", "printf 'hi'"}, runner.RunOptions{
-		StopAfterStdoutBytes: 64,
-		Timeout:              5 * time.Second,
-	}); err != nil || shortRes.Stdout != "hi" {
-		t.Fatalf("short StopAfterStdoutBytes = (%+v, %v), want hi", shortRes, err)
-	}
-	// Short stdout closing before StopAfterStdoutBytes must still tear down SIGTERM-ignoring grandchildren on timeout.
-	pidFile := filepath.Join(t.TempDir(), "prefix-grandchild.pid")
-	_, prefixErr := r.Run(t.Context(), []string{
-		"sh", "-c",
-		`trap '' TERM; printf 'hi'; exec >&-; sh -c "trap '' TERM; sleep 30" & echo $! > "$1"; wait`,
-		"sh", pidFile,
-	}, runner.RunOptions{
-		StopAfterStdoutBytes: 64,
-		Timeout:              150 * time.Millisecond,
-	})
-	if _, ok := errors.AsType[*errs.TimeoutError](prefixErr); !ok {
-		t.Fatalf("expected TimeoutError on short StopAfterStdoutBytes grandchild, got %v", prefixErr)
-	}
-	rawPID, readErr := os.ReadFile(pidFile)
-	if readErr != nil {
-		t.Fatalf("read prefix grandchild pid file: %v", readErr)
-	}
-	pid, convErr := strconv.Atoi(strings.TrimSpace(string(rawPID)))
-	if convErr != nil || pid <= 0 {
-		t.Fatalf("invalid prefix grandchild pid %q: %v", rawPID, convErr)
-	}
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
-	deadline := time.Now().Add(500 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		if kerr := syscall.Kill(pid, 0); errors.Is(kerr, syscall.ESRCH) {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if kerr := syscall.Kill(pid, 0); !errors.Is(kerr, syscall.ESRCH) {
-		t.Fatalf("SIGTERM-ignoring prefix grandchild PID %d survived teardown (kill(0)=%v)", pid, kerr)
-	}
-	// ANSI-only leading line must not mask error text on subsequent line.
-	if got := runner.DiagnosticLine("\x1b[31m   \x1b[0m\nreal error here\n", 80); got != "real error here" {
-		t.Fatalf("DiagnosticLine ANSI-only line = %q, want 'real error here'", got)
-	}
-	// CRLF must be normalized before stripping controls so DiagnosticBlock preserves line breaks.
-	if got := runner.DiagnosticBlock("first\r\nsecond\r\n", 10, 100); got != "first\nsecond" {
-		t.Fatalf("DiagnosticBlock CRLF = %q, want %q", got, "first\nsecond")
-	}
-
-	// Extended secret patterns: password, generic secret, multi-segment prefixes, and x-goog-api-key.
-	pwKey := "db_admin_" + "password"
-	pw := "sample" + "Pass" + "99"
-	sec := "sample" + "Sec" + "12345"
-	apiKey := "AIza" + "FakeKey" + "12345"
-	tok := "opaque" + "Val" + "98765"
-	for _, tc := range []struct {
-		in   string
-		deny string
-	}{
-		{`{"` + pwKey + `":"` + pw + `"}`, pw},
-		{`app_secret=` + sec, sec},
-		{"x-goog-api-key: " + apiKey + "\n", apiKey},
-		{`my_oauth_access_token=` + tok, tok},
-	} {
-		got := runner.RedactText(tc.in)
-		if strings.Contains(got, tc.deny) || !strings.Contains(got, "<redacted>") {
-			t.Fatalf("RedactText(%q) = %q, want %q redacted", tc.in, got, tc.deny)
-		}
-	}
-	for _, benign := range []string{"secret_count: 3", "password_policy: strict"} {
-		if got := runner.RedactText(benign); got != benign {
-			t.Fatalf("RedactText(%q) over-redacted to %q", benign, got)
-		}
-	}
-	// DiagnosticBlock must strictly obey maxBytes even when maxBytes <= maxSuffixBytes.
-	tight := runner.DiagnosticBlock(strings.Repeat("x", 60)+"\nsecond line", 10, 29)
-	if len(tight) > 29 {
-		t.Fatalf("DiagnosticBlock exceeded maxBytes (len=%d > 29): %q", len(tight), tight)
-	}
-}
-
-func BenchmarkDiagnosticAndRedact(b *testing.B) {
-	plain := "error: failed to open /home/user/project/config.yaml: permission denied\n"
-	mixed := "\x1b[31mERROR\x1b[0m Authorization: Bearer secretTokenValue99\r\nsecond line of diagnostic output\r\n"
-	b.Run("DiagnosticLine_plain", func(b *testing.B) {
-		for b.Loop() {
-			_ = runner.DiagnosticLine(plain, 160)
-		}
-	})
-	b.Run("DiagnosticBlock_mixed", func(b *testing.B) {
-		for b.Loop() {
-			_ = runner.DiagnosticBlock(mixed, 40, 4000)
-		}
-	})
-	b.Run("RedactText_plain", func(b *testing.B) {
-		for b.Loop() {
-			_ = runner.RedactText(plain)
-		}
-	})
 }

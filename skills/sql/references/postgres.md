@@ -11,11 +11,11 @@ App pools, SQLAlchemy, and Alembic live in [python/database-and-jobs](../../pyth
 
 Go drivers live in [go/database-and-jobs](../../go/references/database-and-jobs.md), and vector schema design lives in [rag-and-vectors](../../agent-frameworks/references/rag-and-vectors.md).
 
-## Safe Read-Only Invocation
+## Safe read-only invocation
 
 - Pin `-X` (skips `~/.psqlrc`), `-v ON_ERROR_STOP=1 --pset=pager=off`, and `PGOPTIONS` read-only plus `10s` statement and `2s` lock timeouts.
 - PgBouncer transaction pooling rejects startup `PGOPTIONS`, so run `SET LOCAL statement_timeout` inside the transaction instead.
-- Never pass `PGPASSWORD` or URL passwords on argv, preferring IAM auth or `0600` `~/.pgpass` per [authentication](../../dot-cli/references/authentication.md#scoped-credentials).
+- Never pass `PGPASSWORD` or URL passwords on argv, preferring IAM auth or `0600` `~/.pgpass` per [authentication](../../workstation/references/authentication.md#scoped-credentials).
 
 ```bash
 # optional Cloud SQL IAM proxy on loopback:
@@ -47,7 +47,7 @@ SELECT id FROM items WHERE category = 'docs' ORDER BY embedding <=> '[0.1,0.2,..
 ROLLBACK;
 ```
 
-## Boundaries & Gotchas
+## Boundaries & gotchas
 
 - **No ad-hoc production DDL or edits**: Gate schema changes and backfills through versioned migrations (Alembic, `goose`, or `atlas`).
 - **Keep diagnostic transactions short**: `idle in transaction` sessions block `VACUUM` and `CREATE INDEX CONCURRENTLY`, and avoid `LOCK TABLE`.

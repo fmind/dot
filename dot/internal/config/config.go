@@ -2,10 +2,10 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,18 +14,30 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v4"
+	"go.yaml.in/yaml/v4/plugin/aliasdata"
+	"go.yaml.in/yaml/v4/plugin/loaderlimits"
 
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
-	"github.com/fmind/dot/dot/internal/yamlx"
 )
 
-const maxConfigBytes = 1024 * 1024
+const (
+	maxConfigBytes = 1024 * 1024
+	maxYAMLDepth   = 64
+)
 
 var (
 	workspacePathRe = regexp.MustCompile(`^(?:~|(?:~/|/)\S(?:[^\r\n]*\S)?)$`)
 	gitHubOwnerRe   = regexp.MustCompile(`^[A-Za-z0-9](?:-?[A-Za-z0-9])*$`)
 	emailDomainRe   = regexp.MustCompile(`^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$`)
+
+	noAliasPlugin = func() *aliasdata.Plugin {
+		p, err := aliasdata.New(aliasdata.WithDisable(true))
+		if err != nil {
+			panic(err)
+		}
+		return p
+	}()
 )
 
 // PullConfig holds repository workspace discovery directories.
@@ -52,35 +64,11 @@ type Config struct {
 	Privacy PrivacyConfig `json:"privacy"`
 }
 
-// Clone returns a copy of c with independent slice backing arrays.
-func (c Config) Clone() Config {
-	return Config{
-		Pull:  PullConfig{Directories: slices.Clone(c.Pull.Directories)},
-		Trust: TrustConfig{GitHubOwners: slices.Clone(c.Trust.GitHubOwners)},
-		Privacy: PrivacyConfig{
-			AllowedTokens:       slices.Clone(c.Privacy.AllowedTokens),
-			DenyTokens:          slices.Clone(c.Privacy.DenyTokens),
-			AllowedEmailDomains: slices.Clone(c.Privacy.AllowedEmailDomains),
-		},
-	}
-}
-
-// LoadResult reports the resolved path, whether a file existed, explicit overrides, and the effective Config.
+// LoadResult reports the resolved path, whether a file existed, and the effective Config.
 type LoadResult struct {
-	Path      string
-	Exists    bool
-	Overrides map[string]bool
-	Config    Config
-}
-
-// Clone returns an independent copy of r.
-func (r LoadResult) Clone() LoadResult {
-	return LoadResult{
-		Path:      r.Path,
-		Exists:    r.Exists,
-		Overrides: maps.Clone(r.Overrides),
-		Config:    r.Config.Clone(),
-	}
+	Path   string
+	Exists bool
+	Config Config
 }
 
 // ValidationError reports a config schema failure without echoing invalid input values.
@@ -106,7 +94,7 @@ func Default() Config {
 		Privacy: PrivacyConfig{
 			AllowedTokens:       []string{},
 			DenyTokens:          []string{},
-			AllowedEmailDomains: []string{"fmind.dev", "fmind.ai"},
+			AllowedEmailDomains: []string{"fmind.ai", "fmind.dev"},
 		},
 	}
 }
@@ -151,6 +139,41 @@ func readConfigFile(resolved string, implicit bool) ([]byte, bool, error) {
 	return data, true, nil
 }
 
+type rawConfig struct {
+	Pull *struct {
+		Directories *[]string `yaml:"directories"`
+	} `yaml:"pull"`
+	Trust *struct {
+		GitHubOwners *[]string `yaml:"github_owners"`
+	} `yaml:"trust"`
+	Privacy *struct {
+		AllowedTokens       *[]string `yaml:"allowed_tokens"`
+		DenyTokens          *[]string `yaml:"deny_tokens"`
+		AllowedEmailDomains *[]string `yaml:"allowed_email_domains"`
+	} `yaml:"privacy"`
+}
+
+func decodeRawConfig(data []byte, resolved string) (rawConfig, bool, error) {
+	var raw rawConfig
+	if len(bytes.TrimSpace(data)) == 0 {
+		return raw, false, nil
+	}
+	err := yaml.Load(
+		data,
+		&raw,
+		yaml.WithKnownFields(),
+		yaml.WithPlugin(loaderlimits.New(loaderlimits.DepthValue(maxYAMLDepth))),
+		yaml.WithPlugin(noAliasPlugin),
+	)
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			return raw, false, nil
+		}
+		return raw, false, fmt.Errorf("invalid config file at %s (validation error): %w; fix %s", resolved, err, resolved)
+	}
+	return raw, true, nil
+}
+
 // LoadInHome reads, strictly parses, and validates dot.yaml scoped to home.
 func LoadInHome(arg, home string) (LoadResult, error) {
 	resolved, implicit, err := filePathInHome(arg, home)
@@ -164,100 +187,39 @@ func LoadInHome(arg, home string) (LoadResult, error) {
 	if !exists {
 		return LoadResult{Path: resolved, Exists: false, Config: Default()}, nil
 	}
-	node, ok, err := yamlx.DecodeSingleDocument(data, resolved)
+	raw, ok, err := decodeRawConfig(data, resolved)
 	if err != nil {
 		return LoadResult{}, err
 	}
 	if !ok {
 		return LoadResult{Path: resolved, Exists: true, Config: Default()}, nil
 	}
-	cfg, overrides, err := parseConfigNode(node)
-	if err != nil {
-		return LoadResult{}, fmt.Errorf("invalid config file at %s (validation error): %w; fix %s", resolved, err, resolved)
-	}
-	return LoadResult{Path: resolved, Exists: true, Overrides: overrides, Config: cfg}, nil
-}
-
-type fieldSpec struct {
-	list   *[]string
-	nested map[string]fieldSpec
-}
-
-func appendPath(base []string, segment string) []string {
-	out := make([]string, len(base)+1)
-	copy(out, base)
-	out[len(base)] = segment
-	return out
-}
-
-func decodeStrictStringList(v *yaml.Node, path []string) ([]string, error) {
-	if v.Kind != yaml.SequenceNode {
-		return nil, &ValidationError{Path: path, Reason: "must be a list"}
-	}
-	out := make([]string, len(v.Content))
-	for i, item := range v.Content {
-		if item.Kind != yaml.ScalarNode || item.Tag != "!!str" {
-			return nil, &ValidationError{Path: appendPath(path, strconv.Itoa(i)), Reason: "must be a string"}
-		}
-		out[i] = item.Value
-	}
-	return out, nil
-}
-
-func applySchema(node *yaml.Node, path []string, schema map[string]fieldSpec, overrides map[string]bool) error {
-	if node.Kind != yaml.MappingNode {
-		return &ValidationError{Path: path, Reason: "must be a mapping"}
-	}
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		k, v := node.Content[i], node.Content[i+1]
-		childPath := appendPath(path, k.Value)
-		spec, ok := schema[k.Value]
-		if !ok {
-			return &ValidationError{Path: childPath, Reason: "unknown setting"}
-		}
-		if v.Kind == yaml.ScalarNode && v.Tag == "!!null" {
-			continue
-		}
-		if spec.nested != nil {
-			if err := applySchema(v, childPath, spec.nested, overrides); err != nil {
-				return err
-			}
-			continue
-		}
-		items, err := decodeStrictStringList(v, childPath)
-		if err != nil {
-			return err
-		}
-		*spec.list = items
-		overrides[strings.Join(childPath, ".")] = true
-	}
-	return nil
-}
-
-func parseConfigNode(node *yaml.Node) (Config, map[string]bool, error) {
 	cfg := Default()
-	overrides := make(map[string]bool)
-	schema := map[string]fieldSpec{
-		"pull":  {nested: map[string]fieldSpec{"directories": {list: &cfg.Pull.Directories}}},
-		"trust": {nested: map[string]fieldSpec{"github_owners": {list: &cfg.Trust.GitHubOwners}}},
-		"privacy": {nested: map[string]fieldSpec{
-			"allowed_tokens":        {list: &cfg.Privacy.AllowedTokens},
-			"deny_tokens":           {list: &cfg.Privacy.DenyTokens},
-			"allowed_email_domains": {list: &cfg.Privacy.AllowedEmailDomains},
-		}},
+	apply := func(src, dst *[]string) {
+		if src != nil {
+			*dst = *src
+		}
 	}
-	if err := applySchema(node, nil, schema, overrides); err != nil {
-		return cfg, nil, err
+	if raw.Pull != nil {
+		apply(raw.Pull.Directories, &cfg.Pull.Directories)
+	}
+	if raw.Trust != nil {
+		apply(raw.Trust.GitHubOwners, &cfg.Trust.GitHubOwners)
+	}
+	if raw.Privacy != nil {
+		apply(raw.Privacy.AllowedTokens, &cfg.Privacy.AllowedTokens)
+		apply(raw.Privacy.DenyTokens, &cfg.Privacy.DenyTokens)
+		apply(raw.Privacy.AllowedEmailDomains, &cfg.Privacy.AllowedEmailDomains)
 	}
 	if err := validateConfig(&cfg); err != nil {
-		return cfg, nil, err
+		return LoadResult{}, fmt.Errorf("invalid config file at %s (validation error): %w; fix %s", resolved, err, resolved)
 	}
-	return cfg, overrides, nil
+	return LoadResult{Path: resolved, Exists: true, Config: cfg}, nil
 }
 
 func validatePatternList(items, path []string, pattern *regexp.Regexp, maxLen int) error {
 	for i, s := range items {
-		ip := appendPath(path, strconv.Itoa(i))
+		ip := append(slices.Clone(path), strconv.Itoa(i))
 		if maxLen > 0 && len(s) > maxLen {
 			return &ValidationError{Path: ip, Reason: fmt.Sprintf("must be at most %d characters", maxLen)}
 		}
@@ -323,7 +285,7 @@ func validateConfig(cfg *Config) error {
 }
 
 // WriteReport renders effective configuration settings as deterministic JSON or plain text.
-func WriteReport(res LoadResult, w io.Writer, home string, colorMode report.ColorMode, asJSON bool) error {
+func WriteReport(res LoadResult, w io.Writer, home string, noColor, asJSON bool) error {
 	source := "defaults"
 	if res.Exists {
 		source = "file"
@@ -345,31 +307,22 @@ func WriteReport(res LoadResult, w io.Writer, home string, colorMode report.Colo
 		}
 		return strings.Join(items, ", ")
 	}
-	origin := func(key string) string {
-		if res.Overrides[key] {
-			return "file"
-		}
-		return "default"
-	}
 	rows := [][]string{
-		{"pull.directories", fmtList(res.Config.Pull.Directories), origin("pull.directories")},
-		{"trust.github_owners", fmtList(res.Config.Trust.GitHubOwners), origin("trust.github_owners")},
-		{"privacy.allowed_tokens", fmtList(res.Config.Privacy.AllowedTokens), origin("privacy.allowed_tokens")},
-		{"privacy.deny_tokens", fmtList(res.Config.Privacy.DenyTokens), origin("privacy.deny_tokens")},
-		{"privacy.allowed_email_domains", fmtList(res.Config.Privacy.AllowedEmailDomains), origin("privacy.allowed_email_domains")},
+		{"pull.directories", fmtList(res.Config.Pull.Directories)},
+		{"trust.github_owners", fmtList(res.Config.Trust.GitHubOwners)},
+		{"privacy.allowed_tokens", fmtList(res.Config.Privacy.AllowedTokens)},
+		{"privacy.deny_tokens", fmtList(res.Config.Privacy.DenyTokens)},
+		{"privacy.allowed_email_domains", fmtList(res.Config.Privacy.AllowedEmailDomains)},
 	}
 	display := report.DisplayPathInHome(res.Path, home)
 	if _, err := fmt.Fprintf(w, "Config: %s (%s)\n", display, source); err != nil {
 		return err
 	}
-	return report.WriteTable(w, []string{"SETTING", "VALUE", "ORIGIN"}, rows, report.TableOptions{
-		ColorMode: colorMode,
+	return report.WriteTable(w, []string{"SETTING", "VALUE"}, rows, report.TableOptions{
+		NoColor: noColor,
 		CellStyle: func(_, c int, _ string) string {
 			if c == 0 {
 				return "bold"
-			}
-			if c == 2 {
-				return "dim"
 			}
 			return ""
 		},

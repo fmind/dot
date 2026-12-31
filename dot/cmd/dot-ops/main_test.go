@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json/v2"
 	"errors"
 	"os"
@@ -11,64 +10,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
-
-	"github.com/fmind/dot/dot/internal/contextbudget"
 )
-
-func TestLatestThemeTag(t *testing.T) {
-	t.Parallel()
-	const (
-		sha1 = "1111111111111111111111111111111111111111"
-		sha2 = "2222222222222222222222222222222222222222"
-		sha3 = "3333333333333333333333333333333333333333"
-		sha4 = "4444444444444444444444444444444444444444"
-	)
-	ls := strings.Join([]string{
-		sha1 + "\trefs/tags/v1.9.0",
-		sha2 + "\trefs/tags/v1.10.0",
-		sha3 + "\trefs/tags/v1.10.0^{}",
-		sha4 + "\trefs/tags/v2.0.0-rc.1",
-	}, "\n")
-	tag, sha, err := latestThemeTag(ls)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tag != "v1.10.0" || sha != sha3 {
-		t.Fatalf("latestThemeTag = (%q, %q), want (v1.10.0, %s)", tag, sha, sha3)
-	}
-	if _, _, err := latestThemeTag(sha1 + "\trefs/tags/not-semver\n"); err == nil {
-		t.Fatal("expected error when no vX.Y.Z tag exists")
-	}
-}
-
-func TestRewriteThemePin(t *testing.T) {
-	t.Parallel()
-	oldRev := strings.Repeat("a", 40)
-	newRev := strings.Repeat("b", 40)
-	oldSum := strings.Repeat("1", 64)
-	newSum := strings.Repeat("2", 64)
-	fontSum := strings.Repeat("9", 64)
-	in := strings.Join([]string{
-		`{{ $rev := "` + oldRev + `" }}`,
-		`[".agents"]`,
-		`    url = "https://github.com/fmind/theme/archive/{{ $rev }}.tar.gz"`,
-		`    checksum.sha256 = "` + oldSum + `"`,
-		`["fonts"]`,
-		`    url = "https://example.com/font.zip"`,
-		`    checksum.sha256 = "` + fontSum + `"`,
-	}, "\n")
-	got, err := rewriteThemePin(in, newRev, newSum)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := strings.ReplaceAll(strings.ReplaceAll(in, oldRev, newRev), oldSum, newSum)
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Fatalf("rewriteThemePin mismatch (-want +got):\n%s", diff)
-	}
-	if _, err := rewriteThemePin("no pins here", newRev, newSum); err == nil {
-		t.Fatal("expected error on missing pins")
-	}
-}
 
 func TestParseSidecarPathsAndReplaceExactLocks(t *testing.T) {
 	t.Parallel()
@@ -127,66 +69,6 @@ func TestParseSidecarPathsAndReplaceExactLocks(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dst, "npm-mermaid", "13.0.0", "package.json")); err != nil {
 		t.Fatalf("expected new sidecar copied: %v", err)
-	}
-}
-
-func TestPinAndGuideReplacers(t *testing.T) {
-	t.Parallel()
-	tomlIn := "[tools]\ngo = \"1.26\"\npython = \"3.14\"\n\"pypi:pytest\" = { version = \"latest\", python = \"3.14\" }\n[other]\ngo = \"keep\"\n"
-	tomlGot := replaceTOMLSectionPin(tomlIn, "tools", pinTomlGoLineRe, "1.27")
-	tomlGot = replaceTOMLSectionPin(tomlGot, "tools", pinTomlPyLineRe, "3.15")
-	tomlGot = replaceTOMLSectionPin(tomlGot, "tools", pinTomlPyPIPyRe, "3.15")
-	tomlWant := "[tools]\ngo = \"1.27\"\npython = \"3.15\"\n\"pypi:pytest\" = { version = \"latest\", python = \"3.15\" }\n[other]\ngo = \"keep\"\n"
-	if tomlGot != tomlWant {
-		t.Fatalf("replaceTOMLSectionPin mismatch:\ngot:\n%s\nwant:\n%s", tomlGot, tomlWant)
-	}
-
-	wfIn := "steps:\n  - uses: jdx/mise-action@deadbeef\n    with:\n      min_version: \"2026.1.1\"\n  - uses: other/action@1234\n    with:\n      min_version: \"keep\"\n"
-	wfGot := replaceWorkflowStepPin(wfIn, "jdx/mise-action@", pinWfMiseMinVerRe, "2026.12.12")
-	wfWant := "steps:\n  - uses: jdx/mise-action@deadbeef\n    with:\n      min_version: \"2026.12.12\"\n  - uses: other/action@1234\n    with:\n      min_version: \"keep\"\n"
-	if wfGot != wfWant {
-		t.Fatalf("replaceWorkflowStepPin mismatch:\ngot:\n%s\nwant:\n%s", wfGot, wfWant)
-	}
-
-	installGot := replaceSingleRegexPin("MINIMUM_MISE_VERSION=\"2026.1.1\"\n", pinInstallMiseRe, "2026.12.12")
-	if installGot != "MINIMUM_MISE_VERSION=\"2026.12.12\"\n" {
-		t.Fatalf("replaceSingleRegexPin got %q", installGot)
-	}
-
-	oldHash := strings.Repeat("a", 64)
-	newHash := strings.Repeat("b", 64)
-	installScript := "MINIMUM_MISE_VERSION=\"2026.12.12\"\nMISE_INSTALLER_SHA256=\"" + oldHash + "\"\n"
-	fetchCalls := 0
-	noopFetcher := func(_ context.Context, _ string) (string, error) {
-		fetchCalls++
-		return newHash, nil
-	}
-	sameOut, err := updateInstallMisePin(t.Context(), installScript, "2026.12.12", noopFetcher)
-	if err != nil || sameOut != installScript || fetchCalls != 0 {
-		t.Fatalf("unchanged install pin = (%q, %v, calls=%d), want unchanged with 0 fetches", sameOut, err, fetchCalls)
-	}
-	var fetchedURL string
-	bumpedOut, err := updateInstallMisePin(t.Context(), installScript, "2027.1.1", func(_ context.Context, url string) (string, error) {
-		fetchedURL = url
-		return newHash, nil
-	})
-	if err != nil {
-		t.Fatalf("updateInstallMisePin bump failed: %v", err)
-	}
-	wantBumped := "MINIMUM_MISE_VERSION=\"2027.1.1\"\nMISE_INSTALLER_SHA256=\"" + newHash + "\"\n"
-	if bumpedOut != wantBumped || fetchedURL != "https://github.com/jdx/mise/releases/download/v2027.1.1/install.sh" {
-		t.Fatalf("bumped install pin = (%q, url=%q), want (%q)", bumpedOut, fetchedURL, wantBumped)
-	}
-	if _, err := updateInstallMisePin(t.Context(), installScript, "2027.1.1", func(_ context.Context, _ string) (string, error) {
-		return "", errors.New("network down")
-	}); err == nil {
-		t.Fatal("expected fetch error to fail closed on MINIMUM_MISE_VERSION bump")
-	}
-
-	guideIn := "# Skill\n\n<!-- guides:start -->\n\nold\n\n<!-- guides:end -->\n"
-	guideGot, changed := contextbudget.ReplaceGuideBlock(guideIn, "<!-- guides:start -->\n\nnew\n\n<!-- guides:end -->")
-	if !changed || guideGot != "# Skill\n\n<!-- guides:start -->\n\nnew\n\n<!-- guides:end -->\n" {
-		t.Fatalf("ReplaceGuideBlock got (%q, %v)", guideGot, changed)
 	}
 }
 

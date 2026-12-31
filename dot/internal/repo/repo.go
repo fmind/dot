@@ -27,19 +27,11 @@ const (
 var (
 	statusBranchArgs = []string{"--no-optional-locks", "status", "--porcelain=v2", "--branch", "--show-stash"}
 	gitEnv           = map[string]string{
-		"GIT_TERMINAL_PROMPT": "0",
 		"GIT_ASKPASS":         "",
+		"GIT_TERMINAL_PROMPT": "0",
 		"SSH_ASKPASS_REQUIRE": "never",
 	}
 )
-
-func fetchTimeoutFor(s *app.State) time.Duration {
-	return s.TimeoutOr(pullTimeout)
-}
-
-func statusTimeoutFor(s *app.State) time.Duration {
-	return s.TimeoutOr(statusTimeout)
-}
 
 func gitFailure(args []string, res runner.CommandResult) string {
 	sub := "command"
@@ -81,7 +73,6 @@ func runGit(ctx context.Context, s *app.State, dir string, args []string, deadli
 		Dir:     dir,
 		Env:     gitEnv,
 		Timeout: rem,
-		Check:   false,
 	}, args...)
 	if err != nil {
 		return "", err
@@ -104,7 +95,7 @@ func fetchRepo(ctx context.Context, s *app.State, dir string, deadline time.Time
 
 // GitRoot resolves the top-level Git work tree root for cwd.
 func GitRoot(ctx context.Context, s *app.State, cwd string) (string, error) {
-	if err := s.RequireTools([][]string{{"git"}}); err != nil {
+	if err := s.RequireTools("git"); err != nil {
 		return "", err
 	}
 	loc := cwd
@@ -113,8 +104,7 @@ func GitRoot(ctx context.Context, s *app.State, cwd string) (string, error) {
 	}
 	res, err := runner.RunGit(ctx, s.Runner, "", runner.RunOptions{
 		Dir:     cwd,
-		Timeout: statusTimeoutFor(s),
-		Check:   false,
+		Timeout: statusTimeout,
 	}, "rev-parse", "--show-toplevel")
 	if err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
@@ -161,11 +151,6 @@ func FindGitRepositories(ctx context.Context, s *app.State, paths []string) ([]s
 	if err != nil {
 		return nil, err
 	}
-	if s.ConfigExplicit {
-		if _, err := s.Config(); err != nil {
-			return nil, err
-		}
-	}
 	if len(paths) > 0 {
 		resolved, err := runner.RunParallel(ctx, concurrency, paths, func(c context.Context, p string) (string, error) {
 			root, err := GitRoot(c, s, fsx.ExpandPath(p, home))
@@ -210,6 +195,16 @@ func FindGitRepositories(ctx context.Context, s *app.State, paths []string) ([]s
 }
 
 func discoverWorkspaceRepos(root string) ([]string, error) {
+	info, err := os.Stat(root)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to inspect repository workspace %s: %w", root, err)
+	}
+	if !info.IsDir() {
+		return nil, nil
+	}
 	if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
 		return []string{root}, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -230,7 +225,7 @@ func discoverWorkspaceRepos(root string) ([]string, error) {
 			return nil, err
 		}
 		if ok {
-			found = append(found, cand)
+			found = append(found, fsx.EvalReal(cand))
 		}
 	}
 	return found, nil

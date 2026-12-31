@@ -18,6 +18,7 @@ Never auto-fallback to ambient keys, and selecting a framework never authorizes 
 - **Direct SDK (`google.golang.org/genai` or Python `google-genai`)**: Default for single calls, deterministic chains, or a bounded single-agent loop ([google-genai](references/google-genai.md)).
 - **Google ADK (`google.golang.org/adk/v2` or Python `google-adk`)**: Primary GCP tier for sessions, workflows, `adk eval`, or A2A delegation ([google-adk](references/google-adk.md)).
 - **MCP SDK (`modelcontextprotocol/go-sdk` or Python `mcp`)**: Go default for static CLI or HTTP tool servers, Python `mcp` in Python stacks ([mcp](references/mcp.md)).
+- **Multi-surface tool adapter (`github.com/fmind/uai`)**: Wrap APIs, SDKs, or local tools once into Go SDK, CLI, MCP, HTTP, and Skill surfaces ([uai](../uai/SKILL.md)).
 - **Other providers (Claude / OpenAI / OpenRouter)**: Use [providers](references/providers.md) when a project requires non-Google models.
 - **Client Python fallbacks**: Keep client-mandated non-Google `langgraph` (durable checkpoints/HITL) or `pydantic-ai-slim[<provider>]` graphs isolated.
 - Vet upstream skills via [vendor-skills](../agent-harnesses/references/vendor-skills.md).
@@ -38,14 +39,15 @@ Never auto-fallback to ambient keys, and selecting a framework never authorizes 
 - [google-genai](references/google-genai.md): Call Gemini on GCP Agent Platform (ADC) or Developer API in Go (primary) and Python.
 - [mcp](references/mcp.md): Build Go-first MCP clients and servers (stdio and hosted Streamable HTTP) with protocol tests.
 - [providers](references/providers.md): Call Claude (Vertex/API), OpenAI Responses API, or OpenRouter in Go (primary) and Python.
-- [rag-and-vectors](references/rag-and-vectors.md): Build Go-first pgvector/DuckDB hybrid RAG, tenant ACLs, and Gemini embeddings.
+- [rag-and-vectors](references/rag-and-vectors.md): Choose GCP Agent Search/Retrieval or pgvector/DuckDB hybrid RAG with tenant ACLs and Gemini embeddings.
 
 <!-- guides:end -->
 
 ## Documentation
 
+- [uai](../uai/SKILL.md)
 - [go](../go/SKILL.md)
 - [python](../python/SKILL.md)
 - [gcloud](../gcloud/SKILL.md)
-- [finops](../estimate/references/finops.md)
+- [estimate/finops](../estimate/references/finops.md)
 - [code-security](../code-security/SKILL.md)

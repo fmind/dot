@@ -30,7 +30,7 @@ Apply client branding (never mix) or `~/.agents/DESIGN.md` from [fmind/theme](ht
 
 ## Documentation
 
-- [write/doc](../write/references/doc/GUIDE.md)
+- [write/doc](../write/references/doc.md)
 - [docs/site](../docs/references/site.md)
-- [docs/repository](../docs/references/repository/GUIDE.md)
+- [docs/repository](../docs/references/repository.md)
 - [web-frontend](../web-frontend/SKILL.md)

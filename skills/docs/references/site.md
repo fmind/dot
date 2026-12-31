@@ -13,7 +13,7 @@ Opt-in Zensical setup after the [3-stage ladder](../SKILL.md#routing) earns a ho
 
 - Bootstrap repo files per [github/bootstrap](../../github/references/bootstrap.md), or run `uv init --bare <slug>` (`package = false` under `[tool.uv]`) for standalone sites.
 - Copy [zensical.toml](../templates/site/zensical.toml) and layer `python`, `uv`, `typos`, `vale`, plus `build`/`serve` tasks onto [repo-core.toml](../../mise/templates/repo-core.toml) (or suffix `build:docs`/`serve:docs` inside an existing app repo).
-- Add [typos.toml](../../mise/templates/typos.toml) (`.typos.toml`) and [dprint.jsonc.template](../../mise/templates/dprint.jsonc.template) (`"list.indentKind": "pythonMarkdown"`).
+- Add [typos.toml](../../mise/templates/typos.toml) (`.typos.toml`) and [dprint.jsonc.template](../../mise/templates/dprint.jsonc.template) setting both `"list.indentKind": "pythonMarkdown"` and `"pythonMarkdown.blocks": true` under `"markdown"` (without `pythonMarkdown.blocks`, `dprint fmt` collapses `!!!` admonitions and `=== "Tab"` blocks).
 - Add [betterleaks.toml](../../code-security/templates/betterleaks.toml) and [docs.yml](../templates/site/docs.yml) (pin SHAs via `arbitre update --apply`).
 - Add `zensical` (plus `mkdocstrings-python` for Python API docs), ignoring `site/`, `.cache/`, and `.venv/`.
 
@@ -32,8 +32,8 @@ uv run --locked zensical serve -a 127.0.0.1:${PORT:-8000}
 
 ### 3. Verify and publish
 
-- Copy `~/.config/vale/styles/Fmind/` into `.vale/styles/Fmind/` with a local `.vale.ini` for offline CI prose checks.
-- Inspect desktop and `390x844` renders via [playwright](../../web-frontend/references/playwright.md), run `mise run all`, and enable GitHub Pages (`Source: GitHub Actions`).
+- On personal Fmind repos only, optionally copy `~/.config/vale/styles/Fmind/` into `.vale/styles/Fmind/` with a local `.vale.ini` for offline CI prose checks (omit on client or OSS sites).
+- Inspect desktop and `390x844` renders via [playwright](../../web-frontend/references/playwright.md), run `mise run check && mise run build`, and enable GitHub Pages (`Source: GitHub Actions`).
 
 ## Gotchas
 

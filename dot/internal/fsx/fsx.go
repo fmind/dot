@@ -1,4 +1,4 @@
-// Package fsx provides symlink-safe file reads, atomic writes, and path lookup helpers.
+// Package fsx provides symlink-safe file reads, atomic writes, and path helpers.
 package fsx
 
 import (
@@ -7,13 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
-
-	"golang.org/x/sys/unix"
 )
-
-// ErrOwnership reports a file or directory not owned by the current user.
-var ErrOwnership = errors.New("not owned by current user")
 
 // ErrSymlink reports a rejected symlink leaf or symlinked ancestor directory.
 var ErrSymlink = errors.New("symlink rejected")
@@ -24,18 +18,22 @@ var ErrNotRegular = errors.New("not a regular file")
 // ErrTooLarge reports a file whose contents exceed the caller's maximum byte limit.
 var ErrTooLarge = errors.New("file exceeds size limit")
 
-// ErrInvalidUTF8 reports a file whose contents are not valid UTF-8.
-var ErrInvalidUTF8 = errors.New("file is not valid UTF-8")
-
-// IsCurrentUID reports whether uid matches the current effective user ID.
-func IsCurrentUID(uid uint32) bool {
-	return int64(uid) == int64(os.Geteuid())
-}
-
-// IsOwnedByCurrentUser reports whether info is owned by the current effective UID.
-func IsOwnedByCurrentUser(info os.FileInfo) bool {
-	st, ok := info.Sys().(*syscall.Stat_t)
-	return ok && IsCurrentUID(st.Uid)
+// ExpandPath expands a leading ~ against home (or the current user's home directory).
+func ExpandPath(value, home string) string {
+	if value != "~" && !strings.HasPrefix(value, "~/") {
+		return value
+	}
+	if home == "" {
+		h, err := os.UserHomeDir()
+		if err != nil || h == "" {
+			return value
+		}
+		home = h
+	}
+	if value == "~" {
+		return home
+	}
+	return filepath.Join(home, strings.TrimLeft(value[2:], "/"))
 }
 
 // RelWithin returns the slash-native relative path of target under base when target is within base.
@@ -54,18 +52,6 @@ func RelWithin(base, target string) (string, bool) {
 func IsWithin(base, target string) bool {
 	_, ok := RelWithin(base, target)
 	return ok
-}
-
-// ResolveHome returns home when non-empty or os.UserHomeDir(), failing closed if unset or empty.
-func ResolveHome(home string) (string, error) {
-	if home != "" {
-		return home, nil
-	}
-	resolved, err := os.UserHomeDir()
-	if err != nil || resolved == "" {
-		return "", errors.New("home directory is not set; set HOME before running this command")
-	}
-	return resolved, nil
 }
 
 // EvalReal resolves p to an absolute symlink-resolved path, falling back to Abs on errors.
@@ -105,24 +91,4 @@ func EvalRealAncestor(p string) string {
 			return r
 		}
 	}
-}
-
-// IsExecutableRegular reports whether path resolves to an executable regular file.
-func IsExecutableRegular(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular() && unix.Access(path, unix.X_OK) == nil
-}
-
-// LookInPath searches pathList for an executable regular file named tool.
-func LookInPath(tool, pathList string) (string, bool) {
-	for dir := range strings.SplitSeq(pathList, string(os.PathListSeparator)) {
-		if dir == "" {
-			continue
-		}
-		cand := filepath.Join(dir, tool)
-		if IsExecutableRegular(cand) {
-			return cand, true
-		}
-	}
-	return "", false
 }

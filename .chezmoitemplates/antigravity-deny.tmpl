@@ -1,56 +1,10 @@
 {{- $home := clean .chezmoi.destDir -}}
-{{- $catalog := include "dot/internal/policy/secrets.json" | fromJson -}}
-
-{{- $extraGWS := list -}}
-{{- range (glob (joinPath $home ".config/gws-*")) -}}
-{{-   $extraGWS = append $extraGWS (printf "read_file(%s)" (clean .)) -}}
-{{- end -}}
-{{- $extraGWS = sortAlpha (uniq $extraGWS) -}}
-
-{{- $extraSigning := list -}}
-{{- range (glob (joinPath $home ".ssh/id_ed25519_signing_*")) -}}
-{{-   if not (hasSuffix ".pub" .) -}}
-{{-     $extraSigning = append $extraSigning (printf "read_file(%s)" (clean .)) -}}
-{{-   end -}}
-{{- end -}}
-{{- $extraSigning = sortAlpha (uniq $extraSigning) -}}
-
-{{- $denyPaths := list -}}
-{{- range $catalog.workstation_secrets -}}
-{{-   if .deny_agent -}}
-{{-     $denyPaths = append $denyPaths .path -}}
-{{-   end -}}
-{{- end -}}
-{{- range $catalog.dotenv_deny -}}
-{{-   $denyPaths = append $denyPaths . -}}
-{{- end -}}
-
-{{- $rules := list -}}
-{{- $seen := dict -}}
-{{- range $p := $denyPaths -}}
-{{-   $target := $p -}}
-{{-   if eq $p "~" -}}
-{{-     $target = $home -}}
-{{-   else if hasPrefix "~/" $p -}}
-{{-     $target = joinPath $home (trimPrefix "~/" $p) -}}
-{{-   end -}}
-{{-   $cands := list (printf "read_file(%s)" $target) -}}
-{{-   if eq $p "~/.config/gws" -}}
-{{-     range $extraGWS -}}
-{{-       $cands = append $cands . -}}
-{{-     end -}}
-{{-   end -}}
-{{-   if eq $p "~/.ssh/id_ed25519_signing" -}}
-{{-     range $extraSigning -}}
-{{-       $cands = append $cands . -}}
-{{-     end -}}
-{{-   end -}}
-{{-   range $r := $cands -}}
-{{-     if not (hasKey $seen $r) -}}
-{{-       $_ := set $seen $r true -}}
-{{-       $rules = append $rules $r -}}
-{{-     end -}}
-{{-   end -}}
-{{- end -}}
-
+{{- $rules := list
+  "read_file(.env)"
+  "read_file(.env.local)"
+  "read_file(fnox.local.toml)"
+  (printf "read_file(%s)" (joinPath $home ".config/fnox"))
+  (printf "read_file(%s)" (joinPath $home ".private.fish"))
+  (printf "read_file(%s)" (joinPath $home ".ssh"))
+-}}
 {{- $rules | toJson -}}

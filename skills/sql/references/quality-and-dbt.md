@@ -9,11 +9,12 @@ Pin `sqruff` per project for raw ANSI, PostgreSQL, BigQuery, and DuckDB `.sql` f
 
 Use project-pinned `sqlfluff` for mature dbt and Jinja repos or stricter governance needs.
 
-```bash
-mise use --pin aqua:quarylabs/sqruff
+```toml
+# mise.toml [tools], then run `mise lock && mise install`
+"aqua:quarylabs/sqruff" = "latest"
 ```
 
-## `sqruff` (Default for Raw `.sql`)
+## `sqruff` (default for raw `.sql`)
 
 - Configure `.sqruff` at repo root and wire `sqruff lint` / `sqruff fix` into `mise.toml` `tasks.check` and `tasks.format`.
 - Use `FROM read_parquet('path.parquet')` in linted DuckDB `.sql` files because `FROM 'path.parquet'` trips `RF05`.
@@ -42,8 +43,8 @@ tab_space_size = 4
 - **Commercial `dbt` Fusion**: Verify licensing before adopting Fusion in client deliverables because it is not Apache-2.0.
 - **Python `dbt-core`**: Isolate `dbt-core` plus warehouse adapters (`dbt-bigquery`, `dbt-postgres`, `dbt-duckdb`) in a dedicated project env.
 - **Templater collision**: Use `dbt lint` on Fusion, `sqlfluff-templater-dbtoss` on `dbt-oss`, and `sqlfluff-templater-dbt` on `dbt-core`, which collides with `dbt-oss`.
-- **Contracts and slim CI**: Set `contracts` (`enforced: true`, `data_type`) plus `not_null`, `unique`, and `relationships` tests.
-- Pass `--state <prod-manifest-dir> --defer` on slim CI runs.
+- **Contracts and tests**: Set `contracts` (`enforced: true`, `data_type`) plus `not_null`, `unique`, and `relationships` tests.
+- **Slim CI runs**: Pass `--state <prod-manifest-dir> --defer` on slim CI runs.
 
 ```bash
 uv run --locked sqlfluff lint

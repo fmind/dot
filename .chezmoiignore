@@ -4,7 +4,6 @@
 AGENTS.md
 LICENSE
 README.md
-dist
 dot
 dprint.jsonc
 install.sh
@@ -21,11 +20,15 @@ ty.toml
 .agents/skills/local-*
 
 # Machine-specific CLI configuration stays local.
-.config/dot.yaml
 .config/dot.*.yaml
+.config/dot.yaml
 
-# Machine-specific Git configuration stays local.
+# Machine-specific Git and shell overrides stay local.
+.bashrc.local
 .config/git/config.*
+.profile.local
+.zprofile.local
+.zshrc.local
 
 # macOS mise env overrides, Docker shim plugin config, and zsh profiles apply only on darwin.
 {{- if ne .chezmoi.os "darwin" }}

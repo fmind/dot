@@ -7,10 +7,10 @@ description: "Run FinOps-bounded BigQuery dry runs, parameterized SQL, partition
 
 Query BigQuery with hard byte caps, partition pruning, and parameterized SQL. [gcloud](../SKILL.md) owns auth, and [sql](../../sql/SKILL.md) owns local engines.
 
-## FinOps Workflow
+## FinOps workflow
 
 - **Dry-run first**: Check `totalBytesProcessed` before spending quota because `LIMIT` does not cut bytes scanned without pruning or dropping `SELECT *`.
-- **Parameterize and cap**: Never interpolate untrusted strings. Pass typed `--parameter`, pin `--maximum_bytes_billed`, and request JSON or CSV output.
+- **Parameterize and cap**: Never interpolate untrusted strings, passing typed `--parameter`, pinned `--maximum_bytes_billed`, and JSON or CSV output.
 - **Prune raw partition columns**: Inspect `timePartitioning` and `clustering` with `bq show --format=prettyjson`, and never wrap partition columns in `DATE(...)`.
 - **Billing exports**: Prune `gcp_billing_export_resource_v1_<account_id>` by `_PARTITIONDATE`.
 
@@ -53,7 +53,7 @@ run_cfg = bigquery.QueryJobConfig(
 df = pl.from_arrow(client.query(sql, job_config=run_cfg).to_arrow())
 ```
 
-## IAM Gotchas
+## IAM gotchas
 
 - **Linked dataset IAM**: `google_logging_linked_dataset` (`type = "LINKED"`) inherits `specialGroup: projectReaders` and rejects dataset-level IAM with HTTP 400.
 - **Project-level viewers apply**: Project `roles/bigquery.dataViewer` or `roles/viewer` grants reads regardless of `roles/logging.viewAccessor`.

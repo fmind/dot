@@ -41,13 +41,13 @@ Review never authorizes install, hooks, MCP startup, or network calls, and [code
 - Diff updates against the prior reviewed SHA, record scanner versions and skipped paths, and return `BLOCK`, `REVIEW REQUIRED`, or `ACCEPT WITH CONDITIONS`.
 
 ```bash
-find <root> -maxdepth 4 \( -type l -o -name '.git' -o -perm -111 \)
+find <root> \( -type l -o -name '.git' -o \( -type f \( -perm -100 -o -perm -010 -o -perm -001 \) \) \)
 env -u BETTERLEAKS_CONFIG -u BETTERLEAKS_CONFIG_TOML -u BETTERLEAKS_IGNORE_FILE -u BETTERLEAKS_VALIDATE -u BETTERLEAKS_ANALYZE \
   betterleaks fs <root> --ignore-file /dev/null --no-allow-signatures --max-archive-depth=8 --redact=100 --no-banner
-trivy --config <trusted-audit-policy.yaml> fs --skip-dirs '' --ignorefile /dev/null --scanners vuln,misconfig,license --license-full --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL <root>
+trivy --config <trusted-audit-policy.yaml> fs --skip-dirs '' --ignorefile /dev/null --ignore-unfixed=false --scanners vuln,misconfig,license --license-full --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL <root>
 ```
 
-## Report & Gotchas
+## Report & gotchas
 
 - **Findings and coverage**: List [`P0`-`P2`](../../subagent/references/balancing.md), `path:line`, evidence, impact, confidence, minimal fix, scanner versions, and re-review triggers.
 - **Install the exact reviewed SHA**: Reviewing a mutable branch is a proof gap per [vendor-skills](../../agent-harnesses/references/vendor-skills.md).

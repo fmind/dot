@@ -7,7 +7,7 @@ description: "Operate gcloud and GCP products: Cloud Run, BigQuery, IAM/WIF, Sec
 
 Operate Google Cloud accounts, projects, IAM, Cloud Run, BigQuery, billing, and logs with `gcloud`.
 
-## Defaults & Workflow
+## Defaults & workflow
 
 - **Defaults**: GCP is the default cloud for Fmind work (existing project choices win). Resolve project and region explicitly, and prefer Cloud Run over GKE.
 - **Verify identity**: Inspect the active configuration and target project first, never switching configurations silently.
@@ -33,7 +33,7 @@ gcloud projects describe <project-id> --format='json(projectId,projectNumber,lif
 <!-- guides:start -->
 
 - [bigquery](references/bigquery.md): Run FinOps-bounded BigQuery dry runs, parameterized SQL, partition pruning, and Polars Storage Read exports.
-- [cloud-run](references/cloud-run/GUIDE.md): Deploy private Go and Python services, jobs, and workers to Cloud Run via Artifact Registry and WIF.
+- [cloud-run](references/cloud-run.md): Deploy private Go and Python services, jobs, and workers to Cloud Run via Artifact Registry and WIF.
 - [production-hardening](references/production-hardening.md): Harden Cloud SQL, GCS, Secret Manager, Pub/Sub DLQ, Cloud Armor/IAP edge, Cloud Monitoring SLOs, and budgets.
 
 <!-- guides:end -->
@@ -41,4 +41,4 @@ gcloud projects describe <project-id> --format='json(projectId,projectNumber,lif
 ## Documentation
 
 - [infra](../infra/SKILL.md)
-- [finops](../estimate/references/finops.md)
+- [estimate/finops](../estimate/references/finops.md)

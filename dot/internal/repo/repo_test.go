@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
@@ -84,7 +83,7 @@ func TestStatusAndPullContracts(t *testing.T) {
 	initTestRepo(t, r)
 
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = home
 
 	if err := repo.RunStatus(t.Context(), s, repo.StatusOptions{Paths: []string{r}, AsJSON: true}); err != nil {
@@ -146,7 +145,7 @@ func TestPullFastForwardQuietDirtyAndDiverged(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := app.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New(cfgPath, true, &out, &bytes.Buffer{})
 	s.Home = home
 
 	// Clean quiet pull is silent on stdout.
@@ -183,7 +182,7 @@ func TestPullFastForwardQuietDirtyAndDiverged(t *testing.T) {
 	// JSON pull output: empty workspace, quiet clean, and failure returning SilentExitError(1).
 	emptyHome := t.TempDir()
 	out.Reset()
-	sEmpty := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	sEmpty := app.New("", true, &out, &bytes.Buffer{})
 	sEmpty.Home = emptyHome
 	if err := repo.RunPull(t.Context(), sEmpty, repo.PullOptions{AsJSON: true}); err != nil {
 		t.Fatalf("empty RunPull --json failed: %v", err)
@@ -255,7 +254,7 @@ func TestStatusFetchNeedsAttentionDetachedMergeAndGitdir(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = home
 
 	// Quiet filters out clean repo and is silent on clean text pass.
@@ -362,7 +361,7 @@ func TestGitRootAndStatusIgnoreInheritedGitDir(t *testing.T) {
 	t.Setenv("GIT_WORK_TREE", foreign)
 
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = root
 
 	gotRoot, err := repo.GitRoot(t.Context(), s, target)
@@ -395,7 +394,7 @@ func TestRepoEdgeCasesNonGitUpstreamGoneAndEmptyWorkspace(t *testing.T) {
 	home := t.TempDir()
 
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = home
 
 	// Non-git directory returns NotGitWorkTreeError.
@@ -517,7 +516,7 @@ func TestRepoRelativeGitDirBrokenRemoteAndDiscovery(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := app.New(cfgPath, true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New(cfgPath, true, &out, &bytes.Buffer{})
 	s.Home = home
 
 	found, err := repo.FindGitRepositories(t.Context(), s, nil)
@@ -572,7 +571,7 @@ func TestRepoPullStatusAndDiscoveryEdgeCases(t *testing.T) {
 
 		newState := func(fn func([]string, runner.RunOptions) (runner.CommandResult, error)) (*app.State, *bytes.Buffer) {
 			var out bytes.Buffer
-			s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+			s := app.New("", true, &out, &bytes.Buffer{})
 			s.Home = home
 			s.Runner = &testkit.FakeRunner{
 				WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "git" },
@@ -716,7 +715,7 @@ func TestRepoPullStatusAndDiscoveryEdgeCases(t *testing.T) {
 		// Canceled context propagates from GitRoot, RunStatus, and RunPull.
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		sCancel := app.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+		sCancel := app.New("", true, &bytes.Buffer{}, &bytes.Buffer{})
 		sCancel.Home = home
 		sCancel.Runner = &testkit.FakeRunner{
 			WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "git" },
@@ -736,30 +735,27 @@ func TestRepoPullStatusAndDiscoveryEdgeCases(t *testing.T) {
 	})
 }
 
-func TestFindGitRepositoriesValidatesExplicitConfig(t *testing.T) {
+func TestFindGitRepositoriesIgnoresConfigOnExplicitPaths(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	r := filepath.Join(home, "repo")
 	initTestRepo(t, r)
 	missingCfg := filepath.Join(home, "missing.yaml")
 
-	// Without explicit flag, explicit paths ignore dot.yaml even if ConfigArg points at a missing file.
-	sImplicit := app.New(missingCfg, true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
-	sImplicit.Home = home
-	if _, err := repo.FindGitRepositories(t.Context(), sImplicit, []string{r}); err != nil {
-		t.Fatalf("expected implicit explicit-path lookup to ignore dot.yaml, got %v", err)
+	// Explicit paths ignore dot.yaml even if ConfigArg points at a missing file.
+	s := app.New(missingCfg, true, &bytes.Buffer{}, &bytes.Buffer{})
+	s.Home = home
+	if _, err := repo.FindGitRepositories(t.Context(), s, []string{r}); err != nil {
+		t.Fatalf("expected explicit-path lookup to ignore dot.yaml, got %v", err)
 	}
 
-	// With ConfigExplicit, missing --config fails closed even on explicit paths.
-	sExplicit := app.New(missingCfg, true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
-	sExplicit.Home = home
-	sExplicit.ConfigExplicit = true
-	if _, err := repo.FindGitRepositories(t.Context(), sExplicit, []string{r}); err == nil || !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("expected wrapped os.ErrNotExist for explicit --config, got %v", err)
+	// Default discovery without explicit paths fails closed when ConfigArg is missing.
+	if _, err := repo.FindGitRepositories(t.Context(), s, nil); err == nil || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected wrapped os.ErrNotExist for missing config on default discovery, got %v", err)
 	}
 }
 
-func TestStatusStashesAndTimeouts(t *testing.T) {
+func TestStatusStashes(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	clean, _ := initTrackedClone(t, home, "clean")
@@ -772,7 +768,7 @@ func TestStatusStashesAndTimeouts(t *testing.T) {
 	runGitCmd(t, stashed, "stash", "push", "-q", "-m", "one")
 
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = home
 
 	if err := repo.RunStatus(t.Context(), s, repo.StatusOptions{Paths: []string{clean, stashed}, Quiet: true, AsJSON: true}); err != nil {
@@ -835,7 +831,7 @@ func TestStatusStashesAndTimeouts(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	sBad := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	sBad := app.New("", true, &out, &bytes.Buffer{})
 	sBad.Home = home
 	sBad.Runner = &testkit.FakeRunner{
 		WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "git" },
@@ -850,46 +846,6 @@ func TestStatusStashesAndTimeouts(t *testing.T) {
 	_ = repo.RunStatus(t.Context(), sBad, repo.StatusOptions{Paths: []string{r}, AsJSON: true})
 	if !strings.Contains(out.String(), "failed to parse stash count") {
 		t.Fatalf("expected stash parse error, got %s", out.String())
-	}
-
-	// Custom s.Timeout propagates to GitRoot, RunStatus --fetch, and RunPull.
-	var timeouts []time.Duration
-	sTO := app.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
-	sTO.Home = home
-	sTO.Timeout = 5 * time.Second
-	sTO.Runner = &testkit.FakeRunner{
-		WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "git" },
-		RunFn: func(args []string, opts runner.RunOptions) (runner.CommandResult, error) {
-			timeouts = append(timeouts, opts.Timeout)
-			joined := strings.Join(args, " ")
-			switch {
-			case strings.Contains(joined, "rev-parse --show-toplevel"):
-				return runner.CommandResult{Stdout: r + "\n"}, nil
-			case strings.Contains(joined, "rev-parse --absolute-git-dir"):
-				return runner.CommandResult{Stdout: r + "/.git\n"}, nil
-			case strings.Contains(joined, "status"):
-				return runner.CommandResult{Stdout: "# branch.head main\n# branch.upstream origin/main\n# branch.ab +0 -0\n"}, nil
-			default:
-				return runner.CommandResult{}, nil
-			}
-		},
-	}
-	if _, err := repo.GitRoot(t.Context(), sTO, r); err != nil {
-		t.Fatalf("GitRoot failed: %v", err)
-	}
-	if err := repo.RunStatus(t.Context(), sTO, repo.StatusOptions{Paths: []string{r}, Fetch: true}); err != nil {
-		t.Fatalf("RunStatus --fetch failed: %v", err)
-	}
-	if err := repo.RunPull(t.Context(), sTO, repo.PullOptions{Paths: []string{r}}); err != nil {
-		t.Fatalf("RunPull failed: %v", err)
-	}
-	if len(timeouts) == 0 {
-		t.Fatal("expected recorded timeouts")
-	}
-	for _, d := range timeouts {
-		if d <= 0 || d > 5*time.Second {
-			t.Fatalf("timeout %v exceeded custom 5s limit", d)
-		}
 	}
 }
 
@@ -911,16 +867,45 @@ func TestDiscoverReposGlobAndSymlinkDir(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(custA, "svc", ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// Regular files matched by a workspace glob (e.g. customers/README.md) must be skipped without ENOTDIR.
+	if err := os.WriteFile(filepath.Join(home, "customers", "README.md"), []byte("notes\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink(realRepo, filepath.Join(custA, "linked")); err != nil {
 		t.Fatal(err)
 	}
-	s := app.New("", true, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
+	// Symlinked sibling pointing to another repo in the same workspace deduplicates to one canonical repo.
+	if err := os.Symlink(filepath.Join(custA, "svc"), filepath.Join(custA, "svc-alias")); err != nil {
+		t.Fatal(err)
+	}
+	s := app.New("", true, &bytes.Buffer{}, &bytes.Buffer{})
 	s.Home = home
 	got, err := repo.FindGitRepositories(t.Context(), s, nil)
 	if err != nil {
 		t.Fatalf("FindGitRepositories glob failed: %v", err)
 	}
 	if len(got) != 2 {
-		t.Fatalf("expected 2 repos (regular + symlinked), got %v", got)
+		t.Fatalf("expected 2 deduplicated repos (regular + symlinked), got %v", got)
+	}
+
+	// Quiet mode emits 0 bytes on an empty workspace for both status and pull.
+	emptyHome := t.TempDir()
+	var out bytes.Buffer
+	sEmpty := app.New("", true, &out, &bytes.Buffer{})
+	sEmpty.Home = emptyHome
+	sEmpty.Runner = &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) { return "/fake/" + name, name == "git" },
+	}
+	if err := repo.RunStatus(t.Context(), sEmpty, repo.StatusOptions{Quiet: true}); err != nil {
+		t.Fatalf("RunStatus quiet empty failed: %v", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("RunStatus quiet empty stdout = %q, want empty", out.String())
+	}
+	if err := repo.RunPull(t.Context(), sEmpty, repo.PullOptions{Quiet: true}); err != nil {
+		t.Fatalf("RunPull quiet empty failed: %v", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("RunPull quiet empty stdout = %q, want empty", out.String())
 	}
 }

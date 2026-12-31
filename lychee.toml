@@ -1,6 +1,6 @@
 # Docs: https://lychee.cli.rs/usage/config/
 exclude = ['~/\.agents/LOCAL\.md$']
-exclude_path = ["skills/.*/templates", '\.agents/LOCAL\.md$', '\.agents/skills/local-']
+exclude_path = ['\.agents/LOCAL\.md$', '\.agents/skills/local-', "skills/.*/templates"]
 hidden = true
 include_fragments = "full"
 max_concurrency = 4

@@ -5,7 +5,7 @@ description: "Develop Go dot CLI, internal packages, and contract tests."
 
 # Develop Dot
 
-Modify Go `dot` and repo contract tests while preserving [CLI contracts](../../../skills/dot-cli/references/daily-workflows.md) and install behavior.
+Modify Go `dot` and repo contract tests while preserving [CLI contracts](../../../skills/workstation/references/daily-workflows.md) and install behavior.
 
 ## Workflow
 
@@ -21,7 +21,6 @@ Modify Go `dot` and repo contract tests while preserving [CLI contracts](../../.
 
 - Isolate tests with `t.TempDir()` and fake runners so suites never touch live auth or host state.
 - Compare structs, slices, and maps with `github.com/google/go-cmp/cmp` (`cmp.Diff(want, got)`) in new or touched tests, leaving simple scalars on stdlib.
-- Test provider auth with synthetic probes only, never live login.
 - Run targeted package tests and `mise run check:go`.
 
 ```bash
@@ -43,16 +42,16 @@ dot --version
 
 ## Layout and seams
 
-| Path or seam          | Owns                                                                                               |
-| --------------------- | -------------------------------------------------------------------------------------------------- |
-| `dot/cmd/dot/`        | Runtime `dot` CLI (`dot --help` owns commands, flags, and exit codes).                             |
-| `dot/cmd/dot-ops/`    | Repo-only maintenance mutators (`sync-guides`, `sync-pins`, `sync-global-lock`, `sync-theme-pin`). |
-| `dot/internal/<pkg>/` | Core runtime and domain packages (shared seams in `app`, `runner`, and `report`).                  |
-| `dot/tests/`          | Read-only chezmoi, Fish, starter, pin, and skill contract tests (`workstation/`, `skills/`).       |
+| Path or seam          | Owns                                                                                         |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| `dot/cmd/dot/`        | Runtime `dot` CLI (`dot --help` owns commands, flags, and exit codes).                       |
+| `dot/cmd/dot-ops/`    | Repo-only maintenance mutators (`sync-guides`, `sync-global-lock`).                          |
+| `dot/internal/<pkg>/` | Core runtime and domain packages (shared seams in `app`, `runner`, and `report`).            |
+| `dot/tests/`          | Read-only chezmoi, Fish, starter, pin, and skill contract tests (`workstation/`, `skills/`). |
 
 ## Gotchas
 
-- **Output and JSON contracts**: Follow [dot CLI contracts](../../../skills/dot-cli/references/daily-workflows.md) for streams, exit codes, and JSON error envelopes.
+- **Output and JSON contracts**: Follow [dot CLI contracts](../../../skills/workstation/references/daily-workflows.md) for streams, exit codes, and JSON error envelopes.
 - **Color handling**: Follow [engineering CLI contracts](../../../skills/engineering/references/cli-contracts.md) for TTY detection and color flags/env vars.
 - **Shell completions**: `carapace` serves live Fish completions (with `dot_config/carapace/specs/` bridging first-party `urfave/cli` CLIs), while `dot completion` keeps standard `urfave/cli` output.
 
@@ -60,7 +59,7 @@ dot --version
 
 - [mise.toml](../../../mise.toml)
 - [dot/go.mod](../../../dot/go.mod)
-- [dot-cli](../../../skills/dot-cli/SKILL.md)
+- [workstation](../../../skills/workstation/SKILL.md)
 - [go](../../../skills/go/SKILL.md)
 - [chezmoi](../chezmoi/SKILL.md)
 - [dot-release](../dot-release/SKILL.md)

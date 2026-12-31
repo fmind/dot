@@ -1,3 +1,3 @@
-function copilot --wraps copilot --description 'Run copilot via dot harness'
-    dot harness copilot $argv
+function copilot --wraps copilot --description 'Run copilot in a clean agent environment'
+    ~/.local/libexec/agent-exec copilot $argv
 end

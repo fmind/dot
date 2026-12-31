@@ -150,7 +150,17 @@ with log_path.open("a", encoding="utf-8") as f:
 
 op = args[2]
 if op == "list":
-    if mode == "upsert":
+    if mode == "keyring-error":
+        sys.stderr.write("Using keyring backend: keyring\nerror[403]: permission denied on folder\n")
+        print(json.dumps({"error": {"code": 403, "message": "Forbidden by Drive ACL"}}))
+        sys.exit(1)
+    if mode == "check-config-dir":
+        cfg = os.environ.get("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "")
+        if cfg != os.environ.get("FAKE_WANT_CONFIG_DIR", ""):
+            sys.stderr.write(f"wrong config dir: {cfg!r}\n")
+            sys.exit(6)
+        print(json.dumps({"files": []}))
+    elif mode == "upsert":
         print(json.dumps({"files": [{"id": "existing_1234", "name": "report.pdf", "mimeType": "application/pdf"}]}))
     elif mode == "existing-doc":
         print(json.dumps({"files": [{"id": "gdoc_12345678", "name": "report", "mimeType": "application/vnd.google-apps.document"}]}))
@@ -160,6 +170,12 @@ elif op in ("create", "update"):
     fid = "existing_1234" if op == "update" else "created_12345"
     print(json.dumps({"id": fid}))
 elif op == "get":
+    if mode == "readback-fail":
+        sys.stderr.write("Using keyring backend: keyring\nerror[503]: transient backend error\n")
+        sys.exit(1)
+    if mode == "readback-timeout":
+        import time
+        time.sleep(5)
     md5_out = "00000000000000000000000000000000" if mode == "bad-md5" else want_md5
     print(json.dumps({
         "id": "existing_1234" if mode == "upsert" else "created_12345",
@@ -249,8 +265,132 @@ else:
 	t.Run("fails-closed-on-readback-md5-mismatch", func(t *testing.T) {
 		t.Parallel()
 		res, _ := runMode(t, "bad-md5", "--drive-folder", "folder_12345678")
-		if res.ExitCode != 1 || !strings.Contains(res.Stderr, "read-back MD5") {
-			t.Fatalf("expected MD5 mismatch error, got exit=%d stderr=%q", res.ExitCode, res.Stderr)
+		if res.ExitCode != 1 || !strings.Contains(res.Stderr, "read-back MD5") || !strings.Contains(res.Stderr, "created_12345") {
+			t.Fatalf("expected MD5 mismatch error with file ID, got exit=%d stderr=%q", res.ExitCode, res.Stderr)
+		}
+	})
+
+	t.Run("surfaces-real-error-past-keyring-banner", func(t *testing.T) {
+		t.Parallel()
+		res, _ := runMode(t, "keyring-error", "--drive-folder", "folder_12345678")
+		if res.ExitCode != 1 || strings.Contains(res.Stderr, "Using keyring backend") || !strings.Contains(res.Stderr, "Forbidden by Drive ACL") {
+			t.Fatalf("expected real Drive API error past keyring banner, got exit=%d stderr=%q", res.ExitCode, res.Stderr)
+		}
+	})
+
+	t.Run("preserves-file-id-on-readback-failure", func(t *testing.T) {
+		t.Parallel()
+		res, _ := runMode(t, "readback-fail", "--drive-folder", "folder_12345678")
+		if res.ExitCode != 1 || !strings.Contains(res.Stderr, "created_12345") || !strings.Contains(res.Stderr, "transient backend error") {
+			t.Fatalf("expected created file ID and real read-back error, got exit=%d stderr=%q", res.ExitCode, res.Stderr)
+		}
+	})
+
+	t.Run("refuses-folder-overwrite-under-create-only", func(t *testing.T) {
+		t.Parallel()
+		res, calls := runMode(t, "upsert", "--drive-folder", "folder_12345678", "--create-only")
+		if res.ExitCode != 1 || !strings.Contains(res.Stderr, "--create-only") {
+			t.Fatalf("expected --create-only refusal, got exit=%d stderr=%q", res.ExitCode, res.Stderr)
+		}
+		if len(calls) != 1 {
+			t.Fatalf("should stop after files.list, got calls=%v", calls)
+		}
+	})
+
+	t.Run("resolves-mise-config-dir-before-entering-temp-cwd", func(t *testing.T) {
+		t.Parallel()
+		tmp := t.TempDir()
+		binDir := filepath.Join(tmp, "bin")
+		logFile := filepath.Join(tmp, "gws.log")
+		sample := writeFile(t, tmp, "report.pdf", payload)
+		wantCfg := filepath.Join(tmp, "gws-profile")
+		testkit.WriteExecutable(t, filepath.Join(binDir, "gws"), fakeGWS, 0o755)
+		fakeMise := "#!/usr/bin/env python3\nimport json, os\nprint(json.dumps({'GOOGLE_WORKSPACE_CLI_CONFIG_DIR': os.environ['FAKE_WANT_CONFIG_DIR']}))\n"
+		testkit.WriteExecutable(t, filepath.Join(binDir, "mise"), fakeMise, 0o755)
+		env := []string{
+			"HOME=" + tmp,
+			"PATH=" + binDir + string(os.PathListSeparator) + filepath.Dir(pyBin) + ":/usr/bin:/bin",
+			"FAKE_GWS_MODE=check-config-dir",
+			"FAKE_GWS_MD5=" + wantMD5,
+			"FAKE_GWS_SIZE=" + strconv.Itoa(len(payload)),
+			"FAKE_GWS_LOG=" + logFile,
+			"FAKE_WANT_CONFIG_DIR=" + wantCfg,
+		}
+		res := testkit.Run(t, testkit.RunOpts{Dir: tmp, Env: env}, pyBin, script, sample, "--drive-folder", "folder_12345678", "--json")
+		if res.ExitCode != 0 {
+			t.Fatalf("mise config dir propagation failed (exit %d): stdout=%s stderr=%s", res.ExitCode, res.Stdout, res.Stderr)
+		}
+	})
+
+	t.Run("fails-closed-when-mise-env-errors-or-returns-invalid-json", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name       string
+			miseScript string
+			wantStderr string
+		}{
+			{
+				name:       "nonzero_exit",
+				miseScript: "#!/usr/bin/env python3\nimport sys\nsys.stderr.write('config untrusted\\n')\nsys.exit(1)\n",
+				wantStderr: "mise env --json failed",
+			},
+			{
+				name:       "invalid_json",
+				miseScript: "#!/usr/bin/env python3\nprint('{not-json')\n",
+				wantStderr: "invalid JSON",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				tmp := t.TempDir()
+				binDir := filepath.Join(tmp, "bin")
+				logFile := filepath.Join(tmp, "gws.log")
+				sample := writeFile(t, tmp, "report.pdf", payload)
+				testkit.WriteExecutable(t, filepath.Join(binDir, "gws"), fakeGWS, 0o755)
+				testkit.WriteExecutable(t, filepath.Join(binDir, "mise"), tc.miseScript, 0o755)
+				env := []string{
+					"HOME=" + tmp,
+					"PATH=" + binDir + string(os.PathListSeparator) + filepath.Dir(pyBin) + ":/usr/bin:/bin",
+					"FAKE_GWS_MODE=create",
+					"FAKE_GWS_MD5=" + wantMD5,
+					"FAKE_GWS_SIZE=" + strconv.Itoa(len(payload)),
+					"FAKE_GWS_LOG=" + logFile,
+				}
+				res := testkit.Run(t, testkit.RunOpts{Dir: tmp, Env: env}, pyBin, script, sample, "--drive-folder", "folder_12345678")
+				if res.ExitCode != 1 || !strings.Contains(res.Stderr, tc.wantStderr) {
+					t.Fatalf("expected fail-closed mise env error %q, got exit=%d stderr=%q", tc.wantStderr, res.ExitCode, res.Stderr)
+				}
+				if _, err := os.Stat(logFile); err == nil {
+					t.Fatal("gws must not be invoked when mise env --json fails")
+				}
+			})
+		}
+	})
+
+	t.Run("preserves-file-id-on-readback-timeout", func(t *testing.T) {
+		t.Parallel()
+		tmp := t.TempDir()
+		binDir := filepath.Join(tmp, "bin")
+		logFile := filepath.Join(tmp, "gws.log")
+		sample := writeFile(t, tmp, "report.pdf", payload)
+		testkit.WriteExecutable(t, filepath.Join(binDir, "gws"), fakeGWS, 0o755)
+		env := []string{
+			"HOME=" + tmp,
+			"PATH=" + binDir + string(os.PathListSeparator) + filepath.Dir(pyBin) + ":/usr/bin:/bin",
+			"PYTHONDONTWRITEBYTECODE=1",
+			"FAKE_GWS_MODE=readback-timeout",
+			"FAKE_GWS_MD5=" + wantMD5,
+			"FAKE_GWS_SIZE=" + strconv.Itoa(len(payload)),
+			"FAKE_GWS_LOG=" + logFile,
+		}
+		pyCode := "import importlib.util, sys; " +
+			"spec = importlib.util.spec_from_file_location('drive_upload', sys.argv[1]); " +
+			"mod = importlib.util.module_from_spec(spec); sys.modules['drive_upload'] = mod; spec.loader.exec_module(mod); " +
+			"mod.DEFAULT_TIMEOUT_S = 1.0; " +
+			"raise SystemExit(mod.main([sys.argv[2], '--drive-folder', 'folder_12345678']))"
+		res := testkit.Run(t, testkit.RunOpts{Dir: tmp, Env: env}, pyBin, "-B", "-c", pyCode, script, sample)
+		if res.ExitCode != 1 || !strings.Contains(res.Stderr, "created_12345") || !strings.Contains(res.Stderr, "read-back failed") {
+			t.Fatalf("expected created file ID on read-back timeout, got exit=%d stderr=%q", res.ExitCode, res.Stderr)
 		}
 	})
 }

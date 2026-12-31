@@ -4,7 +4,7 @@
 
 # Dot
 
-[![CI](https://github.com/fmind/dot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fmind/dot/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/fmind/dot)](https://github.com/fmind/dot/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-174EA6)](LICENSE)
+[![CI](https://github.com/fmind/dot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fmind/dot/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-174EA6)](LICENSE)
 
 Personal dotfiles for **AI-driven, CLI-first development** on Linux and macOS.
 
@@ -82,7 +82,7 @@ Rerun `install.sh` at any time if setup is interrupted.
 
 Ghostty and Zellij launch Fish without changing your login shell.
 
-Start or resume a Zellij session with `zellij attach --create main`.
+Start or resume the default `main` Zellij session with `zellij`.
 
 ## Usage
 
@@ -105,21 +105,21 @@ Machine-local overrides live in `~/.config/dot.yaml` (see [defaults](dot/interna
 
 Shell aliases and keybindings live in [Fish](dot_config/fish/config.fish), [aliases.fish](dot_config/fish/conf.d/aliases.fish), [Zellij](dot_config/zellij/config.kdl), and [Neovim](dot_config/nvim/lua/config/keymaps.lua).
 
-Use `dot --help` for exact flags and [Dot CLI guide](skills/dot-cli/SKILL.md) for daily workflows.
+Use `dot --help` for exact flags and [Workstation & Dot CLI guide](skills/workstation/SKILL.md) for daily workflows.
 
 ### Credentials
 
 ```bash
-login-github && login-gcp                 # Refresh GitHub and GCP ADC logins (or hl in Fish)
-login-github --check && login-gcp --check # Exit 1 if login or scopes need attention
+login-github && login-gcp                 # Interactive GitHub and GCP ADC login aliases (or hl in Fish)
 fnox exec --only MY_KEY -- cmd            # Inject one scoped secret for a single command
+gh auth status && gcloud auth list        # Inspect active GitHub and GCP logins
 ```
 
 Secrets are **never** exported at shell startup or committed to Git.
 
 Harnesses manage their own logins (`agy`, `copilot login`, `pi`).
 
-See [authentication and secrets](skills/dot-cli/references/authentication.md) and [customer isolation](skills/dot-cli/references/isolation.md).
+See [authentication and secrets](skills/workstation/references/authentication.md) and [customer isolation](skills/workstation/references/isolation.md).
 
 ## Development
 

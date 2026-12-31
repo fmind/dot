@@ -6,11 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"os/exec"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -28,12 +26,15 @@ const (
 )
 
 type limitedBuffer struct {
+	mu       sync.Mutex
 	buf      bytes.Buffer
 	limit    int
 	exceeded bool
 }
 
 func (l *limitedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if l.limit <= 0 {
 		return l.buf.Write(p)
 	}
@@ -47,6 +48,12 @@ func (l *limitedBuffer) Write(p []byte) (int, error) {
 	}
 	l.exceeded = true
 	return len(p), nil
+}
+
+func (l *limitedBuffer) snapshot() (string, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String(), l.exceeded
 }
 
 // CommandResult stores captured output and exit code from a completed subprocess.
@@ -66,14 +73,11 @@ func (r CommandResult) Diagnostic(limit int) string {
 
 // RunOptions configures a non-interactive subprocess execution.
 type RunOptions struct {
-	Dir                  string
-	Input                string
-	Env                  map[string]string
-	UnsetEnv             []string
-	ExactEnv             bool
-	Timeout              time.Duration
-	Check                bool
-	StopAfterStdoutBytes int
+	Dir      string
+	Input    string
+	Env      map[string]string
+	UnsetEnv []string
+	Timeout  time.Duration
 }
 
 // LocalGitDirEnvVars returns Git repository-locator environment variables that
@@ -81,12 +85,12 @@ type RunOptions struct {
 // while leaving GIT_INDEX_FILE intact for staged pre-commit checks.
 func LocalGitDirEnvVars() []string {
 	return []string{
-		"GIT_DIR",
-		"GIT_WORK_TREE",
-		"GIT_COMMON_DIR",
-		"GIT_OBJECT_DIRECTORY",
 		"GIT_ALTERNATE_OBJECT_DIRECTORIES",
+		"GIT_COMMON_DIR",
+		"GIT_DIR",
+		"GIT_OBJECT_DIRECTORY",
 		"GIT_PREFIX",
+		"GIT_WORK_TREE",
 	}
 }
 
@@ -120,14 +124,7 @@ func (OSRunner) Which(command string) (string, bool) {
 	return p, true
 }
 
-func buildEnv(env map[string]string, unset []string, exact bool) []string {
-	if exact {
-		out := make([]string, 0, len(env))
-		for k, v := range env {
-			out = append(out, k+"="+v)
-		}
-		return out
-	}
+func buildEnv(env map[string]string, unset []string) []string {
 	if len(env) == 0 && len(unset) == 0 {
 		return nil
 	}
@@ -156,13 +153,12 @@ func killProcessGroup(cmd *exec.Cmd) {
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 }
 
-func startProcessGroupWatcher(ctx context.Context, pid int, grace time.Duration, onKill func()) (disableOnKill, stop func()) {
+func startProcessGroupWatcher(ctx context.Context, pid int, grace time.Duration) func() {
 	done := make(chan struct{})
 	var (
-		mu         sync.Mutex
-		once       sync.Once
-		wg         sync.WaitGroup
-		skipOnKill bool
+		mu   sync.Mutex
+		once sync.Once
+		wg   sync.WaitGroup
 	)
 	wg.Go(func() {
 		select {
@@ -180,20 +176,12 @@ func startProcessGroupWatcher(ctx context.Context, pid int, grace time.Duration,
 				default:
 				}
 				_ = syscall.Kill(-pid, syscall.SIGKILL)
-				if onKill != nil && !skipOnKill {
-					onKill()
-				}
 				mu.Unlock()
 			}
 		case <-done:
 		}
 	})
-	disableOnKill = func() {
-		mu.Lock()
-		skipOnKill = true
-		mu.Unlock()
-	}
-	stop = func() {
+	return func() {
 		once.Do(func() {
 			mu.Lock()
 			close(done)
@@ -201,7 +189,6 @@ func startProcessGroupWatcher(ctx context.Context, pid int, grace time.Duration,
 		})
 		wg.Wait()
 	}
-	return disableOnKill, stop
 }
 
 func signalProcessGroup(cmd *exec.Cmd, sig syscall.Signal) error {
@@ -230,7 +217,7 @@ func (r OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (Comm
 	//nolint:gosec // G204: central argv-only subprocess wrapper with no shell interpolation.
 	cmd := exec.CommandContext(runCtx, args[0], args[1:]...)
 	cmd.Dir = opts.Dir
-	cmd.Env = buildEnv(opts.Env, opts.UnsetEnv, opts.ExactEnv)
+	cmd.Env = buildEnv(opts.Env, opts.UnsetEnv)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		return signalProcessGroup(cmd, syscall.SIGTERM)
@@ -240,12 +227,9 @@ func (r OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (Comm
 		cmd.Stdin = strings.NewReader(opts.Input)
 	}
 	stderr := &limitedBuffer{limit: defaultMaxStderrBytes}
-	cmd.Stderr = stderr
-	if opts.StopAfterStdoutBytes > 0 {
-		return runWithStdoutPrefix(ctx, runCtx, cmd, args[0], grace, stderr, opts)
-	}
 	stdout := &limitedBuffer{limit: defaultMaxStdoutBytes}
 	cmd.Stdout = stdout
+	cmd.Stderr = stderr
 
 	if err := cmd.Start(); err != nil {
 		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
@@ -256,68 +240,24 @@ func (r OSRunner) Run(ctx context.Context, args []string, opts RunOptions) (Comm
 		}
 		return CommandResult{}, fmt.Errorf("failed to run %s: %w", args[0], err)
 	}
-	_, stopWatcher := startProcessGroupWatcher(runCtx, cmd.Process.Pid, grace, nil)
+	stopWatcher := startProcessGroupWatcher(runCtx, cmd.Process.Pid, grace)
 	err := cmd.Wait()
 	if errors.Is(err, exec.ErrWaitDelay) {
 		killProcessGroup(cmd)
 	}
 	stopWatcher()
-	return finalizeRunResult(ctx, runCtx, args[0], stdout.buf.String(), stderr.buf.String(), stdout.exceeded || stderr.exceeded, err, opts.Check)
+	var stdoutStr, stderrStr string
+	var exceeded bool
+	if !errors.Is(err, exec.ErrWaitDelay) && runCtx.Err() == nil && ctx.Err() == nil {
+		var outEx, errEx bool
+		stdoutStr, outEx = stdout.snapshot()
+		stderrStr, errEx = stderr.snapshot()
+		exceeded = outEx || errEx
+	}
+	return finalizeRunResult(ctx, runCtx, args[0], stdoutStr, stderrStr, exceeded, err)
 }
 
-func runWithStdoutPrefix(ctx, runCtx context.Context, cmd *exec.Cmd, name string, grace time.Duration, stderr *limitedBuffer, opts RunOptions) (CommandResult, error) {
-	pipe, err := cmd.StdoutPipe()
-	if err != nil {
-		return CommandResult{}, fmt.Errorf("failed to open stdout pipe for %s: %w", name, err)
-	}
-	if err := cmd.Start(); err != nil {
-		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-			return CommandResult{}, &errs.TimeoutError{Command: name, Err: context.DeadlineExceeded}
-		}
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return CommandResult{}, context.Canceled
-		}
-		return CommandResult{}, fmt.Errorf("failed to run %s: %w", name, err)
-	}
-	var closeOnce sync.Once
-	closePipe := func() {
-		closeOnce.Do(func() { _ = pipe.Close() })
-	}
-	disablePipeClose, stopWatcher := startProcessGroupWatcher(runCtx, cmd.Process.Pid, grace, closePipe)
-	buf := make([]byte, opts.StopAfterStdoutBytes)
-	n, readErr := io.ReadFull(pipe, buf)
-	if readErr == nil {
-		killProcessGroup(cmd)
-		stopWatcher()
-		_ = cmd.Wait()
-		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-			return CommandResult{}, &errs.TimeoutError{Command: name, Err: context.DeadlineExceeded}
-		}
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return CommandResult{}, context.Canceled
-		}
-		if stderr.exceeded {
-			return CommandResult{}, errors.New(name + ": output exceeded size limit")
-		}
-		return CommandResult{Stdout: string(buf[:n]), Stderr: stderr.buf.String()}, nil
-	}
-	if !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) && runCtx.Err() == nil {
-		killProcessGroup(cmd)
-		stopWatcher()
-		_ = cmd.Wait()
-		return CommandResult{}, fmt.Errorf("failed to read stdout from %s: %w", name, readErr)
-	}
-	// Prevent the watcher from closing the pipe concurrently with cmd.Wait while keeping SIGKILL active.
-	disablePipeClose()
-	waitErr := cmd.Wait()
-	if errors.Is(waitErr, exec.ErrWaitDelay) {
-		killProcessGroup(cmd)
-	}
-	stopWatcher()
-	return finalizeRunResult(ctx, runCtx, name, string(buf[:n]), stderr.buf.String(), stderr.exceeded, waitErr, opts.Check)
-}
-
-func finalizeRunResult(ctx, runCtx context.Context, name, stdoutStr, stderrStr string, exceeded bool, err error, check bool) (CommandResult, error) {
+func finalizeRunResult(ctx, runCtx context.Context, name, stdoutStr, stderrStr string, exceeded bool, err error) (CommandResult, error) {
 	res := CommandResult{Stdout: stdoutStr, Stderr: stderrStr}
 	if err == nil {
 		if exceeded {
@@ -333,23 +273,12 @@ func finalizeRunResult(ctx, runCtx context.Context, name, stdoutStr, stderrStr s
 	}
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		res.ReturnCode = exitErr.ExitCode()
-		if check {
-			return res, errors.New(formatExitFailure(name, res))
-		}
 		if exceeded {
 			return CommandResult{}, errors.New(name + ": output exceeded size limit")
 		}
 		return res, nil
 	}
 	return CommandResult{}, fmt.Errorf("failed to run %s: %w", name, err)
-}
-
-func formatExitFailure(name string, res CommandResult) string {
-	msg := "command failed (" + strconv.Itoa(res.ReturnCode) + "): " + name
-	if detail := res.Diagnostic(160); detail != "" {
-		return msg + ": " + detail
-	}
-	return msg
 }
 
 func (r OSRunner) grace() time.Duration {

@@ -30,10 +30,17 @@ description: "<The work the skill performs, with its distinctive tools and trigg
 
 ## Gotchas
 
-### <Topic group>
-
 - **<Rule in 2 to 6 words>**: <One sentence explaining why the trap happens and what to do instead>.
+
+## Task guides
+
+<!-- guides:start -->
+
+- [<guide>](references/<guide>.md): <One-line guide description synced from guide frontmatter>.
+
+<!-- guides:end -->
 
 ## Documentation
 
 - [<companion-skill>](../<companion-skill>/SKILL.md)
+- [<skill>/<guide>](../<skill>/references/<guide>.md)

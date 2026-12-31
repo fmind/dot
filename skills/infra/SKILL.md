@@ -7,9 +7,9 @@ description: "Distroless Go/Python Docker builds, Compose/Colima runtimes, Trivy
 
 Build minimal distroless Go and Python container images, operate local Docker/Compose/Colima runtimes, and manage lean OpenTofu infrastructure.
 
-## Shared Guardrails
+## Shared guardrails
 
-- **Explicit targets**: Pass `--context` on Docker commands and explicit `-chdir` / `--project` on OpenTofu calls.
+- **Explicit targets**: Pass `--context` on Docker commands and explicit `-chdir` on OpenTofu calls.
 - **No implicit state**: Never mutate default contexts or auto-start daemons.
 - **Inspect before mutating**: Validate offline first (`trivy config`, `tofu validate`) and review plans before applying.
 - **Check local headroom**: Check free disk with `df -h` and `docker system df` before heavy builds.
@@ -28,7 +28,7 @@ Build minimal distroless Go and Python container images, operate local Docker/Co
 ## Documentation
 
 - [gcloud](../gcloud/SKILL.md)
-- [finops](../estimate/references/finops.md)
+- [estimate/finops](../estimate/references/finops.md)
 - [code-security](../code-security/SKILL.md)
-- [github/ci-cd](../github/references/ci-cd/GUIDE.md)
+- [github/ci-cd](../github/references/ci-cd.md)
 - [mise](../mise/SKILL.md)

@@ -6,6 +6,7 @@
 {{-   end -}}
 {{-   $cur = $parsed -}}
 {{- end -}}
+{{- $before := $cur | toJson -}}
 {{- $defaults := dict -}}
 {{- if hasKey . "defaults" -}}
 {{-   $defaults = deepCopy .defaults -}}
@@ -15,12 +16,7 @@
 {{-   $managed = .managed -}}
 {{- end -}}
 {{- $out := mergeOverwrite $defaults $cur $managed -}}
-{{- if hasKey . "remove" -}}
-{{-   range .remove -}}
-{{-     $_ := unset $out . -}}
-{{-   end -}}
-{{- end -}}
-{{- if and (trim .stdin) (eq ($cur | toJson) ($out | toJson)) -}}
+{{- if and (trim .stdin) (eq $before ($out | toJson)) -}}
 {{-   .stdin -}}
 {{- else -}}
 {{-   $out | toPrettyJson -}}

@@ -49,7 +49,7 @@ func TestDotBinaryContracts(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("--help exit %d", code)
 	}
-	for _, sub := range []string{"config", "context", "doctor", "harness", "privacy", "pull", "status", "trust"} {
+	for _, sub := range []string{"config", "context", "doctor", "privacy", "pull", "status", "trust"} {
 		if !strings.Contains(help, sub) {
 			t.Fatalf("--help missing command %q:\n%s", sub, help)
 		}
@@ -85,10 +85,10 @@ func TestDotBinaryContracts(t *testing.T) {
 		t.Fatalf("completion fish = (%d, %q)", code, comp)
 	}
 
-	// Unknown flags, bad doctor group, and unknown subcommand exit 2 with empty stdout.
+	// Unknown flags, unexpected args, and unknown subcommand exit 2 with empty stdout.
 	for _, bad := range [][]string{
 		{"--unknown-flag"},
-		{"doctor", "--only", "bogus"},
+		{"doctor", "unexpected"},
 		{"nonexistent"},
 	} {
 		out, _, code = run(bad...)
@@ -114,7 +114,7 @@ func TestDotBinaryContracts(t *testing.T) {
 		t.Fatalf("EPIPE exit = %v, want 0 (stderr=%q)", runErr, pipeErr.String())
 	}
 
-	// Deterministic SIGTERM exits 143 using a blocking PATH stub for git (invoked by doctor secrets/git-signing).
+	// Deterministic SIGTERM exits 143 using a blocking PATH stub for git (invoked by doctor sync/git-signing).
 	stubDir := t.TempDir()
 	readyFIFO := filepath.Join(stubDir, "started.fifo")
 	if err := syscall.Mkfifo(readyFIFO, 0o600); err != nil {
@@ -125,11 +125,8 @@ func TestDotBinaryContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = fifo.Close() }()
-	stub := filepath.Join(stubDir, "git")
-	if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf ok > "+readyFIFO+"\nexec sleep 10\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	sigCmd := exec.CommandContext(t.Context(), bin, "doctor", "--only", "secrets")
+	testkit.WriteExecutable(t, filepath.Join(stubDir, "git"), "#!/bin/sh\nprintf ok > "+readyFIFO+"\nexec sleep 10\n", 0o755)
+	sigCmd := exec.CommandContext(t.Context(), bin, "doctor")
 	sigCmd.Env = slices.Concat(env, []string{"PATH=" + stubDir + ":/usr/bin:/bin"})
 	if err := sigCmd.Start(); err != nil {
 		t.Fatal(err)
@@ -173,15 +170,10 @@ func TestDotDoesNotLeakSIGPIPEIgnoreToSubprocesses(t *testing.T) {
 		t.Fatal(err)
 	}
 	stubDir := filepath.Join(tmp, "bin")
-	if err := os.MkdirAll(stubDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	ran := filepath.Join(tmp, "git-ran")
 	marker := filepath.Join(tmp, "sigpipe-ignored")
 	gitStub := "#!/bin/sh\necho ran > \"$RAN_MARKER\"\nsh -c 'kill -PIPE $$'\nif [ \"$?\" -eq 0 ]; then\n  echo SIG_IGN > \"$SIG_MARKER\"\nfi\nexit 1\n"
-	if err := os.WriteFile(filepath.Join(stubDir, "git"), []byte(gitStub), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testkit.WriteExecutable(t, filepath.Join(stubDir, "git"), gitStub, 0o755)
 	_ = testkit.Run(t, testkit.RunOpts{
 		Env: []string{
 			"HOME=" + tmp,

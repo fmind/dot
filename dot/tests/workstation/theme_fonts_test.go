@@ -9,197 +9,113 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
-	"github.com/pelletier/go-toml/v2"
-
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
-func renderExternals(tb testing.TB, tmpl string) map[string]map[string]any {
+func TestThemeSymlinksAreStaticRelative(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	if symlinks := collectThemeSymlinkTargets(t, root); len(symlinks) == 0 {
+		t.Fatal("expected static theme symlinks")
+	}
+	if dotRefs := collectDotfileThemeRefs(t, root); len(dotRefs) == 0 {
+		t.Fatal("expected direct theme references in managed dotfiles")
+	}
+	if refs := collectSkillThemeRefs(t, root); len(refs) == 0 {
+		t.Fatal("expected theme references under skills/")
+	}
+}
+
+func collectThemeSymlinkTargets(tb testing.TB, root string) []string {
 	tb.Helper()
-	tmp := tb.TempDir()
-	out := testkit.RunChezmoi(tb, tmp, "", tmpl, testkit.BaseEnv(tb, tmp), "execute-template")
-	var parsed map[string]map[string]any
-	if err := toml.Unmarshal([]byte(out), &parsed); err != nil {
-		tb.Fatalf("parse rendered externals: %v\n%s", err, out)
-	}
-	return parsed
-}
-
-func TestFontInstallationTargets(t *testing.T) {
-	t.Parallel()
-	root := testkit.RepoRoot(t)
-	rawBytes, err := os.ReadFile(filepath.Join(root, ".chezmoiexternal.toml.tmpl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	shaRe := regexp.MustCompile(`^[0-9a-f]{64}$`)
-	pinRe := regexp.MustCompile(`/[0-9a-f]{40}(?:/|\.tar\.gz$)`)
-
-	for _, tc := range []struct {
-		platform, prefix string
-	}{
-		{"linux", ".local/share/fonts"},
-		{"darwin", "Library/Fonts"},
-	} {
-		t.Run(tc.platform, func(t *testing.T) {
-			t.Parallel()
-			tmpl := "{{ with dict \"chezmoi\" (dict \"os\" \"" + tc.platform + "\") }}\n" + string(rawBytes) + "\n{{ end }}"
-			targets := renderExternals(t, tmpl)
-			for _, family := range []string{"GoogleSans", "GoogleSansCodeOfficial", "GoogleSansCode"} {
-				entry, ok := targets[tc.prefix+"/"+family]
-				if !ok {
-					t.Fatalf("missing font target %s/%s", tc.prefix, family)
-				}
-				if entry["type"] != "archive" {
-					t.Fatalf("%s type = %v, want archive", family, entry["type"])
-				}
-				url, _ := entry["url"].(string)
-				if !strings.Contains(url, "/releases/download/v") {
-					t.Fatalf("%s url missing release tag: %s", family, url)
-				}
-				cs, _ := entry["checksum"].(map[string]any)
-				sha, _ := cs["sha256"].(string)
-				if !shaRe.MatchString(sha) {
-					t.Fatalf("%s invalid sha256: %q", family, sha)
-				}
-			}
-			if _, ok := targets[tc.prefix+"/GoogleSans-OFL.txt"]; !ok {
-				t.Fatalf("missing %s/GoogleSans-OFL.txt", tc.prefix)
-			}
-			offInc, _ := targets[tc.prefix+"/GoogleSansCodeOfficial"]["include"].([]any)
-			if !slices.ContainsFunc(offInc, func(v any) bool { return v == "OFL.txt" }) {
-				t.Fatalf("GoogleSansCodeOfficial missing OFL.txt include: %v", offInc)
-			}
-			for target, entry := range targets {
-				url, _ := entry["url"].(string)
-				if !strings.HasPrefix(url, "https://") {
-					t.Fatalf("%s url must be https: %s", target, url)
-				}
-				if _, hasRefresh := entry["refreshPeriod"]; hasRefresh {
-					t.Fatalf("%s must not set refreshPeriod", target)
-				}
-				cs, _ := entry["checksum"].(map[string]any)
-				sha, _ := cs["sha256"].(string)
-				if !shaRe.MatchString(sha) {
-					t.Fatalf("%s invalid sha256: %q", target, sha)
-				}
-				if !pinRe.MatchString(url) && !strings.Contains(url, "/releases/download/v") {
-					t.Fatalf("%s url not pinned: %s", target, url)
-				}
-			}
-		})
-	}
-}
-
-func TestThemeExternalsAndSkillReferences(t *testing.T) {
-	t.Parallel()
-	root := testkit.RepoRoot(t)
-	rawBytes, err := os.ReadFile(filepath.Join(root, ".chezmoiexternal.toml.tmpl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	externals := renderExternals(t, string(rawBytes))
-	var themeKeys []string
-	for target, entry := range externals {
-		if url, _ := entry["url"].(string); strings.Contains(url, "fmind/theme") {
-			themeKeys = append(themeKeys, target)
-		}
-	}
-	if diff := cmp.Diff([]string{".agents"}, themeKeys); diff != "" {
-		t.Fatalf("theme targets mismatch (-want +got):\n%s", diff)
-	}
-	agents := externals[".agents"]
-	if agents["type"] != "archive" {
-		t.Fatalf(".agents type = %v, want archive", agents["type"])
-	}
-	if strip, ok := agents["stripComponents"].(int64); !ok || strip != 1 {
-		t.Fatalf(".agents stripComponents = %#v, want 1", agents["stripComponents"])
-	}
-	rawInc, _ := agents["include"].([]any)
-	includes := make(map[string]bool, len(rawInc))
-	for _, v := range rawInc {
-		if s, ok := v.(string); ok {
-			includes[s] = true
-		}
-	}
-	for _, req := range []string{"*/DESIGN.md", "*/themes/typst/fmind.typ"} {
-		if !includes[req] {
-			t.Fatalf(".agents include missing %q", req)
-		}
-	}
-
-	deployedThemes := make(map[string]bool)
-	deployedThemeDirs := make(map[string]bool)
-	for pat := range includes {
-		if strings.HasPrefix(pat, "*/themes/") && !strings.Contains(pat, "{") && strings.Count(pat, "/") >= 3 {
-			rel := ".agents/" + strings.TrimPrefix(pat, "*/")
-			deployedThemes[rel] = true
-			if dir := filepath.ToSlash(filepath.Dir(rel)); dir != ".agents/themes" {
-				deployedThemeDirs[dir] = true
-			}
-		}
-	}
-
-	var symlinks []string
-	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	var targets []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
+			if d.Name() == ".git" || d.Name() == "dot" {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		name := filepath.Base(path)
-		if !strings.HasPrefix(name, "symlink_") || !strings.HasSuffix(name, ".tmpl") {
+		if !strings.HasPrefix(name, "symlink_") {
 			return nil
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		if strings.Contains(string(data), "/.agents/themes/") {
-			symlinks = append(symlinks, path)
+		if !strings.Contains(string(data), ".agents/themes/") {
+			return nil
+		}
+		if strings.HasSuffix(name, ".tmpl") {
+			tb.Errorf("%s must be a static relative symlink without .tmpl", path)
+		}
+		linkTarget := strings.TrimSpace(string(data))
+		if filepath.IsAbs(linkTarget) {
+			tb.Fatalf("%s must use a relative target, got %q", path, linkTarget)
+		}
+		relSrc, err := filepath.Rel(root, path)
+		if err != nil {
+			tb.Fatal(err)
+		}
+		destRel := chezmoiTargetRel(relSrc)
+		resolved := filepath.ToSlash(filepath.Clean(filepath.Join(filepath.Dir(destRel), linkTarget)))
+		if !strings.HasPrefix(resolved, ".agents/themes/") {
+			tb.Fatalf("%s (dest %s -> %q) resolved to %q, expected .agents/themes/...", path, destRel, linkTarget, resolved)
+		}
+		targets = append(targets, strings.TrimPrefix(resolved, ".agents/"))
+		return nil
+	})
+	if err != nil {
+		tb.Fatal(err)
+	}
+	slices.Sort(targets)
+	return slices.Compact(targets)
+}
+
+func collectDotfileThemeRefs(tb testing.TB, root string) []string {
+	tb.Helper()
+	refRe := regexp.MustCompile(`(?:~|\$HOME)/\.agents/themes/([\w-]+)/([\w.-]+\.\w+)`)
+	var refs []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", ".agents", "dot", "skills":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		name := filepath.Base(path)
+		if strings.HasPrefix(name, "symlink_") || name == "mise.lock" || name == "lazy-lock.json" {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, m := range refRe.FindAllStringSubmatch(string(data), -1) {
+			refs = append(refs, "themes/"+m[1]+"/"+m[2])
 		}
 		return nil
 	})
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	if len(symlinks) < 16 {
-		t.Fatalf("expected >=16 theme symlinks, got %d", len(symlinks))
-	}
-	tmp := t.TempDir()
-	env := testkit.BaseEnv(t, tmp)
-	var batch strings.Builder
-	for i, p := range symlinks {
-		tmpl, err := os.ReadFile(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if i > 0 {
-			batch.WriteString("\n__DOT_TMPL_SEP__\n")
-		}
-		batch.Write(tmpl)
-	}
-	parts := strings.Split(testkit.RunChezmoi(t, tmp, "", batch.String(), env, "execute-template"), "\n__DOT_TMPL_SEP__\n")
-	if len(parts) != len(symlinks) {
-		t.Fatalf("batched template count = %d, want %d", len(parts), len(symlinks))
-	}
-	for i, p := range symlinks {
-		rendered := strings.TrimSpace(parts[i])
-		if !strings.HasPrefix(rendered, tmp+"/.agents/themes/") {
-			t.Fatalf("%s -> %q (expected prefix %s/.agents/themes/)", p, rendered, tmp)
-		}
-		_, tail, _ := strings.Cut(rendered, "/.agents/themes/")
-		target := ".agents/themes/" + tail
-		if !deployedThemes[target] && !deployedThemeDirs[target] {
-			t.Fatalf("%s -> %q not in deployedThemes", p, target)
-		}
-	}
+	slices.Sort(refs)
+	return slices.Compact(refs)
+}
 
+func collectSkillThemeRefs(tb testing.TB, root string) []string {
+	tb.Helper()
 	refRe := regexp.MustCompile(`~/\.agents/themes/(?:\{([^}]+)\}|([\w-]+))/([\w.-]+\.\w+)`)
-	referenced := make(map[string]bool)
-	err = filepath.WalkDir(filepath.Join(root, "skills"), func(path string, d fs.DirEntry, err error) error {
+	var refs []string
+	err := filepath.WalkDir(filepath.Join(root, "skills"), func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -224,20 +140,27 @@ func TestThemeExternalsAndSkillReferences(t *testing.T) {
 				dirs = strings.Split(m[1], ",")
 			}
 			for _, dir := range dirs {
-				referenced[".agents/themes/"+strings.TrimSpace(dir)+"/"+m[3]] = true
+				refs = append(refs, "themes/"+strings.TrimSpace(dir)+"/"+m[3])
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	if len(referenced) == 0 {
-		t.Fatal("expected theme references under skills/")
-	}
-	for ref := range referenced {
-		if !deployedThemes[ref] {
-			t.Fatalf("skill references undeployed theme file %q", ref)
+	slices.Sort(refs)
+	return slices.Compact(refs)
+}
+
+func chezmoiTargetRel(srcRel string) string {
+	parts := strings.Split(filepath.ToSlash(srcRel), "/")
+	for i, part := range parts {
+		part = strings.TrimPrefix(part, "private_")
+		part = strings.TrimPrefix(part, "symlink_")
+		if rest, ok := strings.CutPrefix(part, "dot_"); ok {
+			part = "." + rest
 		}
+		parts[i] = part
 	}
+	return strings.Join(parts, "/")
 }

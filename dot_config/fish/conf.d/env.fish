@@ -28,28 +28,32 @@ set -gx AWS_CLI_AGENT_TOOLKIT_HINT_DISABLED true
 set -gx CF_SEND_TELEMETRY 0
 set -gx DO_NOT_TRACK 1
 
-if status is-interactive
-    if test -r "$XDG_CONFIG_HOME/glamour/fmind.json"
-        set -gx GLAMOUR_STYLE "$XDG_CONFIG_HOME/glamour/fmind.json"
-    end
-    if test -r "$XDG_CONFIG_HOME/lazygit/theme.yml"
-        set -gx LG_CONFIG_FILE "$XDG_CONFIG_HOME/lazygit/config.yml,$XDG_CONFIG_HOME/lazygit/theme.yml"
-    end
+# Defaults for non-shimmed tools (project .venv Python, harness-bundled rg) across mise deactivate.
+set -gx PYTHONDONTWRITEBYTECODE 1
+set -gx RIPGREP_CONFIG_PATH "$XDG_CONFIG_HOME/ripgrep/config"
 
+# Theme paths outside interactive mode so Zellij fish -c launchers refresh stale server env.
+if test -r "$HOME/.agents/themes/fzf/fmind.conf"
+    set -gx FZF_DEFAULT_OPTS_FILE "$HOME/.agents/themes/fzf/fmind.conf"
+end
+if test -r "$HOME/.agents/themes/glamour/fmind.json"
+    set -gx GLAMOUR_STYLE "$HOME/.agents/themes/glamour/fmind.json"
+end
+if test -r "$HOME/.agents/themes/lazygit/fmind.yml"
+    set -gx LG_CONFIG_FILE "$XDG_CONFIG_HOME/lazygit/config.yml,$HOME/.agents/themes/lazygit/fmind.yml"
+end
+
+if status is-interactive
     # fzf defaults.
     set -gx FZF_DEFAULT_COMMAND 'fd --type f --hidden'
     set -gx FZF_CTRL_T_COMMAND "$FZF_DEFAULT_COMMAND"
     set -gx FZF_ALT_C_COMMAND 'fd --type d --hidden'
-    # Load fmind/theme colors before FZF_DEFAULT_OPTS when present.
-    if test -r "$XDG_CONFIG_HOME/fzf/theme.conf"
-        set -gx FZF_DEFAULT_OPTS_FILE "$XDG_CONFIG_HOME/fzf/theme.conf"
-    end
     set -gx FZF_DEFAULT_OPTS \
+        "--bind=ctrl-/:toggle-preview" \
         --border \
         "--height=50%" \
         "--info=inline" \
-        "--layout=reverse" \
-        "--bind=ctrl-/:toggle-preview"
+        "--layout=reverse"
     set -gx FZF_ALT_C_OPTS "--preview 'eza --tree --level=3 --git-ignore --icons=always --color=always --group-directories-first -- {} | head -200'"
     set -gx FZF_CTRL_T_OPTS "--preview 'bat --sanitize=always --number --color=always --line-range=:500 -- {}'"
 end

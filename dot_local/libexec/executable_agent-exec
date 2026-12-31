@@ -1,0 +1,147 @@
+#!/bin/bash -p
+# Launch a coding-agent harness (agy, copilot, pi) with deactivated repo mise env,
+# global mise shims first, shim bypass for the harness binary, and non-interactive defaults.
+# -p ignores BASH_ENV/SHELLOPTS while letting `eval` apply `mise deactivate` Bash output.
+set -euo pipefail
+
+if [ "$#" -lt 1 ] || [ -z "${1}" ]; then
+  printf 'usage: agent-exec TOOL [ARGS...]\n' >&2
+  exit 2
+fi
+tool="${1}"
+shift
+
+mise_data="${MISE_DATA_DIR:-${HOME}/.local/share/mise}"
+mise_data="${mise_data%/}"
+shims="${mise_data}/shims"
+
+# Locate mise outside shims, mise/installs/*, relative PATH entries, and repo-local PWD dirs.
+mise_bin=""
+if [ -f "${HOME}/.local/bin/mise" ] && [ -x "${HOME}/.local/bin/mise" ]; then
+  mise_bin="${HOME}/.local/bin/mise"
+else
+  pwd_real="$(pwd -P 2>/dev/null || printf '%s' "${PWD:-}")"
+  pwd_real="${pwd_real%/}"
+  home_real="$(cd -- "${HOME}" 2>/dev/null && pwd -P || printf '%s' "${HOME}")"
+  home_real="${home_real%/}"
+  IFS=: read -ra path_dirs <<<"${__MISE_ORIG_PATH:-${PATH:-}}"
+  for p in ${path_dirs[@]+"${path_dirs[@]}"}; do
+    p="${p%/}"
+    case "${p}" in
+    "" | "${shims}" | "${mise_data}/installs" | "${mise_data}/installs/"*) continue ;;
+    /*) ;;
+    *) continue ;;
+    esac
+    if [ -n "${pwd_real}" ] && [ "${pwd_real}" != "${home_real}" ]; then
+      p_real="$(cd -- "${p}" 2>/dev/null && pwd -P || printf '%s' "${p}")"
+      p_real="${p_real%/}"
+      case "${p_real}" in
+      "${pwd_real}" | "${pwd_real}/"*) continue ;;
+      *) ;;
+      esac
+    fi
+    if [ -f "${p}/mise" ] && [ -x "${p}/mise" ]; then
+      mise_bin="${p}/mise"
+      break
+    fi
+  done
+fi
+
+# Undo active repo mise env without touching the caller's shell (fail closed on error).
+if [ -n "${__MISE_DIFF:-}" ]; then
+  if [ -z "${mise_bin}" ] || ! deact="$(MISE_SHELL=bash "${mise_bin}" deactivate 2>/dev/null)"; then
+    printf 'agent-exec: failed to deactivate repo mise environment\n' >&2
+    exit 1
+  fi
+  rc=0
+  set +eu
+  eval "${deact}" || rc=$?
+  set -eu
+  if [ "${rc}" -ne 0 ]; then
+    printf 'agent-exec: failed to apply repo mise deactivation\n' >&2
+    exit 1
+  fi
+fi
+unset MISE_SHELL __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH __MISE_SHIM __MISE_ENV_CACHE_KEY __MISE_EXE __MISE_FLAGS
+
+# Recompute global mise paths after deactivating any repo-local MISE_DATA_DIR override.
+mise_data="${MISE_DATA_DIR:-${HOME}/.local/share/mise}"
+mise_data="${mise_data%/}"
+shims="${mise_data}/shims"
+
+# Keep mise shims first and drop mise/installs/* so subshells resolve tools per directory.
+clean_path=""
+[ -d "${shims}" ] && clean_path="${shims}"
+IFS=: read -ra cur_dirs <<<"${PATH:-}"
+for p in ${cur_dirs[@]+"${cur_dirs[@]}"}; do
+  [ "${p}" != "/" ] && p="${p%/}"
+  case "${p}" in
+  "" | "${shims}" | "${mise_data}/installs" | "${mise_data}/installs/"*) continue ;;
+  *) ;;
+  esac
+  case ":${clean_path}:" in
+  *":${p}:"*) continue ;;
+  *) clean_path="${clean_path:+${clean_path}:}${p}" ;;
+  esac
+done
+export PATH="${clean_path}"
+
+# Disable interactive editors, prompts, pagers, telemetry, and harness self-updates.
+agent_env="${HOME}/.config/agent-env"
+if [ -f "${agent_env}" ] && [ ! -L "${agent_env}" ] && [ -r "${agent_env}" ]; then
+  while IFS= read -r line || [ -n "${line}" ]; do
+    case "${line}" in
+    "" | "#"*) continue ;;
+    *=*)
+      key="${line%%=*}"
+      val="${line#*=}"
+      case "${key}" in
+      [A-Za-z_]*)
+        case "${key}" in
+        *[!A-Za-z0-9_]*) continue ;;
+        *) export "${key}=${val}" ;;
+        esac
+        ;;
+      *) continue ;;
+      esac
+      ;;
+    *) continue ;;
+    esac
+  done <"${agent_env}"
+fi
+[ -n "${ZELLIJ:-}" ] && export COPILOT_DISABLE_DESKTOP_NOTIFICATIONS=1
+bat_cfg="${HOME}/.config/bat/agent.conf"
+[ -f "${bat_cfg}" ] && [ ! -L "${bat_cfg}" ] && [ -r "${bat_cfg}" ] && export BAT_CONFIG_PATH="${bat_cfg}"
+
+# Bypass mise shims for the harness itself using a minimal allowlisted environment.
+bin=""
+case "${tool}" in
+*/*)
+  bin="${tool}"
+  ;;
+*)
+  if [ -L "${shims}/${tool}" ] || [ -f "${shims}/${tool}" ]; then
+    if [ -z "${mise_bin}" ]; then
+      printf 'agent-exec: mise not found to resolve shim for %s\n' "${tool}" >&2
+      exit 1
+    fi
+    if ! bin="$(
+      env -i \
+        "HOME=${HOME}" \
+        "MISE_DATA_DIR=${mise_data}" \
+        "PATH=/usr/bin:/bin" \
+        "${mise_bin}" -C "${HOME}" which -- "${tool}" 2>/dev/null
+    )" || [ -z "${bin}" ]; then
+      printf 'agent-exec: failed to resolve global mise binary for %s\n' "${tool}" >&2
+      exit 1
+    fi
+  else
+    bin="$(type -P -- "${tool}" 2>/dev/null)" || bin=""
+  fi
+  ;;
+esac
+if [ -z "${bin}" ] || [ ! -f "${bin}" ] || [ ! -x "${bin}" ]; then
+  printf '%s: command not found\n' "${tool}" >&2
+  exit 127
+fi
+exec "${bin}" "$@"

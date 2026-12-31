@@ -13,8 +13,8 @@ Build, archive, checksum, attest, and publish static Go binaries from [gorelease
 
 ### 1. Configure minimal `.goreleaser.yaml`
 
-- Copy [goreleaser.yaml](../templates/goreleaser.yaml) for static cross-OS archives, `-ldflags` version injection, and bundled shell completions.
-- Remove the `before.hooks` completion step for servers, workers, or MCP binaries.
+- Copy [goreleaser.yaml](../templates/goreleaser.yaml) for static cross-OS archives and `-ldflags` version injection.
+- Pre-generate static `bash`, `zsh`, and `fish` completions in `before.hooks` only when shipping `nfpms` or static Homebrew tap casks.
 - For multi-binary modules, inject via `{{ .ModulePath }}/internal/buildinfo.Version={{ .Version }}` (`gomod.dir` sets `.ModulePath`).
 - Keep GoReleaser's default `git` changelog so direct commits appear alongside PRs, noting `goreleaser check` expects an `origin` remote unless `release.disable: true`.
 
@@ -30,7 +30,7 @@ goreleaser build --single-target --snapshot --clean -o dist/<slug>
 
 - Copy [cd-goreleaser.yml](../../github/templates/workflows/cd-goreleaser.yml) to `.github/workflows/cd.yml` for CI-gated `v*` releases, `actions/attest` provenance, and `proxy.golang.org` warming.
 - Pin `goreleaser` and `gh` (`os = ["linux", "macos"]`) in `mise.toml`.
-- Keep Homebrew and Scoop manifest rendering in the receiving tap repos triggered via `workflow_dispatch` per [github/cd](../../github/references/ci-cd/cd.md), not inside `.goreleaser.yaml`.
+- Keep Homebrew and Scoop manifest rendering in the receiving tap repos triggered via `workflow_dispatch` per [github/ci-cd](../../github/references/ci-cd.md#continuous-delivery-patterns), not inside `.goreleaser.yaml`.
 - For pure Go libraries, skip GoReleaser and publish with `gh release create --verify-tag --notes-from-tag` plus `go list -m` proxy warming.
 
 ## Gotchas

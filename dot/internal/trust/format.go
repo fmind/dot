@@ -32,7 +32,7 @@ func writeAuditListText(s *app.State, home string, entries []AuditEntry, quiet b
 		rows[i] = []string{report.DisplayPathInHome(e.Path, home), e.Status, strings.Join(e.Harnesses, ", ")}
 	}
 	return report.WriteTable(s.Stdout, []string{"PATH", "STATUS", "HARNESSES"}, rows, report.TableOptions{
-		ColorMode: s.EffectiveColorMode(),
+		NoColor: s.NoColor,
 		CellStyle: func(_, c int, cell string) string {
 			if c == 0 {
 				return "bold"
@@ -45,15 +45,12 @@ func writeAuditListText(s *app.State, home string, entries []AuditEntry, quiet b
 	})
 }
 
-func writePruneJSON(w io.Writer, mode string, quiet bool, harnesses []string, pruned []PrunedEntry) error {
-	if quiet && len(pruned) == 0 {
-		return report.WriteJSON(w, struct {
-			Mode   string `json:"mode"`
-			Passed bool   `json:"passed"`
-		}{
-			Mode:   mode,
-			Passed: true,
-		})
+func writePruneJSON(w io.Writer, mode string, harnesses []string, pruned []PrunedEntry) error {
+	if harnesses == nil {
+		harnesses = []string{}
+	}
+	if pruned == nil {
+		pruned = []PrunedEntry{}
 	}
 	return report.WriteJSON(w, struct {
 		Mode      string        `json:"mode"`

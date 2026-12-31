@@ -25,7 +25,7 @@ git diff --cached
 ### 2. Validate and commit
 
 - Confirm affected tests, static gates, and `betterleaks` passed on the exact candidate.
-- Run risk-gated fresh-session reviews per `AGENTS.md`, skipping trivial edits and unchanged candidates.
+- Skip `fmind-review-*` subagents on routine commits, reserving them for explicit asks, PR/release gates, or untrusted boundaries per `AGENTS.md`.
 - Commit with a [Conventional Commit](../SKILL.md#commit-messages) subject, adding `-m "<body>"` for non-trivial rationale.
 
 ```bash
@@ -47,9 +47,10 @@ git commit -m "<subject>"
 
 ### Hooks and partial staging
 
-- **Keep hooks enabled**: Never pass `--no-verify` or `LEFTHOOK=0`, and verify `lefthook check-install` exits `0` when configured (`mise run install` on fresh clones).
-- **Run full suites on commit-only tasks**: `pre-commit` runs fast staged checks only, while full checks and tests run in `pre-push` per [lefthook](lefthook.md).
-- **Split mixed dirty trees**: Partial staging hides unstaged hunks during Lefthook runs, so use an isolated [worktree](worktree.md).
+- **Keep hooks enabled**: Never pass `--no-verify` or `LEFTHOOK=0`, and verify `lefthook check-install` exits `0` when configured (run `lefthook install` if missing or stale).
+- **Match gate scope**: Verify affected tests and checks on commit-only tasks (since `pre-commit` runs fast staged checks only), running full `mise run all` before push, PR, or shared-contract edits per [lefthook](lefthook.md).
+- **Dirty trees and partial staging**: `pre-commit` stashes unstaged hunks (safe across separate files, risky with `stage_fixed: true` on same-file hunks).
+- **Full-tree gates**: `pre-push` and `mise run all` read the full working tree, so gate mixed dirty trees in a disposable clone snapshot per [worktree](worktree.md).
 
 ### Signing and commit safety
 

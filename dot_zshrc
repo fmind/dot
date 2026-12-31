@@ -1,0 +1,21 @@
+# macOS interactive zsh configuration. Put host-specific overrides in ~/.zshrc.local.
+
+# Ensure mise is on PATH and activate it for interactive zsh shells.
+case "$-" in
+*i*)
+  case ":${PATH}:" in
+  *":${HOME}/.local/bin:"*) ;;
+  *) export PATH="${HOME}/.local/bin:${PATH}" ;;
+  esac
+  if command -v mise >/dev/null 2>&1; then
+    _dot_mise_init="$(mise activate zsh)" && eval "${_dot_mise_init}"
+    unset _dot_mise_init
+  fi
+  ;;
+*) ;;
+esac
+
+if [ -r "${HOME}/.zshrc.local" ]; then
+  # shellcheck disable=SC1091
+  . "${HOME}/.zshrc.local"
+fi

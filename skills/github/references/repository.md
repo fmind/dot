@@ -18,7 +18,7 @@ gh repo edit "$repository" --description "<description>" --homepage "<homepage-u
 jq -nc '{names: ["tag1", "tag2", "tag3"]}' | gh api --method PUT "repos/$repository/topics" --input -
 ```
 
-## Security & Merge Defaults
+## Security & merge defaults
 
 - Prefer squash-only merges, Dependabot alerts and security updates ([dependabot](dependabot.md)), and SHA-pinned read-only Actions.
 - Protect the default branch and `v*` release tags, and enable immutable releases.

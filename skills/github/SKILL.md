@@ -23,7 +23,7 @@ gh repo view --json nameWithOwner
 ### 2. Verify authentication
 
 - Check active host auth without `--json` for exit-code gating. If using `--json`, inspect both stdout and stderr because `--json` can exit `0` on failure.
-- Never print tokens or pass `--show-token`, and follow [dot-cli authentication](../dot-cli/references/authentication.md) for account switches or scopes.
+- Never print tokens or pass `--show-token`, and follow [workstation authentication](../workstation/references/authentication.md) for account switches or scopes.
 
 ```bash
 gh auth status --active --hostname <host>
@@ -42,7 +42,7 @@ gh run view <run-id> --job <job-id> --log-failed
 
 ### 4. Write from files, scan, and read back
 
-- Shape prose with [humanize](../humanize/SKILL.md), scan payloads for secrets before sending, and pass `--body-file` or `gh api --input`.
+- Shape external or stakeholder-facing prose with [humanize](../humanize/SKILL.md), scan payloads for secrets before sending, and pass `--body-file` or `gh api --input`.
 - Re-read modified fields before retrying any failed or partial write.
 
 ```bash
@@ -53,14 +53,12 @@ betterleaks stdin --redact=100 --no-banner < body.md
 
 <!-- guides:start -->
 
-- [arbitre](references/arbitre.md): Lint and audit GitHub Actions workflows and Dependabot with arbitre.
-- [bootstrap](references/bootstrap.md): Create a new repository: location, visibility, license, stack composition, shared layer, and first push.
-- [ci-cd](references/ci-cd/GUIDE.md): Wire Go and Python CI, scheduled security scans, and GoReleaser CD.
+- [bootstrap](references/bootstrap.md): Create a new repository: location, visibility, license, stack composition, ignore hygiene, and first push.
+- [ci-cd](references/ci-cd.md): Wire Go and Python CI, scheduled security scans, GoReleaser/PyPI CD, and arbitre workflow linting.
 - [dependabot](references/dependabot.md): Configure Dependabot for monthly Actions bumps and security-only lockfile PRs.
 - [issues](references/issues.md): Plan, draft, deduplicate, update, and close GitHub issues.
 - [pull-request](references/pull-request.md): Open, update, verify, comment on, and merge GitHub pull requests.
 - [repository](references/repository.md): Set GitHub repo description, homepage, topics, and repository settings.
-- [update-ignores](references/update-ignores.md): Audit and fix .gitignore, .ignore, .dockerignore, and tool excludes for the stack.
 
 <!-- guides:end -->
 

@@ -24,7 +24,6 @@ func runGit(ctx context.Context, r runner.Runner, root string, args []string, ex
 		UnsetEnv: unset,
 		Input:    input,
 		Timeout:  gitTimeout,
-		Check:    false,
 	}, args...)
 }
 
@@ -226,7 +225,7 @@ type stagedBlobMeta struct {
 	size int
 }
 
-func partitionStagedBlobs(shaOrder []string, grouped map[string][]string, lines []string, maxBlob int) (findings []string, oversized, small []stagedBlobMeta) {
+func partitionStagedBlobs(shaOrder []string, grouped map[string][]string, lines []string, maxBlob int) (findings []string, small []stagedBlobMeta) {
 	for i, sha := range shaOrder {
 		rels := grouped[sha]
 		line := lines[i]
@@ -249,41 +248,15 @@ func partitionStagedBlobs(shaOrder []string, grouped map[string][]string, lines 
 		if sz == 0 {
 			continue
 		}
-		item := stagedBlobMeta{sha: sha, rels: rels, size: sz}
 		if sz > maxBlob {
-			oversized = append(oversized, item)
-		} else {
-			small = append(small, item)
+			for _, rel := range rels {
+				findings = append(findings, rel+": staged blob exceeds size limit")
+			}
+			continue
 		}
+		small = append(small, stagedBlobMeta{sha: sha, rels: rels, size: sz})
 	}
-	return findings, oversized, small
-}
-
-func scanOversizedBlobs(ctx context.Context, r runner.Runner, root string, oversized []stagedBlobMeta) ([]string, error) {
-	if len(oversized) == 0 {
-		return nil, nil
-	}
-	perOver, oerr := runner.RunParallel(ctx, scanConcurrency(), oversized, func(c context.Context, item stagedBlobMeta) ([]string, error) {
-		if isStagedBlobBinary(c, r, root, item.sha) {
-			return nil, nil
-		}
-		if cerr := c.Err(); cerr != nil {
-			return nil, cerr
-		}
-		hits := make([]string, 0, len(item.rels))
-		for _, rel := range item.rels {
-			hits = append(hits, rel+": staged text blob exceeds size limit")
-		}
-		return hits, nil
-	})
-	if oerr != nil {
-		return nil, oerr
-	}
-	var findings []string
-	for _, hits := range perOver {
-		findings = append(findings, hits...)
-	}
-	return findings, nil
+	return findings, small
 }
 
 func scanStagedBlobsWithLimit(ctx context.Context, r runner.Runner, root string, blobs [][2]string, matcher tokenMatcher, maxBlob int) ([]string, error) {
@@ -309,12 +282,7 @@ func scanStagedBlobsWithLimit(ctx context.Context, r runner.Runner, root string,
 	if len(lines) != len(shaOrder) {
 		return []string{gitErr("cat-file --batch-check", "unexpected output line count")}, nil
 	}
-	findings, oversized, small := partitionStagedBlobs(shaOrder, grouped, lines, maxBlob)
-	overHits, oerr := scanOversizedBlobs(ctx, r, root, oversized)
-	if oerr != nil {
-		return nil, oerr
-	}
-	findings = append(findings, overHits...)
+	findings, small := partitionStagedBlobs(shaOrder, grouped, lines, maxBlob)
 	batchHits, berr := scanBatchedSmallBlobs(ctx, r, root, small, matcher)
 	if berr != nil {
 		return nil, berr
@@ -401,24 +369,6 @@ func groupStagedBlobs(blobs [][2]string) ([]string, map[string][]string) {
 		grouped[sha] = append(grouped[sha], rel)
 	}
 	return shaOrder, grouped
-}
-
-// isStagedBlobBinary sniffs the first 8 KiB of the actual Git blob object for NUL bytes,
-// avoiding `.gitattributes` `-diff`/`binary` spoofing of `git diff --numstat`.
-func isStagedBlobBinary(ctx context.Context, r runner.Runner, root, sha string) bool {
-	res, err := runner.RunGit(ctx, r, root, runner.RunOptions{
-		Timeout:              gitTimeout,
-		StopAfterStdoutBytes: 8192,
-		Check:                false,
-	}, "cat-file", "blob", sha)
-	if err != nil || res.ReturnCode != 0 {
-		return false
-	}
-	head := res.Stdout
-	if len(head) > 8192 {
-		head = head[:8192]
-	}
-	return strings.IndexByte(head, 0) >= 0
 }
 
 func scanStagedFiles(ctx context.Context, r runner.Runner, root string, matcher tokenMatcher) ([]string, error) {

@@ -5,18 +5,20 @@ description: "Author, run, debug, and recover Brain Framework loops, daemons, gr
 
 # Loops, Daemons, and Recovery
 
-Author, run, debug, and recover Brain Framework loops (`bf.yaml`). Run `bf schema` and `bf --help` for exhaustive YAML keys and flags.
+Author, run, debug, and recover Brain Framework loops (`bf.yaml`).
 
-## `bf.yaml` Loop Rules
+Run `bf schema` and `bf --help` for exhaustive YAML keys and flags.
+
+## `bf.yaml` loop rules
 
 - **Explicit executables (`shell=False`)**: Use literal `run:` argv plus optional `args:` because `bf` never scans folders or shebangs.
 - **Binary verification**: Run `bf check --only loops` to verify owner-exec POSIX bins.
 - **Ingest vs emit vs daemon**: `ingest:` conflicts with `emit:` and `mode: daemon`, and manual `bf ingest` streams belong under `sources:`.
 - **Isolation**: `home: isolated` confines `HOME` to `0700` `.bf/state/<loop>/home/` and `network: true` gates offline loops.
 - **Views**: `view:` binds `BF_VIEW` fail-closed.
-- **Secret allowlists**: Allowlist host vars via `env_from:` (no `.env` loading). Linker, proxy, git, `UV_*`, `PIP_*`, `PATH`, `HOME`, and `BF_*` keys are blocked.
+- **Secret allowlists**: Allowlist host vars via `env_from:` (no `.env` loading), noting linker, proxy, git, `UV_*`, `PIP_*`, `PATH`, `HOME`, and `BF_*` keys are blocked.
 
-## Streams & Exit Codes
+## Streams & exit codes
 
 | Surface                   | Contract                                                                                                             |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -25,7 +27,7 @@ Author, run, debug, and recover Brain Framework loops (`bf.yaml`). Run `bf schem
 | Exit `10` (`skipped`)     | Marks cycle skipped and advances cursors without `last_change`                                                       |
 | Exit `75` (`EX_TEMPFAIL`) | Defers cycle or daemon, holds watermarks, backs off exponentially without `failed`, excluded from `bf logs --errors` |
 
-## Operate & Recover
+## Operate & recover
 
 - **Observe `bf watch`**: Check `bf status --watch 2` and never launch two supervisors.
 - **Wake immediately**: Send `SIGUSR1` to wake daemon backoffs and retry backed-off scheduled or event loops.

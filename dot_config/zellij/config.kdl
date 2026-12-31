@@ -1,5 +1,6 @@
 // Docs: https://zellij.dev/documentation/configuration
 
+attach_to_session true
 default_shell "fish"
 // Ensure 256-color PTYs even when launched from TERM=dumb agent shells.
 env {
@@ -8,6 +9,7 @@ env {
 nested_session_handling "descend"
 on_quit "ask_detach"
 scroll_buffer_size 50000
+session_name "main"
 show_setup_screen false
 show_startup_tips false
 theme "fmind"
@@ -20,22 +22,23 @@ attention {
 keybinds {
     // Alt bindings also work in Locked mode (Ctrl g) when an app needs the Ctrl keys.
     shared_among "normal" "locked" {
-        // Through dot harness so agy gets mise shims first and non-interactive agent defaults.
-        bind "Alt a" { Run "dot" "harness" "agy" { close_on_exit true; }; }
-        bind "Alt y" { Run "yazi" { floating true; close_on_exit true; x "10%"; y "10%"; width "80%"; height "80%"; }; }
-        bind "Alt g" { Run "lazygit" { floating true; close_on_exit true; x "1%"; y "1%"; width "98%"; height "98%"; }; }
         bind "Alt /" { LaunchOrFocusPlugin "session-manager" { floating true; move_to_focused_tab true; }; }
         bind "Alt Shift /" "Alt ?" { ToggleSession; }
+        // Through Fish agy wrapper so agy gets mise shims first and non-interactive agent defaults.
+        bind "Alt a" { Run "fish" "-c" "agy" { close_on_exit true; }; }
+        // Through Fish so shims and env.fish theme paths stay current in long-lived Zellij servers.
+        bind "Alt g" { Run "fish" "-c" "exec lazygit" { floating true; close_on_exit true; name "lazygit"; x "1%"; y "1%"; width "98%"; height "98%"; }; }
         bind "Alt i" { GoToNextAttention; }
         bind "Alt Shift i" { ToggleSessionCard; }
+        bind "Alt y" { Run "fish" "-c" "exec yazi" { floating true; close_on_exit true; name "yazi"; x "10%"; y "10%"; width "80%"; height "80%"; }; }
     }
     shared_among "normal" "locked" "scroll" "search" {
         bind "Alt z" { ToggleFocusFullscreen; }
         bind "Alt Shift z" { ToggleFocusNoUiFullscreen; }
     }
     shared_except "locked" {
-        unbind "Ctrl h" // Conflicts with nvim
         unbind "Alt o" // Symmetric with Alt i (GoToNextAttention). Frees Alt o from MoveTab Right and leaves Alt+O for agy/pi
+        unbind "Ctrl h" // Conflicts with nvim
     }
     shared_except "normal" "locked" {
         unbind "Alt i" // Prevent default MoveTab Left from reappearing outside Normal and Locked modes

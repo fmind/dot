@@ -1,17 +1,16 @@
 # Docs: https://git-scm.com/docs/gitignore
-__pycache__/
-*.py[cod]
-.venv/
-.pytest_cache/
-.ruff_cache/
-.ty_cache/
-.hypothesis/
-.coverage*
-build/
-dist/
 *.egg-info/
+*.py[cod]
+.coverage*
 .env
 .env.*
 !.env.example
-.fnox.local.toml
+.hypothesis/
+.pytest_cache/
+.ruff_cache/
+.ty_cache/
+.venv/
+__pycache__/
+build/
+dist/
 fnox.local.toml

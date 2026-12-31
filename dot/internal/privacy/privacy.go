@@ -38,9 +38,9 @@ func scanConcurrency() int {
 
 var (
 	skipLockBaseNames = map[string]struct{}{
-		"Cargo.lock": {}, "bun.lock": {}, "go.sum": {}, "lazy-lock.json": {},
-		"mise.lock": {}, "package-lock.json": {}, "pnpm-lock.yaml": {},
-		"uv.lock": {}, "yarn.lock": {},
+		".terraform.lock.hcl": {}, "Cargo.lock": {}, "aube-lock.yaml": {}, "bun.lock": {},
+		"go.sum": {}, "lazy-lock.json": {}, "mise.lock": {}, "package-lock.json": {},
+		"pnpm-lock.yaml": {}, "uv.lock": {}, "yarn.lock": {},
 	}
 	skipPrefixes = []string{".mise/locks/", "dot_config/mise/exact_locks/"}
 )
@@ -72,85 +72,64 @@ func isSkippedRel(rel string) bool {
 	return false
 }
 
-func acquireFD(ctx context.Context, fdSem chan struct{}) (func(), error) {
-	if fdSem == nil {
-		return func() {}, nil
-	}
-	select {
-	case fdSem <- struct{}{}:
-		return func() { <-fdSem }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-func openVerifiedRegularFile(ctx context.Context, rootFS *os.Root, rel string, linfo fs.FileInfo, fdSem chan struct{}) (*os.File, func(), []string, error) {
-	release, err := acquireFD(ctx, fdSem)
-	if err != nil {
-		return nil, nil, nil, err
-	}
+func openVerifiedRegularFile(rootFS *os.Root, rel string, linfo fs.FileInfo) (*os.File, []string) {
 	f, err := rootFS.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		release()
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil, nil, nil
+			return nil, nil
 		}
-		return nil, nil, []string{fmt.Sprintf("%s: unreadable file (%v)", rel, err)}, nil
+		return nil, []string{fmt.Sprintf("%s: unreadable file (%v)", rel, err)}
 	}
 	info, err := f.Stat()
 	if err != nil {
 		_ = f.Close()
-		release()
-		return nil, nil, []string{fmt.Sprintf("%s: unreadable file (%v)", rel, err)}, nil
+		return nil, []string{fmt.Sprintf("%s: unreadable file (%v)", rel, err)}
 	}
 	if !os.SameFile(linfo, info) {
 		_ = f.Close()
-		release()
-		return nil, nil, []string{rel + ": file replaced during scan"}, nil
+		return nil, []string{rel + ": file replaced during scan"}
 	}
 	if !info.Mode().IsRegular() {
 		_ = f.Close()
-		release()
-		return nil, nil, nil, nil
+		return nil, nil
 	}
-	return f, release, nil, nil
+	return f, nil
 }
 
-func scanRegularFile(ctx context.Context, rootFS *os.Root, rel string, matcher tokenMatcher, fdSem chan struct{}) ([]string, error) {
+func scanRegularFile(rootFS *os.Root, rel string, matcher tokenMatcher) []string {
 	linfo, lerr := rootFS.Lstat(rel)
 	if lerr != nil {
 		if errors.Is(lerr, os.ErrNotExist) {
-			return nil, nil
+			return nil
 		}
-		return []string{fmt.Sprintf("%s: unreadable file (%v)", rel, lerr)}, nil
+		return []string{fmt.Sprintf("%s: unreadable file (%v)", rel, lerr)}
 	}
 	if linfo.Mode()&os.ModeSymlink != 0 {
 		target, rerr := rootFS.Readlink(rel)
 		if rerr != nil {
-			return []string{fmt.Sprintf("%s: unreadable symlink (%v)", rel, rerr)}, nil
+			return []string{fmt.Sprintf("%s: unreadable symlink (%v)", rel, rerr)}
 		}
-		return scanPathLabel(rel, target, matcher, "symlink target"), nil
+		return scanPathLabel(rel, target, matcher, "symlink target")
 	}
 	if !linfo.Mode().IsRegular() {
-		return nil, nil
+		return nil
 	}
-	f, release, findings, err := openVerifiedRegularFile(ctx, rootFS, rel, linfo, fdSem)
-	if err != nil || f == nil {
-		return findings, err
+	f, findings := openVerifiedRegularFile(rootFS, rel, linfo)
+	if f == nil {
+		return findings
 	}
-	defer release()
 	defer func() { _ = f.Close() }()
 	head := make([]byte, 8192)
 	n, err := io.ReadFull(f, head)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return []string{fmt.Sprintf("%s: unreadable file (%v)", rel, err)}, nil
+		return []string{fmt.Sprintf("%s: unreadable file (%v)", rel, err)}
 	}
 	head = head[:n]
 	if bytes.IndexByte(head, 0) >= 0 {
-		return nil, nil
+		return nil
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return scanTextWith(rel, strings.ToValidUTF8(string(head), "\uFFFD"), matcher), nil
+		return scanTextWith(rel, strings.ToValidUTF8(string(head), "\uFFFD"), matcher)
 	}
 	var buf bytes.Buffer
 	if linfo.Size() > int64(n) && linfo.Size() <= maxTextBlobSize {
@@ -158,12 +137,12 @@ func scanRegularFile(ctx context.Context, rootFS *os.Root, rel string, matcher t
 	}
 	buf.Write(head)
 	if _, err := io.Copy(&buf, io.LimitReader(f, int64(maxTextBlobSize-n+1))); err != nil {
-		return []string{fmt.Sprintf("%s: unreadable file (%v)", rel, err)}, nil
+		return []string{fmt.Sprintf("%s: unreadable file (%v)", rel, err)}
 	}
 	if buf.Len() > maxTextBlobSize {
-		return []string{rel + ": file exceeds size limit"}, nil
+		return []string{rel + ": file exceeds size limit"}
 	}
-	return scanTextWith(rel, strings.ToValidUTF8(buf.String(), "\uFFFD"), matcher), nil
+	return scanTextWith(rel, strings.ToValidUTF8(buf.String(), "\uFFFD"), matcher)
 }
 
 func walkNonGitFiles(ctx context.Context, root string) (rels, errsOut []string, err error) {
@@ -194,7 +173,7 @@ func walkNonGitFiles(ctx context.Context, root string) (rels, errsOut []string, 
 	return rels, errsOut, nil
 }
 
-func scanWorktreeFiles(ctx context.Context, root string, rels []string, matcher tokenMatcher, fdSem chan struct{}) ([]string, error) {
+func scanWorktreeFiles(ctx context.Context, root string, rels []string, matcher tokenMatcher) ([]string, error) {
 	active := make([]string, 0, len(rels))
 	for _, rel := range rels {
 		if !isSkippedRel(rel) {
@@ -214,11 +193,7 @@ func scanWorktreeFiles(ctx context.Context, root string, rels []string, matcher 
 			return nil, cerr
 		}
 		hits := scanPathLabel(rel, rel, matcher, "path")
-		fileHits, ferr := scanRegularFile(c, rootFS, rel, matcher, fdSem)
-		if ferr != nil {
-			return nil, ferr
-		}
-		return append(hits, fileHits...), nil
+		return append(hits, scanRegularFile(rootFS, rel, matcher)...), nil
 	})
 	if err != nil {
 		return nil, err
@@ -230,7 +205,7 @@ func scanWorktreeFiles(ctx context.Context, root string, rels []string, matcher 
 	return out, nil
 }
 
-func scanRoot(ctx context.Context, root string, matcher tokenMatcher, r runner.Runner, staged bool, home string, fdSem chan struct{}) ([]string, error) {
+func scanRoot(ctx context.Context, root string, matcher tokenMatcher, r runner.Runner, staged bool, home string) ([]string, error) {
 	if cerr := ctx.Err(); cerr != nil {
 		return nil, cerr
 	}
@@ -282,7 +257,7 @@ func scanRoot(ctx context.Context, root string, matcher tokenMatcher, r runner.R
 	findings = append(findings, listErrs...)
 	slices.Sort(rels)
 	if !hasGit {
-		fileHits, err := scanWorktreeFiles(ctx, root, rels, matcher, fdSem)
+		fileHits, err := scanWorktreeFiles(ctx, root, rels, matcher)
 		if err != nil {
 			return nil, err
 		}
@@ -292,7 +267,7 @@ func scanRoot(ctx context.Context, root string, matcher tokenMatcher, r runner.R
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		var err error
-		fileHits, err = scanWorktreeFiles(gctx, root, rels, matcher, fdSem)
+		fileHits, err = scanWorktreeFiles(gctx, root, rels, matcher)
 		return err
 	})
 	g.Go(func() error {
@@ -348,13 +323,16 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 	if err != nil {
 		return err
 	}
+	cfg, err := s.Config()
+	if err != nil {
+		return err
+	}
 	home := fsx.EvalReal(rawHome)
-	tokens, domains, err := loadWorkstationPolicy(home, true, s.ConfigArg, !s.ConfigExplicit, s.Getenv)
+	tokens, domains, err := loadWorkstationPolicy(home, true, cfg)
 	if err != nil {
 		return err
 	}
 	matcher := compileTokensWithDomains(tokens, domains)
-	fdSem := make(chan struct{}, min(scanConcurrency()*2, 32))
 	results, err := runner.RunParallel(ctx, scanConcurrency(), targets, func(c context.Context, raw string) (TargetResult, error) {
 		resolved := fsx.EvalReal(fsx.ExpandPath(raw, home))
 		info, statErr := os.Stat(resolved)
@@ -365,7 +343,7 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 				Findings: []string{report.DisplayPathInHome(resolved, home) + ": directory not found"},
 			}, nil
 		}
-		findings, scanErr := scanRoot(c, resolved, matcher, s.Runner, opts.Staged, home, fdSem)
+		findings, scanErr := scanRoot(c, resolved, matcher, s.Runner, opts.Staged, home)
 		if scanErr != nil {
 			return TargetResult{}, scanErr
 		}
@@ -428,7 +406,7 @@ func writePrivacyReport(s *app.State, home string, shown []TargetResult, passed,
 	}
 	if err := report.WriteTable(s.Stdout, []string{"TARGET", "STATUS", "FINDINGS"}, rows, report.TableOptions{
 		RightCols: []int{2},
-		ColorMode: s.EffectiveColorMode(),
+		NoColor:   s.NoColor,
 		CellStyle: func(_, c int, cell string) string {
 			switch c {
 			case 0:

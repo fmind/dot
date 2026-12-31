@@ -1,4 +1,4 @@
-// Package doctor runs focused workstation secret-permission, sync, and agent hygiene checks.
+// Package doctor runs read-only workstation sync, Git signing, and agent hygiene checks.
 package doctor
 
 import (
@@ -9,18 +9,17 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/report"
-	"github.com/fmind/dot/dot/internal/runner"
 )
 
 const probeTimeout = 45 * time.Second
 
 // Options configures `dot doctor`.
 type Options struct {
-	Fix    bool
-	Only   []string
 	AsJSON bool
 	Quiet  bool
 }
@@ -35,74 +34,50 @@ type CheckResult struct {
 	Group     string `json:"group,omitempty"`
 }
 
-func wantGroup(only map[string]bool, group string) bool {
-	return len(only) == 0 || only[group]
-}
-
-type doctorTask struct {
-	group string
-	fn    func(context.Context) ([]CheckResult, error)
-}
-
-func buildDoctorTasks(s *app.State, home, src string, hasChezmoi, fix bool, only map[string]bool) []doctorTask {
-	var tasks []doctorTask
-	add := func(group string, fn func(context.Context) ([]CheckResult, error)) {
-		if wantGroup(only, group) {
-			tasks = append(tasks, doctorTask{group: group, fn: fn})
-		}
+func runDoctor(ctx context.Context, s *app.State, home string) ([]CheckResult, error) {
+	src, hasChezmoi, err := probeChezmoiSource(ctx, s, home)
+	if err != nil {
+		return nil, err
 	}
-	add("secrets", func(c context.Context) ([]CheckResult, error) {
-		out := secretResults(home, fix, s.Getenv)
-		gs, err := gitSigningResult(c, s, home)
+	var syncOut, agentOut []CheckResult
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		out, err := syncResults(gctx, s, home, src, hasChezmoi)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		return append(out, gs), nil
+		gs, err := gitSigningResult(gctx, s, home)
+		if err != nil {
+			return err
+		}
+		out = append(out, gs)
+		syncOut = out
+		return nil
 	})
-	add("sync", func(c context.Context) ([]CheckResult, error) { return syncResults(c, s, home, src, hasChezmoi) })
-	add("agents", func(c context.Context) ([]CheckResult, error) {
-		names := []string{"agy", "copilot", "pi"}
-		out := make([]CheckResult, 0, len(names)+2)
-		for _, n := range names {
-			out = append(out, inspectAgent(home, n))
+	g.Go(func() error {
+		out := make([]CheckResult, 0, len(agentSpecs)+2)
+		for _, spec := range agentSpecs {
+			out = append(out, inspectAgent(home, spec))
 		}
-		return append(out, contextBudgetResult(c, home), trustHygieneResult(home)), nil
+		cb, err := contextBudgetResult(gctx, home)
+		if err != nil {
+			return err
+		}
+		out = append(out, cb, trustHygieneResult(home))
+		agentOut = out
+		return nil
 	})
-	return tasks
-}
-
-func runDoctor(ctx context.Context, s *app.State, home string, fix bool, only map[string]bool) ([]CheckResult, error) {
-	var src string
-	var hasChezmoi bool
-	if wantGroup(only, "sync") {
-		var err error
-		src, hasChezmoi, err = s.ProbeChezmoiSource(ctx, nil)
-		if err != nil {
-			return nil, err
-		}
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
-	tasks := buildDoctorTasks(s, home, src, hasChezmoi, fix, only)
-	probed := make(map[string][]CheckResult, len(tasks))
-	if len(tasks) > 0 {
-		probedList, err := runner.RunParallel(ctx, len(tasks), tasks, func(c context.Context, t doctorTask) ([]CheckResult, error) {
-			return t.fn(c)
-		})
-		if err != nil {
-			return nil, err
-		}
-		for i, t := range tasks {
-			probed[t.group] = probedList[i]
-		}
+	out := make([]CheckResult, 0, len(syncOut)+len(agentOut))
+	for _, item := range syncOut {
+		item.Group = "sync"
+		out = append(out, item)
 	}
-	var out []CheckResult
-	for _, group := range validDoctorGroups {
-		if !wantGroup(only, group) {
-			continue
-		}
-		for _, item := range probed[group] {
-			item.Group = group
-			out = append(out, item)
-		}
+	for _, item := range agentOut {
+		item.Group = "agents"
+		out = append(out, item)
 	}
 	return out, nil
 }
@@ -173,7 +148,7 @@ func writeWorkstationText(s *app.State, results []CheckResult, quiet bool) error
 			rows = append(rows, []string{item.Group, item.Name, strings.ToUpper(item.Status), detail})
 		}
 		if err := report.WriteTable(s.Stdout, []string{"GROUP", "CHECK", "STATUS", "DETAILS"}, rows, report.TableOptions{
-			ColorMode: s.EffectiveColorMode(),
+			NoColor: s.NoColor,
 			CellStyle: func(r, c int, cell string) string {
 				switch c {
 				case 0:
@@ -201,15 +176,11 @@ func writeWorkstationText(s *app.State, results []CheckResult, quiet bool) error
 
 // Run executes `dot doctor` and writes text or JSON output.
 func Run(ctx context.Context, s *app.State, opts Options) error {
-	only, err := parseOnlyGroups(opts.Only)
-	if err != nil {
-		return err
-	}
 	home, err := s.ResolveHome()
 	if err != nil {
 		return err
 	}
-	results, err := runDoctor(ctx, s, home, opts.Fix, only)
+	results, err := runDoctor(ctx, s, home)
 	if err != nil {
 		return err
 	}

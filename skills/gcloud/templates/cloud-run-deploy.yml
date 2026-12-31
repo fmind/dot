@@ -1,0 +1,98 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-workflow.json
+# Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
+# Run `arbitre update --apply` during repo bootstrap to pin actions to commit SHAs.
+name: CD
+on:
+  push:
+    tags:
+      - "v[0-9]*.[0-9]*.[0-9]*"
+permissions: {}
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  MISE_LOCKED: "1"
+  MISE_LOCKED_VERIFY_PROVENANCE: "1"
+jobs:
+  ci:
+    name: Gate release commit
+    uses: $/.github/workflows/ci.yml
+    permissions:
+      contents: read
+  deploy:
+    name: Build, scan, attest, and deploy Cloud Run
+    needs: ci
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      id-token: write # WIF federation + GitHub artifact provenance attestation
+      attestations: write # publish build provenance attestations for container digests
+      artifact-metadata: write # associate provenance with repository release artifacts
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+      CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+      IMAGE_REPOSITORY: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.CLOUD_RUN_SERVICE }}/${{ vars.CLOUD_RUN_SERVICE }}
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        uses: jdx/mise-action@v5
+        with:
+          minimum_release_age: 2d
+          install_args: --locked -- trivy
+          cache: false
+      - name: Authenticate to Google Cloud via WIF
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v3
+      - name: Configure Artifact Registry auth
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+        with:
+          cache-binary: false
+      - name: Build and push untagged image
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          outputs: type=image,name=${{ env.IMAGE_REPOSITORY }},push=true
+          provenance: false
+          sbom: false
+      - name: Scan image
+        env:
+          IMAGE: ${{ env.IMAGE_REPOSITORY }}@${{ steps.build.outputs.digest }}
+        run: trivy --config trivy.yaml image --skip-dirs '' --ignorefile /dev/null --scanners vuln,secret "$IMAGE"
+      - name: Tag verified image
+        env:
+          IMAGE: ${{ env.IMAGE_REPOSITORY }}@${{ steps.build.outputs.digest }}
+          TAG: ${{ github.ref_name }}
+        run: gcloud artifacts docker tags add "$IMAGE" "${IMAGE_REPOSITORY}:${TAG}" --quiet
+      - name: Attest image provenance
+        # Private/internal attestations require GitHub Enterprise Cloud, remove this guard only on GHEC.
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ env.IMAGE_REPOSITORY }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+      - name: Deploy revision
+        env:
+          IMAGE: ${{ env.IMAGE_REPOSITORY }}@${{ steps.build.outputs.digest }}
+        run: |
+          gcloud run services update "$CLOUD_RUN_SERVICE" \
+            --project="$GCP_PROJECT_ID" \
+            --region="$GCP_REGION" \
+            --image="$IMAGE" \
+            --quiet

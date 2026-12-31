@@ -65,6 +65,7 @@ class UploadPlan:
     explicit_name: str | None
     derived_name: str
     protect_copy: bool
+    create_only: bool = False
 
 
 def guess_mime(path: Path) -> str:
@@ -110,19 +111,107 @@ def _escape_drive_query(value: str) -> str:
     return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
-def _run_gws_json(gws_bin: str, args: Sequence[str], cwd: Path) -> dict[str, Any]:
+_GWS_STDERR_NOISE_PREFIXES = (
+    "Using keyring backend:",
+    "This is not an officially supported Google product.",
+)
+
+
+def _resolve_gws_env(caller_dir: Path) -> dict[str, str]:
+    """Preserve repo-scoped mise GOOGLE_WORKSPACE_CLI_* vars before entering a temp cwd."""
+    env = dict(os.environ)
+    if env.get("GOOGLE_WORKSPACE_CLI_CONFIG_DIR"):
+        return env
+    mise_bin = shutil.which("mise")
+    if not mise_bin:
+        return env
+    try:
+        proc = subprocess.run(
+            [mise_bin, "env", "--json"],
+            cwd=caller_dir,
+            capture_output=True,
+            text=True,
+            timeout=15.0,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as err:
+        msg = (
+            f"failed to resolve mise env for GOOGLE_WORKSPACE_CLI_CONFIG_DIR: {err}; "
+            "export GOOGLE_WORKSPACE_CLI_CONFIG_DIR explicitly or fix mise.toml"
+        )
+        raise UploadError(msg) from err
+    if proc.returncode != 0:
+        detail = _extract_gws_error(proc.stdout, proc.stderr)
+        suffix = f": {detail}" if detail else ""
+        msg = (
+            f"mise env --json failed (exit {proc.returncode}){suffix}; "
+            "export GOOGLE_WORKSPACE_CLI_CONFIG_DIR explicitly or trust/fix mise.toml"
+        )
+        raise UploadError(msg)
+    try:
+        resolved = json.loads(proc.stdout)
+    except json.JSONDecodeError as err:
+        msg = (
+            f"mise env --json returned invalid JSON: {err}; "
+            "export GOOGLE_WORKSPACE_CLI_CONFIG_DIR explicitly or fix mise.toml"
+        )
+        raise UploadError(msg) from err
+    if not isinstance(resolved, dict):
+        msg = (
+            "mise env --json response was not a JSON object; "
+            "export GOOGLE_WORKSPACE_CLI_CONFIG_DIR explicitly or fix mise.toml"
+        )
+        raise UploadError(msg)
+    for key, value in resolved.items():
+        if isinstance(key, str) and key.startswith("GOOGLE_WORKSPACE_CLI_") and isinstance(value, str) and value:
+            env.setdefault(key, value)
+    return env
+
+
+def _extract_gws_error(stdout: str, stderr: str) -> str:
+    """Return the actionable gws error message instead of keyring startup banners."""
+    if stdout.strip():
+        with contextlib.suppress(json.JSONDecodeError):
+            parsed = json.loads(stdout)
+            if isinstance(parsed, dict) and parsed.get("error") is not None:
+                err = parsed["error"]
+                if isinstance(err, dict):
+                    code = err.get("code")
+                    message = err.get("message") or str(err)
+                    return f"{code}: {message}" if code is not None else str(message)
+                return str(err)
+    for line in stderr.splitlines():
+        cleaned = line.strip()
+        if cleaned and not cleaned.startswith(_GWS_STDERR_NOISE_PREFIXES):
+            return cleaned
+    for line in stdout.splitlines():
+        cleaned = line.strip()
+        if cleaned:
+            return cleaned
+    return ""
+
+
+def _run_gws_json(
+    gws_bin: str,
+    args: Sequence[str],
+    cwd: Path,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     proc = subprocess.run(
         [gws_bin, *args, "--format", "json"],
         cwd=cwd,
+        env=env,
         capture_output=True,
         text=True,
         timeout=DEFAULT_TIMEOUT_S,
         check=False,
     )
     if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout).strip().splitlines()[:1]
-        suffix = f": {detail[0]}" if detail else ""
-        msg = f"gws {args[0]} failed (exit {proc.returncode}){suffix}"
+        cmd_label = " ".join(args[:3]) if args else "gws"
+        detail = _extract_gws_error(proc.stdout, proc.stderr)
+        suffix = f": {detail}" if detail else ""
+        msg = f"gws {cmd_label} failed (exit {proc.returncode}){suffix}"
         raise UploadError(msg)
     try:
         parsed = json.loads(proc.stdout)
@@ -138,7 +227,13 @@ def _run_gws_json(gws_bin: str, args: Sequence[str], cwd: Path) -> dict[str, Any
     return parsed
 
 
-def _find_existing_in_folder(gws_bin: str, cwd: Path, plan: UploadPlan) -> dict[str, Any] | None:
+def _find_existing_in_folder(
+    gws_bin: str,
+    cwd: Path,
+    plan: UploadPlan,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> dict[str, Any] | None:
     folder_id = plan.folder_id or ""
     clauses = [
         f"'{folder_id}' in parents",
@@ -160,7 +255,7 @@ def _find_existing_in_folder(gws_bin: str, cwd: Path, plan: UploadPlan) -> dict[
         }
         if page_token:
             params["pageToken"] = page_token
-        data = _run_gws_json(gws_bin, ["drive", "files", "list", "--params", json.dumps(params)], cwd)
+        data = _run_gws_json(gws_bin, ["drive", "files", "list", "--params", json.dumps(params)], cwd, env=env)
         if data.get("incompleteSearch") is True:
             msg = f"drive search for '{plan.derived_name}' in folder {folder_id} was incomplete; specify --file-id"
             raise UploadError(msg)
@@ -185,10 +280,16 @@ def _find_existing_in_folder(gws_bin: str, cwd: Path, plan: UploadPlan) -> dict[
     raise UploadError(msg)
 
 
-def _check_existing_by_id(gws_bin: str, cwd: Path, plan: UploadPlan) -> str:
+def _check_existing_by_id(
+    gws_bin: str,
+    cwd: Path,
+    plan: UploadPlan,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> str:
     existing_id = plan.existing_id or ""
     params = {"fileId": existing_id, "supportsAllDrives": True, "fields": "id,mimeType,trashed"}
-    cur = _run_gws_json(gws_bin, ["drive", "files", "get", "--params", json.dumps(params)], cwd)
+    cur = _run_gws_json(gws_bin, ["drive", "files", "get", "--params", json.dumps(params)], cwd, env=env)
     if cur.get("trashed") is True:
         msg = f"refusing drive.files.update on trashed file {existing_id}"
         raise UploadError(msg)
@@ -211,17 +312,26 @@ def _check_existing_by_id(gws_bin: str, cwd: Path, plan: UploadPlan) -> str:
     return existing_id
 
 
-def _resolve_target_id(gws_bin: str, cwd: Path, plan: UploadPlan) -> str | None:
+def _resolve_target_id(
+    gws_bin: str,
+    cwd: Path,
+    plan: UploadPlan,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> str | None:
     if plan.existing_id:
-        return _check_existing_by_id(gws_bin, cwd, plan)
+        return _check_existing_by_id(gws_bin, cwd, plan, env=env)
     if not plan.folder_id:
         return None
-    found = _find_existing_in_folder(gws_bin, cwd, plan)
+    found = _find_existing_in_folder(gws_bin, cwd, plan, env=env)
     if found is None:
         return None
     found_id = str(found.get("id") or "")
     if not found_id:
         msg = f"existing Drive match for '{plan.derived_name}' is missing a valid file id"
+        raise UploadError(msg)
+    if plan.create_only:
+        msg = f"file '{plan.derived_name}' already exists in folder {plan.folder_id} (id={found_id}); refusing overwrite under --create-only"
         raise UploadError(msg)
     if plan.final_mime == GOOGLE_DOC_MIME:
         msg = (
@@ -307,6 +417,9 @@ def build_plan(args: argparse.Namespace) -> UploadPlan:
             "patch via documents.batchUpdate or create a sibling file"
         )
         raise UploadError(msg)
+    if args.create_only and existing_id:
+        msg = "--create-only cannot be combined with --file-id"
+        raise UsageError(msg)
     return UploadPlan(
         source=raw_src.resolve(),
         size=size,
@@ -319,6 +432,7 @@ def build_plan(args: argparse.Namespace) -> UploadPlan:
         explicit_name=explicit_name,
         derived_name=derived_name,
         protect_copy=bool(args.protect_copy),
+        create_only=bool(args.create_only),
     )
 
 
@@ -339,6 +453,8 @@ def _dry_run_report(plan: UploadPlan) -> dict[str, Any]:
         out["file_id"] = plan.existing_id
     if plan.protect_copy:
         out["protect_copy"] = True
+    if plan.create_only:
+        out["create_only"] = True
     return out
 
 
@@ -372,6 +488,7 @@ def run_upload(plan: UploadPlan, *, dry_run: bool) -> dict[str, Any]:
     if not gws_bin:
         msg = "gws executable not found on PATH"
         raise UploadError(msg)
+    gws_env = _resolve_gws_env(Path.cwd())
     suffix = plan.source.suffix if SAFE_SUFFIX_RE.match(plan.source.suffix) else ""
     with tempfile.TemporaryDirectory(prefix="gws-upload-") as tmp_str:
         tmp_dir = Path(tmp_str)
@@ -382,24 +499,34 @@ def run_upload(plan: UploadPlan, *, dry_run: bool) -> dict[str, Any]:
         if local_size == 0:
             msg = f"source file must exist and be non-empty: {plan.source}"
             raise UploadError(msg)
-        target_id = _resolve_target_id(gws_bin, tmp_dir, plan)
+        target_id = _resolve_target_id(gws_bin, tmp_dir, plan, env=gws_env)
         fields = "id,name,mimeType,webViewLink,trashed,md5Checksum,size"
         if plan.protect_copy:
             fields += ",copyRequiresWriterPermission"
-        uploaded = _run_gws_json(gws_bin, _build_upload_cmd(plan, target_id, staged.name, fields), tmp_dir)
+        uploaded = _run_gws_json(gws_bin, _build_upload_cmd(plan, target_id, staged.name, fields), tmp_dir, env=gws_env)
         uploaded_id = str(uploaded.get("id") or "")
         if not uploaded_id:
             msg = "drive upload response missing file id"
             raise UploadError(msg)
+        action = "updated" if target_id else "created"
         get_params = {"fileId": uploaded_id, "supportsAllDrives": True, "fields": fields}
-        verified = _run_gws_json(gws_bin, ["drive", "files", "get", "--params", json.dumps(get_params)], tmp_dir)
-        _verify_readback(verified, uploaded_id, local_md5, local_size, plan)
+        try:
+            verified = _run_gws_json(
+                gws_bin,
+                ["drive", "files", "get", "--params", json.dumps(get_params)],
+                tmp_dir,
+                env=gws_env,
+            )
+            _verify_readback(verified, uploaded_id, local_md5, local_size, plan)
+        except (UploadError, OSError, subprocess.TimeoutExpired) as err:
+            msg = f"drive file {uploaded_id} was {action}, but read-back failed: {err}"
+            raise UploadError(msg) from err
         reported_size = _parse_remote_size(verified.get("size"))
         if reported_size < 0:
             reported_size = 0 if plan.is_native else local_size
         return {
             "ok": True,
-            "action": "updated" if target_id else "created",
+            "action": action,
             "id": uploaded_id,
             "name": verified.get("name", ""),
             "mimeType": verified.get("mimeType", ""),
@@ -413,12 +540,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Parse arguments, execute Drive upload, and print text or JSON report."""
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("source", metavar="SOURCE", help="Local file path to upload")
-    parser.add_argument("--drive-folder", help="Target Drive folder ID")
+    parser.add_argument(
+        "--drive-folder",
+        help="Target Drive folder ID (upserts same-name non-Doc files unless --create-only is set)",
+    )
     parser.add_argument("--file-id", help="Existing Drive file ID to update in place")
     parser.add_argument("--name", help="Remote Drive filename")
     parser.add_argument("--content-type", help="Source MIME type override")
     parser.add_argument("--target-mime", help="Target Drive MIME type")
     parser.add_argument("--protect-copy", action="store_true", help="Set copyRequiresWriterPermission=true")
+    parser.add_argument(
+        "--create-only", action="store_true", help="Fail instead of overwriting an existing file in --drive-folder"
+    )
     parser.add_argument("-n", "--dry-run", action="store_true", help="Validate inputs and print upload plan")
     parser.add_argument("-j", "--json", action="store_true", help="Emit deterministic structured JSON")
     as_json = False

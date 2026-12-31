@@ -1,7 +1,7 @@
 # Docs: https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md#automatic-filtering
+*_templ.go
+dist/
 go.sum
 mise.lock
-*_templ.go
 static/vendor/
-dist/
 tmp/

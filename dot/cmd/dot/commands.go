@@ -21,19 +21,19 @@ func configCmd(stateOf stateFactory, onUsage cli.OnUsageErrorFunc) *cli.Command 
 	return &cli.Command{
 		Name:         "config",
 		Usage:        "Show effective workstation settings from ~/.config/dot.yaml and defaults",
-		Description:  "Read-only. Shows effective pull, trust, and privacy settings with file vs default origin. Falls back to built-in defaults when ~/.config/dot.yaml is absent.\n\nExamples: dot config · dot config --json · dot config -c ~/.config/dot.yaml",
-		Flags:        []cli.Flag{configFlag(), jsonFlag()},
+		Description:  "Read-only. Shows effective pull, trust, and privacy settings. Falls back to built-in defaults when ~/.config/dot.yaml is absent.\n\nExamples: dot config · dot config --json · dot config -c ~/.config/dot.yaml",
+		Flags:        []cli.Flag{jsonFlag()},
 		OnUsageError: onUsage,
 		Action: func(_ context.Context, c *cli.Command) error {
+			st := stateOf(c)
 			if err := noArgs(c, ""); err != nil {
 				return err
 			}
-			st := stateOf(c)
 			res, err := st.LoadResult()
 			if err != nil {
 				return err
 			}
-			return config.WriteReport(res, c.Root().Writer, st.Home, st.EffectiveColorMode(), effectiveBool(c, "json"))
+			return config.WriteReport(res, c.Root().Writer, st.Home, st.NoColor, c.Bool("json"))
 		},
 	}
 }
@@ -54,6 +54,7 @@ func contextCmd(stateOf stateFactory, onUsage cli.OnUsageErrorFunc) *cli.Command
 		},
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
+			st := stateOf(c)
 			if c.Args().Len() > 1 {
 				return errs.NewUsage("specify at most one project path")
 			}
@@ -64,7 +65,7 @@ func contextCmd(stateOf stateFactory, onUsage cli.OnUsageErrorFunc) *cli.Command
 				}
 				project = c.Args().First()
 			}
-			return contextbudget.Run(ctx, stateOf(c), contextbudget.Options{
+			return contextbudget.Run(ctx, st, contextbudget.Options{
 				Project: project,
 				Source:  c.String("source"),
 				Check:   c.Bool("check"),
@@ -78,28 +79,17 @@ func contextCmd(stateOf stateFactory, onUsage cli.OnUsageErrorFunc) *cli.Command
 
 func doctorCmd(stateOf stateFactory, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	return &cli.Command{
-		Name:        "doctor",
-		Usage:       "Check secret permissions, chezmoi sync, and agent hygiene",
-		Description: "Read-only unless --fix is set. Runs secrets (0600/0700 + git signing), sync (chezmoi status + skill links), and agents (discovery + global context + trust hygiene) groups. --json emits check outcomes and pass status. Exit 1 on any failed check.\n\nExamples: dot doctor · dot doctor --fix · dot doctor --only secrets,agents · dot doctor -q --json",
-		Flags: []cli.Flag{
-			jsonFlag(),
-			quietFlag(),
-			&cli.BoolFlag{Name: "fix", Usage: "Repair local secret-file permissions"},
-			&cli.StringSliceFlag{Name: "only", Usage: "Limit checks to comma-separated or repeated groups (secrets, sync, agents)"},
-			&cli.DurationFlag{Name: "timeout", Usage: "Per-probe timeout override (e.g. 15s, 1m)"},
-		},
+		Name:         "doctor",
+		Usage:        "Check chezmoi sync, Git SSH signing, and agent hygiene",
+		Description:  "Read-only. Runs sync (chezmoi status, skill links, and Git SSH signing) and agents (discovery, global context, and trust hygiene) checks. --json emits check outcomes and pass status. Exit 1 on any failed check.\n\nExamples: dot doctor · dot doctor -q --json",
+		Flags:        []cli.Flag{jsonFlag(), quietFlag()},
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
+			st := stateOf(c)
 			if err := noArgs(c, ""); err != nil {
 				return err
 			}
-			st := stateOf(c)
-			if err := applyTimeout(c, st); err != nil {
-				return err
-			}
 			return doctor.Run(ctx, st, doctor.Options{
-				Fix:    c.Bool("fix"),
-				Only:   c.StringSlice("only"),
 				AsJSON: c.Bool("json"),
 				Quiet:  c.Bool("quiet"),
 			})
@@ -112,16 +102,16 @@ func privacyCmd(stateOf stateFactory, onUsage cli.OnUsageErrorFunc) *cli.Command
 		Name:        "privacy",
 		Usage:       "Scan directories and Git history for unapproved emails, SSH comments, and local tokens",
 		ArgsUsage:   "[PATH...]",
-		Description: "Read-only. --json emits scanned targets and findings. Reads untracked ~/.config/dot.yaml, ~/.config/dot.*.yaml, and ~/.config/git/config.* to catch private identifiers.\n\nExamples: dot privacy · dot privacy --staged -q · dot privacy ~/fmind/www --json",
+		Description: "Read-only. --json emits scanned targets and findings. Checks unapproved emails, SSH key comments, hostname, unapproved Git config emails, and privacy.deny_tokens from ~/.config/dot.yaml.\n\nExamples: dot privacy · dot privacy --staged -q · dot privacy ~/fmind/www --json",
 		Flags: []cli.Flag{
-			configFlag(),
 			&cli.BoolFlag{Name: "staged", Usage: "Scan staged Git index blobs instead of working-tree files"},
 			jsonFlag(),
 			quietFlag(),
 		},
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
-			return privacy.Run(ctx, stateOf(c), privacy.Options{
+			st := stateOf(c)
+			return privacy.Run(ctx, st, privacy.Options{
 				Paths:  c.Args().Slice(),
 				Staged: c.Bool("staged"),
 				AsJSON: c.Bool("json"),
@@ -138,18 +128,13 @@ func pullCmd(stateOf stateFactory, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		ArgsUsage:   "[PATH...]",
 		Description: "Mutating (fast-forward only) unless --dry-run is set. Skips dirty worktrees and branches without an upstream; exits 1 on failure or divergence. --json emits pull outcomes (-q keeps actionable repositories).\n\nExamples: dot pull · dot pull --dry-run -q · dot pull --json ~/fmind/dot",
 		Flags: []cli.Flag{
-			configFlag(),
 			dryRunFlag("Preview pending fast-forwards using cached refs without fetching or merging"),
-			&cli.DurationFlag{Name: "timeout", Usage: "Per-repository Git timeout override (e.g. 30s, 2m)"},
 			jsonFlag(),
 			quietFlag(),
 		},
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
 			st := stateOf(c)
-			if err := applyTimeout(c, st); err != nil {
-				return err
-			}
 			return repo.RunPull(ctx, st, repo.PullOptions{
 				Paths:  c.Args().Slice(),
 				DryRun: c.Bool("dry-run"),
@@ -167,18 +152,13 @@ func statusCmd(stateOf stateFactory, onUsage cli.OnUsageErrorFunc) *cli.Command 
 		ArgsUsage:   "[PATH...]",
 		Description: "Read-only (cached refs unless --fetch refreshes remotes). --json emits repository status records. Exits 1 when any repository cannot be inspected.\n\nExamples: dot status -q · dot status --fetch --json",
 		Flags: []cli.Flag{
-			configFlag(),
 			jsonFlag(),
 			quietFlag(),
 			&cli.BoolFlag{Name: "fetch", Aliases: []string{"f"}, Usage: "Fetch remotes first so ahead/behind are current"},
-			&cli.DurationFlag{Name: "timeout", Usage: "Per-repository Git timeout override (e.g. 15s, 1m)"},
 		},
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
 			st := stateOf(c)
-			if err := applyTimeout(c, st); err != nil {
-				return err
-			}
 			return repo.RunStatus(ctx, st, repo.StatusOptions{
 				Paths:  c.Args().Slice(),
 				AsJSON: c.Bool("json"),
@@ -192,18 +172,18 @@ func statusCmd(stateOf stateFactory, onUsage cli.OnUsageErrorFunc) *cli.Command 
 func trustCmd(stateOf stateFactory, onUsage cli.OnUsageErrorFunc) *cli.Command {
 	return &cli.Command{
 		Name:        "trust",
-		Usage:       "Pre-accept, check, list, or prune folder trust in agy, copilot, and pi",
+		Usage:       "Pre-accept, list, or prune folder trust in agy, copilot, and pi",
 		ArgsUsage:   "[PATH...|all]",
-		Description: "Updates local Antigravity, Copilot, and Pi trust settings unless --dry-run or a read-only subcommand (check, list) is used. 'all' trusts configured repositories.\n\nExamples: dot trust . · dot trust --dry-run all · dot trust check . · dot trust list · dot trust prune --dry-run",
+		Description: "Updates local Antigravity, Copilot, and Pi trust settings unless --dry-run or a read-only subcommand (list) is used. 'all' trusts configured repositories.\n\nExamples: dot trust . · dot trust --dry-run all · dot trust list · dot trust prune --dry-run",
 		Flags: []cli.Flag{
-			localConfigFlag(),
-			localDryRunFlag("Preview trust updates without writing"),
+			dryRunFlag("Preview trust updates without writing"),
 			jsonFlag(),
 			quietFlag(),
 		},
 		OnUsageError: onUsage,
 		Action: func(ctx context.Context, c *cli.Command) error {
-			return trust.RunApply(ctx, stateOf(c), trust.ApplyOptions{
+			st := stateOf(c)
+			return trust.RunApply(ctx, st, trust.ApplyOptions{
 				Targets: c.Args().Slice(),
 				DryRun:  c.Bool("dry-run"),
 				AsJSON:  c.Bool("json"),
@@ -212,34 +192,19 @@ func trustCmd(stateOf stateFactory, onUsage cli.OnUsageErrorFunc) *cli.Command {
 		},
 		Commands: []*cli.Command{
 			{
-				Name:         "check",
-				Usage:        "Exit 1 unless every target is trusted across all installed harnesses",
-				ArgsUsage:    "[PATH...]",
-				Description:  "Read-only. Verifies target folders across installed harnesses. 'all' is not supported.\n\nExamples: dot trust check . · dot trust check --json ~/fmind/dot",
-				Flags:        []cli.Flag{configFlag(), jsonFlag(), quietFlag()},
-				OnUsageError: onUsage,
-				Action: func(ctx context.Context, c *cli.Command) error {
-					return trust.RunCheck(ctx, stateOf(c), trust.CheckOptions{
-						Targets: c.Args().Slice(),
-						AsJSON:  effectiveBool(c, "json"),
-						Quiet:   effectiveBool(c, "quiet"),
-					})
-				},
-			},
-			{
 				Name:         "list",
 				Aliases:      []string{"ls"},
 				Usage:        "List existing harness trust entries",
 				Description:  "Read-only. Flags stale, temp, and forbidden entries; exits 1 on forbidden entries. Alias: ls.\n\nExamples: dot trust list · dot trust ls --json · dot trust list -q",
-				Flags:        []cli.Flag{jsonFlag(), quietFlag()},
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
+					st := stateOf(c)
 					if err := noArgs(c, "usage: dot trust list [-j|--json] [-q|--quiet]"); err != nil {
 						return err
 					}
-					return trust.RunList(stateOf(c), trust.ListOptions{
-						AsJSON: effectiveBool(c, "json"),
-						Quiet:  effectiveBool(c, "quiet"),
+					return trust.RunList(st, trust.ListOptions{
+						AsJSON: c.Bool("json"),
+						Quiet:  c.Bool("quiet"),
 					})
 				},
 			},
@@ -247,16 +212,16 @@ func trustCmd(stateOf stateFactory, onUsage cli.OnUsageErrorFunc) *cli.Command {
 				Name:         "prune",
 				Usage:        "Remove stale, temp, and forbidden trust entries across harnesses",
 				Description:  "Removes stale, temp, and forbidden entries (--dry-run previews).\n\nExamples: dot trust prune --dry-run · dot trust prune --json",
-				Flags:        []cli.Flag{dryRunFlag("Preview trust entries that would be pruned without writing"), jsonFlag(), quietFlag()},
 				OnUsageError: onUsage,
 				Action: func(_ context.Context, c *cli.Command) error {
+					st := stateOf(c)
 					if err := noArgs(c, "usage: dot trust prune [-n|--dry-run] [-j|--json] [-q|--quiet]"); err != nil {
 						return err
 					}
-					return trust.RunPrune(stateOf(c), trust.PruneOptions{
+					return trust.RunPrune(st, trust.PruneOptions{
 						DryRun: c.Bool("dry-run"),
-						AsJSON: effectiveBool(c, "json"),
-						Quiet:  effectiveBool(c, "quiet"),
+						AsJSON: c.Bool("json"),
+						Quiet:  c.Bool("quiet"),
 					})
 				},
 			},

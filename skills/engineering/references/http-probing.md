@@ -9,13 +9,13 @@ Run read-only HTTP probes with `xh`, repeatable checks with `hurl`, DNS checks w
 
 State-changing calls or load tests against non-local targets require explicit approval.
 
-## HTTP Probing (`xh` and `hurl`)
+## HTTP probing (`xh` and `hurl`)
 
 - **Bound `xh` reads**: Pass `--ignore-stdin` (non-TTY `xh` otherwise hangs ~300 s) and `--ignore-netrc` (blocks ambient `~/.netrc`).
 - **Explicit `xh` output**: Pass `--print=h` or `--print=hb` because piped `xh` omits headers.
 - **Check redirects**: Inspect `Location` before `--follow` because it can leak credentials cross-origin.
 - **Check pipe status**: Inspect `${PIPESTATUS[0]}` or `$pipestatus[1]` when piping to `head`.
-- **Repeatable suites (`hurl`)**: Pin `hurl` per project (`mise use --pin hurl`), validate via `hurlfmt --check`, and bound with `--max-time`.
+- **Repeatable suites (`hurl`)**: Lock `hurl` in project `mise.toml` (`mise lock && mise install`), validate via `hurlfmt --check`, and bound with `--max-time`.
 - **`hurl` secrets**: Pass secrets via `HURL_SECRET_<name>`, never `--variable`.
 - **Multi-hop deadlines**: `xh`'s `--timeout` covers one request, while `hurl` uses `--max-time` (never `--location-trusted`).
 
@@ -27,6 +27,7 @@ printf 'GET http://127.0.0.1:8080/health\nHTTP 200\n[Asserts]\njsonpath "$.statu
 
 ## Benchmarking (`hyperfine` and `oha`)
 
+- **Ephemeral or project-pinned**: `hyperfine` and `oha` are not installed globally, so run them via `mise x hyperfine -- ...` / `mise x oha -- ...` or pin per project when recurring.
 - **Statistical discipline**: Measure against a same-session baseline with at least 3 warmups and 10 runs (or 30 s HTTP load).
 - **Cold vs steady state**: Measure cold starts and steady-state latency separately.
 - **`hyperfine` shell-less default**: Pass `-S` or `--shell=bash` for pipes, globs, or `$VAR`, and use `--env NAME=value` instead of inline env prefixes.
@@ -37,7 +38,7 @@ hyperfine --warmup 3 --runs 10 'old-cmd' 'new-cmd'
 oha --no-tui -z 30s -c 50 -q 100 --latency-correction --output-format json -o oha.json http://127.0.0.1:8080/health
 ```
 
-## DNS Probing (`doggo`)
+## DNS probing (`doggo`)
 
 - **Structured, bounded reads**: Pass `-J` (`--json`), `--timeout 5s`, and `--color=false` for parseable DNS checks, using `-A` (`--authoritative`) or `--trace` to verify delegation.
 - **Encrypted resolvers**: Query explicit DoH (`@https://dns.google/dns-query`) or DoT (`@tls://1.1.1.1`) endpoints to bypass stale local caches.
@@ -49,7 +50,7 @@ doggo example.com TXT @https://dns.google/dns-query -J --timeout 5s --color=fals
 doggo example.com MX --authoritative --timeout 5s -J --color=false
 ```
 
-## Stuck Ports & Process Origin (`witr`)
+## Stuck ports & process origin (`witr`)
 
 - Use `witr --json` to trace a port, process, container, or file back to what started it instead of chaining `ps`, `lsof`, and `docker ps`.
 - Treat exit code `1` as found with warnings (exit `>= 2` indicates failure or not found).

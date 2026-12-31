@@ -15,7 +15,7 @@ Use [write/slides](../../write/references/slides.md) for 16:9 decks.
 
 - Copy `~/.agents/themes/typst/fmind.typ` beside your `.typ` source so builds stay offline without dotfiles (pass `palette: (primary: rgb(...))` to override tokens).
 - Compose with the native diagram helpers exported by `~/.agents/themes/typst/fmind.typ` (see the file for the full helper catalog).
-- Target ~680 to 720pt width for READMEs and docs, or <= 440pt for Google Docs per [write/doc](../../write/references/doc/GUIDE.md).
+- Target ~680 to 720pt width for READMEs and docs, or <= 440pt for Google Docs per [write/doc](../../write/references/doc.md).
 
 ```typst
 #import "fmind.typ": *
@@ -52,6 +52,6 @@ typst compile --format png --ppi 192 docs/assets/concept.typ docs/assets/concept
 
 - **No `@preview/...` packages**: Universe packages (`fletcher`, `cetz`) trigger cold-cache fetches, whereas stdlib layout stays offline and compact.
 - **Avoid root `width: 100%` on `width: auto` pages**: `100%` of `auto` collapses to `0pt`, so use explicit `grid(columns: (...))` or `box(width: ...)` widths.
-- **Fonts and warnings**: Pass `--font-path` under `--ignore-system-fonts` or overridden `HOME`.
-- Treat any stderr warning (`unknown font family`, unescaped `*`) as failure.
+- **Explicit font paths**: Pass `--font-path` under `--ignore-system-fonts` or overridden `HOME`.
+- **Fail on stderr warnings**: Treat any stderr warning (`unknown font family`, unescaped `*`) as failure.
 - **Smart quotes in mockups**: Set `#set smartquote(enabled: false)` whenever rendering literal JSON or CLI commands so `"` stays straight.

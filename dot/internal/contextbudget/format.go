@@ -13,59 +13,38 @@ import (
 
 func writeContextOutput(s *app.State, rep Report, home string, opts Options) error {
 	if opts.AsJSON {
-		if opts.Quiet {
-			return report.WriteJSON(s.Stdout, struct {
-				Passed             bool                    `json:"passed"`
-				Budgets            map[string]BudgetStatus `json:"budgets"`
-				SubagentBudgets    map[string]BudgetStatus `json:"subagent_budgets"`
-				Duplicates         []DuplicateItem         `json:"duplicates,omitempty"`
-				DuplicateSubagents []DuplicateItem         `json:"duplicate_subagents,omitempty"`
-				Warnings           []string                `json:"warnings,omitempty"`
-			}{
-				Passed:             rep.Passed,
-				Budgets:            rep.Budgets,
-				SubagentBudgets:    rep.SubagentBudgets,
-				Duplicates:         rep.Duplicates,
-				DuplicateSubagents: rep.DuplicateSubagents,
-				Warnings:           rep.Warnings,
-			})
-		}
 		if !opts.Details {
 			rep.Entries = nil
 		}
 		return report.WriteJSON(s.Stdout, rep)
 	}
-	if opts.Check && opts.Quiet && rep.Passed {
+	if opts.Quiet && rep.Passed {
 		return nil
-	}
-	colorMode := s.EffectiveColorMode()
-	if (opts.Check || opts.Quiet) && rep.Passed && !opts.Details {
-		return writePassLine(s.Stdout, rep, opts.Quiet, colorMode)
 	}
 	if opts.Quiet && !rep.Passed {
 		return writeCheckErrors(s.Stdout, rep)
 	}
-	return printReport(s.Stdout, rep, home, opts.Details, colorMode)
+	return printReport(s.Stdout, rep, home, opts.Details, s.NoColor)
 }
 
-func printReport(w io.Writer, rep Report, home string, details bool, colorMode report.ColorMode) error {
+func printReport(w io.Writer, rep Report, home string, details, noColor bool) error {
 	scopes := []string{"global", "local", "combined"}
-	if err := writeBudgetSummaryTable(w, rep, scopes, colorMode); err != nil {
+	if err := writeBudgetSummaryTable(w, rep, scopes, noColor); err != nil {
 		return err
 	}
-	if err := writeDuplicateSections(w, rep, home, report.UseColorMode(w, colorMode)); err != nil {
+	if err := writeDuplicateSections(w, rep, home, report.UseColor(w, noColor)); err != nil {
 		return err
 	}
 	if details {
-		return writeTopOffenders(w, rep, 0, colorMode)
+		return writeTopOffenders(w, rep, 0, noColor)
 	}
 	if !rep.Passed {
-		return writeTopOffenders(w, rep, 5, colorMode)
+		return writeTopOffenders(w, rep, 5, noColor)
 	}
 	return nil
 }
 
-func writeBudgetSummaryTable(w io.Writer, rep Report, scopes []string, colorMode report.ColorMode) error {
+func writeBudgetSummaryTable(w io.Writer, rep Report, scopes []string, noColor bool) error {
 	rows := make([][]string, 0, len(scopes))
 	for _, sc := range scopes {
 		t := rep.Totals[sc]
@@ -91,16 +70,20 @@ func writeBudgetSummaryTable(w io.Writer, rep Report, scopes []string, colorMode
 			st,
 		})
 	}
+	primary := map[string]primaryAgentsStats{
+		"global": primaryAgentsFor(rep.Entries, rep.Roots["global"].Agents),
+		"local":  primaryAgentsFor(rep.Entries, rep.Roots["local"].Agents),
+	}
 	return report.WriteTable(w, []string{"SCOPE", "AGENTS", "SKILLS", "CONTEXT", "LEFT", "SUBAGENTS", "SUBLEFT", "STARTUP", "STATUS"}, rows, report.TableOptions{
 		RightCols: []int{1, 2, 3, 4, 5, 6, 7},
-		ColorMode: colorMode,
+		NoColor:   noColor,
 		CellStyle: func(r, c int, cell string) string {
-			return summaryCellStyle(rep, rows[r][0], c, cell)
+			return summaryCellStyle(primary, rows[r][0], c, cell)
 		},
 	})
 }
 
-func summaryCellStyle(rep Report, scope string, col int, cell string) string {
+func summaryCellStyle(primary map[string]primaryAgentsStats, scope string, col int, cell string) string {
 	if cell == "-" {
 		return "dim"
 	}
@@ -108,10 +91,11 @@ func summaryCellStyle(rep Report, scope string, col int, cell string) string {
 		return "bold"
 	}
 	if col == 1 {
-		if scope == "global" && rep.Totals[scope].AgentsEstimatedTokens > GlobalAgentsWarnTokens {
+		p := primary[scope]
+		if scope == "global" && p.estimatedTokens > GlobalAgentsWarnTokens {
 			return "warn"
 		}
-		if scope == "local" && (rep.Totals[scope].AgentsEstimatedTokens > LocalAgentsWarnTokens || rep.Totals[scope].AgentsLines > LocalAgentsWarnLines) {
+		if scope == "local" && (p.estimatedTokens > LocalAgentsWarnTokens || p.lines > LocalAgentsWarnLines) {
 			return "warn"
 		}
 	}
@@ -127,46 +111,35 @@ func summaryCellStyle(rep Report, scope string, col int, cell string) string {
 	return ""
 }
 
-func writeDuplicateList(w io.Writer, title string, items []DuplicateItem, guidance, home string, color bool) error {
+func writeDuplicateList(b *strings.Builder, title string, items []DuplicateItem, guidance, home string, color bool) {
 	if len(items) == 0 {
-		return nil
+		return
 	}
-	if _, err := io.WriteString(w, "\n"+report.Style(title, "fail", color)+"\n"); err != nil {
-		return err
-	}
+	b.WriteString("\n" + report.Style(title, "fail", color) + "\n")
 	for _, item := range items {
-		if _, err := io.WriteString(w, "  "+report.Style(report.SanitizeText(item.Name), "bold", color)+"\n"); err != nil {
-			return err
-		}
+		b.WriteString("  " + report.Style(report.SanitizeText(item.Name), "bold", color) + "\n")
 		for _, p := range item.Paths {
-			if _, err := io.WriteString(w, "    "+report.SanitizeText(report.DisplayPathInHome(p, home))+"\n"); err != nil {
-				return err
-			}
+			b.WriteString("    " + report.SanitizeText(report.DisplayPathInHome(p, home)) + "\n")
 		}
 	}
-	_, err := io.WriteString(w, guidance+"\n")
-	return err
+	b.WriteString(guidance + "\n")
 }
 
 func writeDuplicateSections(w io.Writer, rep Report, home string, color bool) error {
-	if err := writeDuplicateList(w, "Duplicate skill names (FAIL)", rep.Duplicates, DuplicateGuidance, home, color); err != nil {
-		return err
-	}
-	if err := writeDuplicateList(w, "Duplicate subagent names (FAIL)", rep.DuplicateSubagents, DuplicateSubagentGuidance, home, color); err != nil {
-		return err
-	}
-	if len(rep.Warnings) == 0 {
-		return nil
-	}
-	if _, err := io.WriteString(w, "\n"+report.Style("Warnings (non-blocking)", "warn", color)+"\n"); err != nil {
-		return err
-	}
-	for _, warn := range rep.Warnings {
-		if _, err := io.WriteString(w, "  "+report.SanitizeText(warn)+"\n"); err != nil {
-			return err
+	var b strings.Builder
+	writeDuplicateList(&b, "Duplicate skill names (FAIL)", rep.Duplicates, DuplicateGuidance, home, color)
+	writeDuplicateList(&b, "Duplicate subagent names (FAIL)", rep.DuplicateSubagents, DuplicateSubagentGuidance, home, color)
+	if len(rep.Warnings) > 0 {
+		b.WriteString("\n" + report.Style("Warnings (non-blocking)", "warn", color) + "\n")
+		for _, warn := range rep.Warnings {
+			b.WriteString("  " + report.SanitizeText(warn) + "\n")
 		}
 	}
-	return nil
+	if b.Len() == 0 {
+		return nil
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
 }
 
 func startupChars(e Entry) int {
@@ -213,7 +186,7 @@ func topDiscoveryEntries(rep Report, scope, kind string, limit int) []Entry {
 	return items
 }
 
-func writeTopOffenders(w io.Writer, rep Report, limit int, colorMode report.ColorMode) error {
+func writeTopOffenders(w io.Writer, rep Report, limit int, noColor bool) error {
 	items := topDiscoveryEntries(rep, "", "", limit)
 	if len(items) == 0 {
 		return nil
@@ -233,7 +206,7 @@ func writeTopOffenders(w io.Writer, rep Report, limit int, colorMode report.Colo
 	}
 	return report.WriteTable(w, []string{"SCOPE", "KIND", "NAME", "DISC_TOK", "BODY_TOK"}, rows, report.TableOptions{
 		RightCols: []int{3, 4},
-		ColorMode: colorMode,
+		NoColor:   noColor,
 		CellStyle: func(_, c int, _ string) string {
 			if c == 2 {
 				return "bold"
@@ -246,32 +219,24 @@ func writeTopOffenders(w io.Writer, rep Report, limit int, colorMode report.Colo
 	})
 }
 
-func writeBudgetFailures(w io.Writer, rep Report, sc, kind, hint string, b BudgetStatus) error {
-	if b.Passed {
-		return nil
+func appendBudgetFailures(b *strings.Builder, rep Report, sc, kind, hint string, st BudgetStatus) {
+	if st.Passed {
+		return
 	}
-	if _, err := fmt.Fprintf(w, "%s %s budget exceeded: %s >= %s estimated tokens; %s\n",
-		capitalize(sc), kind, report.FormatInt(b.EstimatedTokens), report.FormatInt(b.LimitExclusive), hint); err != nil {
-		return err
-	}
+	fmt.Fprintf(b, "%s %s budget exceeded: %s >= %s estimated tokens; %s\n",
+		capitalize(sc), kind, report.FormatInt(st.EstimatedTokens), report.FormatInt(st.LimitExclusive), hint)
 	for _, e := range topDiscoveryEntries(rep, sc, kind, 5) {
-		if _, err := fmt.Fprintf(w, "  top %s %s: %s discovery tokens\n", e.Kind, report.SanitizeText(e.Name), report.FormatInt(startupTokens(e))); err != nil {
-			return err
-		}
+		fmt.Fprintf(b, "  top %s %s: %s discovery tokens\n", e.Kind, report.SanitizeText(e.Name), report.FormatInt(startupTokens(e)))
 	}
-	return nil
 }
 
 func writeCheckErrors(w io.Writer, rep Report) error {
+	var b strings.Builder
 	for _, sc := range []string{"global", "local"} {
-		if err := writeBudgetFailures(w, rep, sc, "context", "trim AGENTS.md or skill descriptions.", rep.Budgets[sc]); err != nil {
-			return err
-		}
+		appendBudgetFailures(&b, rep, sc, "context", "trim AGENTS.md or skill descriptions.", rep.Budgets[sc])
 	}
 	for _, sc := range []string{"global", "local"} {
-		if err := writeBudgetFailures(w, rep, sc, "subagent", "trim subagent descriptions.", rep.SubagentBudgets[sc]); err != nil {
-			return err
-		}
+		appendBudgetFailures(&b, rep, sc, "subagent", "trim subagent descriptions.", rep.SubagentBudgets[sc])
 	}
 	for _, sec := range []struct {
 		label    string
@@ -288,11 +253,10 @@ func writeCheckErrors(w io.Writer, rep Report) error {
 		for i, item := range sec.items {
 			names[i] = report.SanitizeText(item.Name)
 		}
-		if _, err := fmt.Fprintf(w, "Duplicate %s names: %s. %s\n", sec.label, strings.Join(names, ", "), sec.guidance); err != nil {
-			return err
-		}
+		fmt.Fprintf(&b, "Duplicate %s names: %s. %s\n", sec.label, strings.Join(names, ", "), sec.guidance)
 	}
-	return nil
+	_, err := io.WriteString(w, b.String())
+	return err
 }
 
 func capitalize(s string) string {
@@ -300,39 +264,4 @@ func capitalize(s string) string {
 		return s
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
-}
-
-func writePassLine(w io.Writer, rep Report, quiet bool, colorMode report.ColorMode) error {
-	ctxParts := []string{
-		"global " + report.FormatInt(rep.Budgets["global"].EstimatedTokens),
-		"local " + report.FormatInt(rep.Budgets["local"].EstimatedTokens),
-	}
-	subParts := []string{
-		"global " + report.FormatInt(rep.SubagentBudgets["global"].EstimatedTokens),
-		"local " + report.FormatInt(rep.SubagentBudgets["local"].EstimatedTokens),
-	}
-	color := report.UseColorMode(w, colorMode)
-	warnSuffix := ""
-	if len(rep.Warnings) > 0 && !quiet {
-		var parts []string
-		if g := rep.Totals["global"].AgentsEstimatedTokens; g > GlobalAgentsWarnTokens {
-			parts = append(parts, fmt.Sprintf("global AGENTS.md %s > %s", report.FormatInt(g), report.FormatInt(GlobalAgentsWarnTokens)))
-		}
-		if l := rep.Totals["local"].AgentsEstimatedTokens; l > LocalAgentsWarnTokens {
-			parts = append(parts, fmt.Sprintf("local AGENTS.md %s > %s", report.FormatInt(l), report.FormatInt(LocalAgentsWarnTokens)))
-		}
-		if ll := rep.Totals["local"].AgentsLines; ll > LocalAgentsWarnLines {
-			parts = append(parts, fmt.Sprintf("local AGENTS.md %s > %s lines", report.FormatInt(ll), report.FormatInt(LocalAgentsWarnLines)))
-		}
-		if len(parts) > 0 {
-			warnSuffix = "; " + report.Style("WARN", "warn", color) + " " + strings.Join(parts, ", ")
-		}
-	}
-	_, err := fmt.Fprintf(w, "%s context < %s (%s); subagents < %s (%s)%s\n",
-		report.Style("PASS", "pass", color),
-		report.FormatInt(ContextTokenLimit), strings.Join(ctxParts, ", "),
-		report.FormatInt(SubagentTokenLimit), strings.Join(subParts, ", "),
-		warnSuffix,
-	)
-	return err
 }

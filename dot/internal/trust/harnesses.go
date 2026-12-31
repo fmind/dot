@@ -5,30 +5,31 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
+	"syscall"
+	"unicode/utf8"
 
 	"github.com/fmind/dot/dot/internal/fsx"
-	"github.com/fmind/dot/dot/internal/jsonc"
 )
 
-var copilotCommentRe = regexp.MustCompile(`^\s*//`)
+const maxTrustFileBytes = 4 << 20
 
 // harnessStore describes one agent harness's folder trust file format and operations.
 type harnessStore struct {
-	name          string
-	rel           string
-	arrayKey      string // non-empty for JSON/JSONC array harnesses; empty for Pi map[path]bool
-	allowComments bool
-	mode          os.FileMode
+	name        string
+	rel         string
+	arrayKey    string // non-empty for JSON array harnesses; empty for Pi map[path]bool
+	allowHeader bool
+	mode        os.FileMode
 }
 
 var allHarnessStores = []harnessStore{
 	{name: "agy", rel: agySettingsRel, arrayKey: "trustedWorkspaces"},
-	{name: "copilot", rel: copilotConfigRel, arrayKey: "trustedFolders", allowComments: true},
+	{name: "copilot", rel: copilotConfigRel, arrayKey: "trustedFolders", allowHeader: true},
 	{name: "pi", rel: piTrustRel, mode: 0o600},
 }
 
@@ -36,19 +37,112 @@ func (h harnessStore) filePath(home string) string {
 	return filepath.Join(home, h.rel)
 }
 
-func (h harnessStore) format() jsonc.Format {
-	if h.allowComments {
-		return jsonc.FormatJSONC
+// splitLeadingComments separates leading // header lines (such as Copilot CLI's
+// ~/.copilot/config.json banner) from the JSON body so stdlib json/v2 can parse it.
+func splitLeadingComments(text string) (header, body string) {
+	rest := text
+	hasComment := false
+	for rest != "" {
+		line, after, hasNL := strings.Cut(rest, "\n")
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "//") {
+			hasComment = true
+		} else if trimmed != "" {
+			break
+		}
+		if !hasNL {
+			rest = ""
+			break
+		}
+		rest = after
 	}
-	return jsonc.FormatJSON
+	if !hasComment {
+		return "", text
+	}
+	header = text[:len(text)-len(rest)]
+	if !strings.HasSuffix(header, "\n") {
+		header += "\n"
+	}
+	return header, rest
+}
+
+func (h harnessStore) parseRaw(raw, label string) (string, map[string]jsontext.Value, error) {
+	var header string
+	if h.allowHeader {
+		header, raw = splitLeadingComments(raw)
+	}
+	data, err := parseJSONObject(raw, label)
+	return header, data, err
+}
+
+func parseJSONObject(text, label string) (map[string]jsontext.Value, error) {
+	if strings.TrimSpace(text) == "" {
+		return map[string]jsontext.Value{}, nil
+	}
+	val := jsontext.Value(text)
+	if err := val.Compact(jsontext.ReorderRawObjects(true)); err != nil {
+		return nil, fmt.Errorf("%s: invalid JSON: %w", label, err)
+	}
+	if val.Kind() != '{' {
+		return nil, errors.New(label + ": existing configuration must be an object")
+	}
+	var obj map[string]jsontext.Value
+	if err := json.Unmarshal(val, &obj); err != nil {
+		return nil, fmt.Errorf("%s: invalid JSON: %w", label, err)
+	}
+	for k, v := range obj {
+		obj[k] = slices.Clone(v)
+	}
+	return obj, nil
+}
+
+func formatJSONObject(obj map[string]jsontext.Value) (string, error) {
+	raw, err := json.Marshal(obj, json.Deterministic(true), jsontext.ReorderRawObjects(true), jsontext.WithIndent("  "))
+	if err != nil {
+		return "", fmt.Errorf("format json object: %w", err)
+	}
+	return string(raw) + "\n", nil
+}
+
+func rejectSymlinkSegments(root *os.Root, rel, label string) error {
+	var cur string
+	for part := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
+		if part == "" || part == "." {
+			continue
+		}
+		if cur == "" {
+			cur = part
+		} else {
+			cur += "/" + part
+		}
+		info, err := root.Lstat(filepath.FromSlash(cur))
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("refusing symlinked %s: %s (%w)", label, cur, fsx.ErrSymlink)
+		}
+	}
+	return nil
 }
 
 func (h harnessStore) installed(home string) (bool, error) {
-	dir := filepath.Dir(h.filePath(home))
-	if err := fsx.RejectSymlinkPath(dir, home, "harness directory"); err != nil {
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
 		return false, err
 	}
-	info, err := os.Stat(dir)
+	defer func() { _ = root.Close() }()
+	dirRel := filepath.Dir(h.rel)
+	if err := rejectSymlinkSegments(root, dirRel, "harness directory"); err != nil {
+		return false, err
+	}
+	info, err := root.Stat(dirRel)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
@@ -60,11 +154,11 @@ func (h harnessStore) installed(home string) (bool, error) {
 
 func (h harnessStore) readEntries(home string) ([]string, error) {
 	p := h.filePath(home)
-	raw, err := readTrustText(p)
+	raw, err := readTrustText(home, h.rel)
 	if err != nil || strings.TrimSpace(raw) == "" {
 		return nil, err
 	}
-	data, err := jsonc.ParseObject(raw, p, h.format())
+	_, data, err := h.parseRaw(raw, p)
 	if err != nil {
 		return nil, err
 	}
@@ -101,15 +195,11 @@ func (h harnessStore) readEntries(home string) ([]string, error) {
 
 func (h harnessStore) planAdd(home string, folders []string) ([]string, *plannedTrustWrite, error) {
 	p := h.filePath(home)
-	raw, err := readTrustText(p)
+	raw, err := readTrustText(home, h.rel)
 	if err != nil {
 		return nil, nil, err
 	}
-	header := ""
-	if h.allowComments {
-		header = splitCopilotHeader(raw)
-	}
-	data, err := jsonc.ParseObject(raw, p, h.format())
+	header, data, err := h.parseRaw(raw, p)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -126,7 +216,9 @@ func (h harnessStore) planAdd(home string, folders []string) ([]string, *planned
 		}
 		var changed []string
 		for _, f := range folders {
-			if _, ok := trusted[fsx.EvalReal(f)]; !ok {
+			realF := fsx.EvalReal(f)
+			if _, ok := trusted[realF]; !ok {
+				trusted[realF] = struct{}{}
 				changed = append(changed, f)
 			}
 		}
@@ -136,11 +228,11 @@ func (h harnessStore) planAdd(home string, folders []string) ([]string, *planned
 		for _, f := range changed {
 			data[f] = jsontext.Value("true")
 		}
-		rendered, err := jsonc.FormatObject(data)
+		rendered, err := formatJSONObject(data)
 		if err != nil {
 			return nil, nil, err
 		}
-		return changed, &plannedTrustWrite{target: p, text: rendered, mode: h.mode, hasMode: h.mode != 0}, nil
+		return changed, &plannedTrustWrite{rel: h.rel, text: header + rendered, mode: h.mode, hasMode: h.mode != 0}, nil
 	}
 	trusted, err := decodeTrustedArray(p, h.arrayKey, data)
 	if err != nil {
@@ -149,7 +241,9 @@ func (h harnessStore) planAdd(home string, folders []string) ([]string, *planned
 	existing := resolvedAbsSet(trusted)
 	var changed []string
 	for _, f := range folders {
-		if _, ok := existing[fsx.EvalReal(f)]; !ok {
+		realF := fsx.EvalReal(f)
+		if _, ok := existing[realF]; !ok {
+			existing[realF] = struct{}{}
 			changed = append(changed, f)
 		}
 	}
@@ -168,24 +262,20 @@ func (h harnessStore) planAdd(home string, folders []string) ([]string, *planned
 		return nil, nil, merr
 	}
 	data[h.arrayKey] = jsontext.Value(arrRaw)
-	rendered, err := jsonc.FormatObject(data)
+	rendered, err := formatJSONObject(data)
 	if err != nil {
 		return nil, nil, err
 	}
-	return changed, &plannedTrustWrite{target: p, text: header + rendered, mode: h.mode, hasMode: h.mode != 0}, nil
+	return changed, &plannedTrustWrite{rel: h.rel, text: header + rendered, mode: h.mode, hasMode: h.mode != 0}, nil
 }
 
 func (h harnessStore) planPrune(home string, shouldPrune func(string) bool) (plannedTrustWrite, bool, error) {
 	p := h.filePath(home)
-	raw, err := readTrustText(p)
+	raw, err := readTrustText(home, h.rel)
 	if err != nil || strings.TrimSpace(raw) == "" {
 		return plannedTrustWrite{}, false, err
 	}
-	header := ""
-	if h.allowComments {
-		header = splitCopilotHeader(raw)
-	}
-	data, err := jsonc.ParseObject(raw, p, h.format())
+	header, data, err := h.parseRaw(raw, p)
 	if err != nil {
 		return plannedTrustWrite{}, false, err
 	}
@@ -204,11 +294,11 @@ func (h harnessStore) planPrune(home string, shouldPrune func(string) bool) (pla
 		if !changed {
 			return plannedTrustWrite{}, false, nil
 		}
-		rendered, err := jsonc.FormatObject(data)
+		rendered, err := formatJSONObject(data)
 		if err != nil {
 			return plannedTrustWrite{}, false, err
 		}
-		return plannedTrustWrite{target: p, text: rendered, mode: h.mode, hasMode: h.mode != 0}, true, nil
+		return plannedTrustWrite{rel: h.rel, text: header + rendered, mode: h.mode, hasMode: h.mode != 0}, true, nil
 	}
 	arr, err := decodeTrustedArray(p, h.arrayKey, data)
 	if err != nil {
@@ -237,16 +327,16 @@ func (h harnessStore) planPrune(home string, shouldPrune func(string) bool) (pla
 		return plannedTrustWrite{}, false, merr
 	}
 	data[h.arrayKey] = jsontext.Value(arrRaw)
-	rendered, err := jsonc.FormatObject(data)
+	rendered, err := formatJSONObject(data)
 	if err != nil {
 		return plannedTrustWrite{}, false, err
 	}
-	return plannedTrustWrite{target: p, text: header + rendered, mode: h.mode, hasMode: h.mode != 0}, true, nil
+	return plannedTrustWrite{rel: h.rel, text: header + rendered, mode: h.mode, hasMode: h.mode != 0}, true, nil
 }
 
-func readTrustText(p string) (string, error) {
-	const maxTrustFileBytes = 4 << 20
-	root, err := os.OpenRoot(filepath.Dir(p))
+func readTrustText(home, rel string) (string, error) {
+	p := filepath.Join(home, rel)
+	root, err := os.OpenRoot(home)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", nil
@@ -254,49 +344,78 @@ func readTrustText(p string) (string, error) {
 		return "", fmt.Errorf("failed to read trust file %s: %w", p, err)
 	}
 	defer func() { _ = root.Close() }()
-	data, err := fsx.ReadRootUTF8Bounded(root, filepath.Base(p), maxTrustFileBytes)
+	if err := rejectSymlinkSegments(root, rel, "trust file"); err != nil {
+		return "", err
+	}
+	leafInfo, err := root.Lstat(rel)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", nil
 		}
-		if errors.Is(err, fsx.ErrInvalidUTF8) {
-			return "", errors.New(p + " is not valid UTF-8")
-		}
-		if errors.Is(err, fsx.ErrSymlink) {
-			return "", fmt.Errorf("refusing symlinked trust file: %s (%w)", p, fsx.ErrSymlink)
-		}
-		if errors.Is(err, fsx.ErrNotRegular) {
-			return "", fmt.Errorf("refusing non-regular trust file: %s (%w)", p, fsx.ErrNotRegular)
+		return "", fmt.Errorf("failed to read trust file %s: %w", p, err)
+	}
+	if !leafInfo.Mode().IsRegular() {
+		return "", fmt.Errorf("refusing non-regular trust file: %s (%w)", p, fsx.ErrNotRegular)
+	}
+	f, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", nil
 		}
 		return "", fmt.Errorf("failed to read trust file %s: %w", p, err)
+	}
+	defer func() { _ = f.Close() }()
+	fi, err := f.Stat()
+	if err != nil {
+		return "", fmt.Errorf("failed to read trust file %s: %w", p, err)
+	}
+	if !os.SameFile(leafInfo, fi) || !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("refusing non-regular trust file: %s (%w)", p, fsx.ErrNotRegular)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxTrustFileBytes+1))
+	if err != nil {
+		return "", fmt.Errorf("failed to read trust file %s: %w", p, err)
+	}
+	if int64(len(data)) > maxTrustFileBytes {
+		return "", fmt.Errorf("failed to read trust file %s: %w", p, fsx.ErrTooLarge)
+	}
+	if !utf8.Valid(data) {
+		return "", errors.New(p + " is not valid UTF-8")
 	}
 	return string(data), nil
 }
 
 type plannedTrustWrite struct {
-	target  string
+	rel     string
 	text    string
 	mode    os.FileMode
 	hasMode bool
 }
 
 func (pw plannedTrustWrite) apply(home string) error {
-	return writeTrustText(pw.target, pw.text, home, pw.mode, pw.hasMode)
+	return writeTrustText(home, pw.rel, pw.text, pw.mode, pw.hasMode)
 }
 
-func writeTrustText(p, text, home string, mode os.FileMode, hasMode bool) error {
-	if err := fsx.RejectSymlinkPath(filepath.Dir(p), home, "trust directory"); err != nil {
-		return err
-	}
-	info, exists, err := fsx.LstatRegular(p, "trust file")
+func writeTrustText(home, rel, text string, mode os.FileMode, hasMode bool) error {
+	p := filepath.Join(home, rel)
+	root, err := os.OpenRoot(home)
 	if err != nil {
+		return fmt.Errorf("failed to write trust file %s: %w", p, err)
+	}
+	defer func() { _ = root.Close() }()
+	if err := rejectSymlinkSegments(root, rel, "trust file"); err != nil {
 		return err
 	}
 	fileMode := os.FileMode(0o600)
 	if hasMode {
 		fileMode = mode
-	} else if exists {
+	} else if info, lerr := root.Lstat(rel); lerr == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("refusing non-regular trust file: %s (%w)", p, fsx.ErrNotRegular)
+		}
 		fileMode = info.Mode().Perm()
+	} else if !errors.Is(lerr, os.ErrNotExist) {
+		return fmt.Errorf("failed to write trust file %s: %w", p, lerr)
 	}
 	if err := fsx.WriteAtomicFile(p, []byte(text), fileMode); err != nil {
 		return fmt.Errorf("failed to write trust file %s: %w", p, err)
@@ -319,7 +438,7 @@ func resolvedAbsSet(items []jsontext.Value) map[string]struct{} {
 	return out
 }
 
-func decodeTrustedArray(p, key string, data jsonc.Object) ([]jsontext.Value, error) {
+func decodeTrustedArray(p, key string, data map[string]jsontext.Value) ([]jsontext.Value, error) {
 	cur, exists := data[key]
 	if !exists || len(cur) == 0 || cur.Kind() == 'n' {
 		return nil, nil
@@ -334,7 +453,7 @@ func decodeTrustedArray(p, key string, data jsonc.Object) ([]jsontext.Value, err
 	return items, nil
 }
 
-func decodePiTrustMap(p string, data jsonc.Object) (map[string]bool, error) {
+func decodePiTrustMap(p string, data map[string]jsontext.Value) (map[string]bool, error) {
 	out := make(map[string]bool, len(data))
 	for k, v := range data {
 		if v.Kind() != 't' && v.Kind() != 'f' {
@@ -347,22 +466,4 @@ func decodePiTrustMap(p string, data jsonc.Object) (map[string]bool, error) {
 		out[k] = b
 	}
 	return out, nil
-}
-
-// splitCopilotHeader preserves only leading `//` header comments when rewriting JSONC.
-func splitCopilotHeader(raw string) string {
-	var header strings.Builder
-	for line := range strings.SplitAfterSeq(raw, "\n") {
-		if copilotCommentRe.MatchString(line) {
-			header.WriteString(line)
-			if !strings.HasSuffix(line, "\n") {
-				header.WriteByte('\n')
-			}
-			continue
-		}
-		if strings.TrimSpace(line) != "" {
-			break
-		}
-	}
-	return header.String()
 }

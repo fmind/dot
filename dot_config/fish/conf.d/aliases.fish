@@ -2,10 +2,9 @@
 if status is-interactive
     # a:agy
     abbr -a a agy
-    abbr -a aag "agy agents"
     abbr -a ac "agy --continue"
     abbr -a acl "agy conversations clean --dry-run --older-than 14d"
-    abbr -a ag "agy --resume"
+    abbr -a ag "agy agents"
     abbr -a ahh "agy --model gemini-helium --effort high"
     abbr -a ahl "agy --model gemini-helium --effort low"
     abbr -a ahm "agy --model gemini-helium --effort medium"
@@ -19,13 +18,15 @@ if status is-interactive
     abbr -a ao "agy --model gemini-pro-orchestrator-neon"
     abbr -a ap "agy --print"
     abbr -a apl "agy --mode=plan"
+    abbr -a ar "agy --resume"
     abbr -a au "agy usage"
     abbr -a av "agy agentview"
     # b:bat
     abbr -a b bat
     # c:gcloud
+    alias login-gcp="gcloud auth login --update-adc"
     abbr -a c gcloud
-    abbr -a clog login-gcp
+    abbr -a ca login-gcp
     # d:docker
     abbr -a d docker
     # e:zellij
@@ -38,7 +39,9 @@ if status is-interactive
     abbr -a fs "bf status"
     abbr -a fw "bf watch"
     # g:git
+    alias login-github="gh auth login --hostname github.com --web"
     abbr -a g git
+    abbr -a ga login-github
     abbr -a gl lazygit
     # go:go
     abbr -a gob "go build"
@@ -52,7 +55,6 @@ if status is-interactive
     abbr -a hc "dot context"
     abbr -a hdc "dot doctor"
     abbr -a hl "login-github; and login-gcp"
-    abbr -a hlg login-github
     abbr -a hp "dot pull"
     abbr -a hpr "dot privacy"
     abbr -a hs "dot status"

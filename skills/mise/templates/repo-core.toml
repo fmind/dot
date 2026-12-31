@@ -5,9 +5,9 @@
 
 [settings]
 disable_backends = ["asdf"]
+locked_require_checksum = true
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
-locked_require_checksum = true
 # 48h supply-chain cooldown. Temporarily set "0d" only when patching a fresh CVE.
 minimum_release_age = "2d"
 task.quiet = true
@@ -21,7 +21,7 @@ task.run_auto_install = false
 dir = "{{config_root}}"
 
 [tools]
-# Scaffold selectors: pin exact versions with `mise use --pin` or lock via `mise lock`.
+# Selector ranges resolved and frozen with checksums in committed mise.lock via `mise lock`.
 arbitre = "latest"
 betterleaks = "latest"
 dprint = "latest"
@@ -35,14 +35,14 @@ description = "Run shared offline guardrail checks"
 output = "summary"
 env.BETTERLEAKS_CONFIG = ".betterleaks.toml"
 run = [
-  "mise lock --check",
-  "mise tasks validate",
-  "lefthook validate",
-  "dprint check",
-  "lychee --offline .",
   "arbitre",
   "betterleaks config check",
   "betterleaks fs . --redact=100 --no-banner",
+  "dprint check",
+  "lefthook validate",
+  "lychee --offline .",
+  "mise lock --check",
+  "mise tasks validate",
 ]
 
 [tasks.format]
@@ -51,20 +51,26 @@ run = [
   "dprint fmt --allow-no-files",
 ]
 
+[tasks.install]
+description = "Install local Git hooks"
+run = "lefthook install"
+
 [tasks.secure]
-description = "Audit deps, workflows, and docs links (network, weekly CI)"
+description = "Audit workflows and docs links (network, weekly CI)"
+# Add `depends = ["vuln"]` in Go/Python repos to include govulncheck or uv audit in weekly security CI.
 output = "summary"
 run = [
   { parallel = [
-    "mise audit --no-global",
     "arbitre --online=strict --strict-exit",
     "lychee .",
   ] },
 ]
 
 [tasks.upgrade]
-description = "Bump GitHub Actions SHAs and dprint plugins (network)"
+description = "Bump mise.lock tools, GitHub Actions SHAs, and dprint plugins (network)"
 run = [
+  "mise lock --bump --yes",
+  "mise install",
   "arbitre update --apply",
   "dprint config update --minimum-dependency-age P2D --yes",
 ]

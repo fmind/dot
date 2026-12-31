@@ -7,7 +7,7 @@ description: "Write Go tests and benchmarks with testing stdlib, go-cmp, -race, 
 
 Apply [engineering/craft](../../engineering/references/craft.md#testing-discipline--proof-ladder) for real collaborators, literal expectations, and the proof ladder.
 
-## Unit, Concurrency & Fuzz Tests
+## Unit, concurrency & fuzz tests
 
 - **External `_test` packages first**: Prefer `package <pkg>_test` for public contracts, reserving internal `package <pkg>` tests for small private algorithms.
 - **Modern `testing` helpers**: Use `t.Parallel()`, `t.TempDir()`, `t.Chdir()`, `t.Setenv()`, `t.Cleanup()`, `t.Context()`, `t.Output()`, and `t.ArtifactDir()`.
@@ -16,8 +16,8 @@ Apply [engineering/craft](../../engineering/references/craft.md#testing-discipli
 - **Real collaborators**: Use real `os.Root`, temp SQLite DBs, `httptest.NewTestServer(t, handler)` (in-memory, `synctest`-safe), or `httptest.NewServer` for TCP sockets.
 - **Table-driven tests and fuzzing**: Name `t.Run(tc.name, ...)` rows across happy, boundary, and error paths, committing crash inputs under `testdata/fuzz/`.
 - **Acceptance recipes**: Compile CLIs into `t.TempDir()` and test HTTP APIs via `httptest` on `/health`, errors, and headers.
-- **Workers and specs**: Test workers via deterministic cancel/idempotency suites, with optional living specs via [go-claims](https://github.com/fmind/go-claims).
-- **Reproduce flakes**: Never hide flakes with sleeps or retries. Re-run concurrent suites with `-race -count=5 -shuffle=on`.
+- **Workers and specs**: Test workers via deterministic cancel/idempotency suites, mapping executable acceptance claims 1-to-1 per [docs/spec](../../docs/references/spec.md).
+- **Reproduce flakes**: Never hide flakes with sleeps or retries, rerunning concurrent suites with `-race -count=5 -shuffle=on`.
 
 ```bash
 go test -race -count=1 -shuffle=on -cover ./...
@@ -26,7 +26,7 @@ go test -race -count=5 -shuffle=on ./pkg
 go test -fuzz=FuzzParse -fuzztime=30s ./...
 ```
 
-## Benchmarks & Profiling
+## Benchmarks & profiling
 
 - **Micro-benchmarks**: Use `for b.Loop()` with `-benchmem` and compare `-count=10` runs statistically with `benchstat`.
 - **External benchmarks**: Use [http-probing](../../engineering/references/http-probing.md) for CLI `hyperfine` and HTTP `oha`.

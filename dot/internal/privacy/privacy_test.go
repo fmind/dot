@@ -52,71 +52,38 @@ func TestWorkstationTokensExtractionAndErrors(t *testing.T) {
 	home := t.TempDir()
 	dotCfg := filepath.Join(home, ".config/dot.yaml")
 	writePrivFile(t, dotCfg, []byte(strings.Join([]string{
-		"pull:",
-		"  directories:",
-		"    - ~/myclient/proj-*",
-		"trust:",
-		"  github_owners:",
-		"    - secretorg",
 		"privacy:",
+		"  deny_tokens:",
+		"    - secretclient",
+		"    - ab",
 		"  allowed_tokens:",
-		"    - allowedtok",
+		"    - allowedcorp",
 		"",
 	}, "\n")))
-	writePrivFile(t, filepath.Join(home, ".config/dot.workprofile.yaml"), []byte("privacy:\n  allowed_tokens: []\n"))
-	if err := os.MkdirAll(filepath.Join(home, ".config/gws-clientbiz"), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	internalEmail := "alice@" + "internalcorp.corp"
-	tenantEmail := "bob@" + "gcptenant.org"
-	writePrivFile(t, filepath.Join(home, ".config/git/config.gitprof"), []byte("[user]\n\temail = "+internalEmail+"\n[credential]\n\tuser = allowedtok\n"))
-	writePrivFile(t, filepath.Join(home, ".gemini/antigravity-cli/settings.json"), []byte(`{"gcp":{"project":"mygcpproj"}}`))
-	writePrivFile(t, filepath.Join(home, ".config/gcloud/configurations/config_clientcfg"), []byte("project = clientproj\naccount = "+tenantEmail+"\n"))
-	writePrivFile(t, filepath.Join(home, ".databrickscfg"), []byte("[workprof]\nhost = https://acme-ws.cloud.databricks.com\n"))
-
-	// Without allowed_tokens, allowedtok must be extracted from git config.
-	rawHome := t.TempDir()
-	writePrivFile(t, filepath.Join(rawHome, ".config/git/config.gitprof"), []byte("[user]\n\temail = "+internalEmail+"\n[credential]\n\tuser = allowedtok\n"))
-	rawTokens, err := privacy.WorkstationTokens(rawHome, false, "")
-	if err != nil {
-		t.Fatalf("WorkstationTokens(raw) failed: %v", err)
-	}
-	if !slices.Contains(rawTokens, "allowedtok") {
-		t.Fatalf("expected allowedtok to be extracted without allowlist, got %v", rawTokens)
-	}
+	allowedEmail := "bob@" + "allowedcorp.corp"
+	writePrivFile(t, filepath.Join(home, ".config/git/config.local"), []byte("[user]\n\temail = "+internalEmail+"\n"))
+	writePrivFile(t, filepath.Join(home, ".gitconfig"), []byte("[user]\n\temail = "+allowedEmail+"\n"))
 
 	tokens, err := privacy.WorkstationTokens(home, false, dotCfg)
 	if err != nil {
 		t.Fatalf("WorkstationTokens failed: %v", err)
 	}
 	for _, want := range []string{
-		"myclient",
-		"proj",
-		"secretorg",
-		"workprofile",
-		"clientbiz",
-		"gitprof",
+		"secretclient",
+		"ab",
+		internalEmail,
+		"internalcorp.corp",
 		"internalcorp",
-		"mygcpproj",
-		"clientcfg",
-		"clientproj",
-		"gcptenant",
-		"workprof",
-		"acme-ws",
+		allowedEmail,
+		"allowedcorp.corp",
 	} {
 		if !slices.Contains(tokens, want) {
 			t.Fatalf("missing token %q in %v", want, tokens)
 		}
 	}
-	if slices.Contains(tokens, "allowedtok") {
+	if slices.Contains(tokens, "allowedcorp") {
 		t.Fatalf("allowed_tokens entry leaked into %v", tokens)
-	}
-
-	// Malformed settings.json fails closed.
-	badAgyHome := t.TempDir()
-	writePrivFile(t, filepath.Join(badAgyHome, ".gemini/antigravity-cli/settings.json"), []byte("{invalid"))
-	if _, err := privacy.WorkstationTokens(badAgyHome, false, ""); err == nil {
-		t.Fatal("expected error for malformed settings.json")
 	}
 
 	// Invalid dot.yaml fails closed.
@@ -148,7 +115,7 @@ func TestRunPrivacyPropagatesCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = home
 	if err := privacy.Run(ctx, s, privacy.Options{Paths: []string{home}}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
@@ -176,7 +143,7 @@ func TestRunPrivacyJSONAndQuiet(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = home
 	err = privacy.Run(t.Context(), s, privacy.Options{Paths: []string{clean, dirty}, AsJSON: true, Quiet: true})
 	if err == nil {
@@ -203,7 +170,7 @@ func TestRunPrivacyGitWorktreeCommitsSymlinksAndBinary(t *testing.T) {
 		unsetEnv(t, key)
 	}
 
-	writePrivFile(t, filepath.Join(home, ".config/dot.yaml"), []byte("trust:\n  github_owners:\n    - leakcorp\n"))
+	writePrivFile(t, filepath.Join(home, ".config/dot.yaml"), []byte("privacy:\n  deny_tokens:\n    - leakcorp\n"))
 
 	repo := filepath.Join(home, "repo")
 	if err := os.MkdirAll(repo, 0o755); err != nil {
@@ -240,7 +207,7 @@ func TestRunPrivacyGitWorktreeCommitsSymlinksAndBinary(t *testing.T) {
 	missing := filepath.Join(home, "does-not-exist")
 
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = home
 	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo, unborn, missing}, AsJSON: false}); err == nil {
 		t.Fatal("expected failure on repo and missing dir")
@@ -273,7 +240,7 @@ func TestRunPrivacyStagedScanAndPendingIdentity(t *testing.T) {
 		unsetEnv(t, key)
 	}
 
-	writePrivFile(t, filepath.Join(home, ".config/dot.yaml"), []byte("trust:\n  github_owners:\n    - leakcorp\n"))
+	writePrivFile(t, filepath.Join(home, ".config/dot.yaml"), []byte("privacy:\n  deny_tokens:\n    - leakcorp\n"))
 
 	repo := filepath.Join(home, "staged-repo")
 	if err := os.MkdirAll(repo, 0o755); err != nil {
@@ -297,7 +264,7 @@ func TestRunPrivacyStagedScanAndPendingIdentity(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = home
 	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo, nonGit}, Staged: true, AsJSON: true}); err == nil {
 		t.Fatal("expected failure on staged findings and non-git dir")
@@ -375,7 +342,7 @@ func TestRunPrivacyIgnoresInheritedGitDir(t *testing.T) {
 		t.Setenv("GIT_DIR", filepath.Join(foreign, ".git"))
 
 		var out bytes.Buffer
-		s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+		s := app.New("", true, &out, &bytes.Buffer{})
 		s.Home = root
 		err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{plain, cleanRepo}, AsJSON: true})
 		if err != nil {
@@ -398,7 +365,7 @@ func TestRunPrivacyIgnoresInheritedGitDir(t *testing.T) {
 		t.Setenv("GIT_WORK_TREE", foreign)
 
 		var out bytes.Buffer
-		s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+		s := app.New("", true, &out, &bytes.Buffer{})
 		s.Home = root
 		err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{dirtyCommitRepo}, AsJSON: true})
 		if err == nil {
@@ -429,7 +396,7 @@ func TestRunPrivacyRealGitEmptyBlobCorruptHead(t *testing.T) {
 	runGit(t, emptyRepo, home, nil, "add", "empty.txt")
 
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = home
 	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{emptyRepo}, Staged: true, AsJSON: true}); err != nil {
 		t.Fatalf("empty staged file with unknown identity should pass, got err=%v\n%s", err, out.String())
@@ -483,10 +450,9 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 				want:  "unexpected git cat-file header",
 			},
 			{
-				name:  "oversized_text_blob",
+				name:  "oversized_blob",
 				batch: runner.CommandResult{Stdout: "1111111111111111111111111111111111111111 blob 40000000\n"},
-				blob:  runner.CommandResult{Stdout: "plaintext header without nul"},
-				want:  "staged text blob exceeds size limit",
+				want:  "staged blob exceeds size limit",
 			},
 			{
 				name:    "cat_file_batch_runner_error",
@@ -505,7 +471,7 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				var out bytes.Buffer
-				s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+				s := app.New("", true, &out, &bytes.Buffer{})
 				s.Home = home
 				s.Runner = &testkit.FakeRunner{
 					RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
@@ -520,8 +486,6 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 						case strings.Contains(joined, "cat-file --batch-check"):
 							return tc.batch, nil
 						case strings.Contains(joined, "cat-file --batch"):
-							return tc.blob, tc.blobErr
-						case strings.Contains(joined, "cat-file blob"):
 							return tc.blob, tc.blobErr
 						default:
 							return runner.CommandResult{}, nil
@@ -547,7 +511,7 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 			t.Run("git_var_"+name, func(t *testing.T) {
 				t.Parallel()
 				var out bytes.Buffer
-				s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+				s := app.New("", true, &out, &bytes.Buffer{})
 				s.Home = home
 				s.Runner = &testkit.FakeRunner{
 					RunFn: func(args []string, _ runner.RunOptions) (runner.CommandResult, error) {
@@ -628,7 +592,7 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 			t.Run("head_"+name, func(t *testing.T) {
 				t.Parallel()
 				var out bytes.Buffer
-				s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+				s := app.New("", true, &out, &bytes.Buffer{})
 				s.Home = home
 				s.Runner = &testkit.FakeRunner{RunFn: fn.run}
 				err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{repo}, AsJSON: true})
@@ -650,26 +614,13 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 		seqHome := t.TempDir()
 		seqCfg := filepath.Join(seqHome, "dot.yaml")
 		writePrivFile(t, seqCfg, []byte("- a\n- b\n"))
-		if _, err := privacy.WorkstationTokens(seqHome, false, seqCfg); err == nil || !strings.Contains(err.Error(), "must be a mapping") {
-			t.Fatalf("expected mapping validation error, got %v", err)
+		if _, err := privacy.WorkstationTokens(seqHome, false, seqCfg); err == nil || !strings.Contains(err.Error(), "validation error") {
+			t.Fatalf("expected validation error, got %v", err)
 		}
 
-		// Mistyped field or unknown key in sibling dot.*.yaml fails closed instead of silently dropping tokens.
-		for name, body := range map[string]string{
-			"scalar_dirs": "pull:\n  directories: ~/acme-corp\n",
-			"unknown_key": "pull:\n  dirs: [~/acme-corp]\n",
-		} {
-			pHome := t.TempDir()
-			writePrivFile(t, filepath.Join(pHome, ".config/dot.work.yaml"), []byte(body))
-			if _, err := privacy.WorkstationTokens(pHome, false, ""); err == nil || !strings.Contains(err.Error(), "validation error") {
-				t.Fatalf("profile %s: expected validation error, got %v", name, err)
-			}
-		}
-
-		// Dangling symlinks in dot.yaml, dot.*.yaml, and git config fail closed.
+		// Dangling symlinks in dot.yaml and git config fail closed.
 		for name, rel := range map[string]string{
 			"dot_yaml": ".config/dot.yaml",
-			"dot_work": ".config/dot.work.yaml",
 			"git_work": ".config/git/config.work",
 		} {
 			sHome := t.TempDir()
@@ -684,45 +635,24 @@ func TestRunPrivacyStagedAndGitEdgeCases(t *testing.T) {
 				t.Fatalf("dangling %s: expected broken symlink error, got %v", name, err)
 			}
 		}
-
-		dbHome := t.TempDir()
-		writePrivFile(t, filepath.Join(dbHome, ".databrickscfg"), []byte("[bad]\nhost = http://[::1\n"))
-		if _, err := privacy.WorkstationTokens(dbHome, false, ""); err == nil || !strings.Contains(err.Error(), "invalid host URL") {
-			t.Fatalf("expected invalid host URL error, got %v", err)
-		}
 	})
 
 	t.Run("run_fails_fast_on_broken_config_without_stdout", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
-		writePrivFile(t, filepath.Join(home, ".config/dot.work.yaml"), []byte("pull:\n  dirs: [~/acme]\n"))
+		writePrivFile(t, filepath.Join(home, ".config/dot.yaml"), []byte("pull:\n  dirs: [~/acme]\n"))
 		target := filepath.Join(home, "repo")
 		writePrivFile(t, filepath.Join(target, "a.txt"), []byte("clean\n"))
 		var out bytes.Buffer
-		s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+		s := app.New("", true, &out, &bytes.Buffer{})
 		s.Home = home
 		if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{target}, AsJSON: true}); err == nil {
-			t.Fatal("expected privacy.Run to fail fast on invalid dot.work.yaml")
+			t.Fatal("expected privacy.Run to fail fast on invalid dot.yaml")
 		}
 		if out.Len() != 0 {
 			t.Fatalf("expected empty stdout on fail-fast config error, got %q", out.String())
 		}
 	})
-}
-
-func TestRunPrivacyExplicitEmptyConfigIgnoresEnv(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("DOT_CONFIG_PATH", filepath.Join(home, "missing.yaml"))
-	target := filepath.Join(home, "clean")
-	writePrivFile(t, filepath.Join(target, "a.txt"), []byte("ok@example.com\n"))
-	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
-	s.Home = home
-	s.ConfigExplicit = true
-	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{target}, AsJSON: true}); err != nil {
-		t.Fatalf("expected explicit empty --config to ignore DOT_CONFIG_PATH, got %v", err)
-	}
 }
 
 func TestEscapedBackslashAndCanceledAcquireFD(t *testing.T) {
@@ -733,7 +663,7 @@ func TestEscapedBackslashAndCanceledAcquireFD(t *testing.T) {
 	writePrivFile(t, filepath.Join(dir, "msg.txt"), []byte(`foo\\n`+email+"\n"))
 
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = home
 	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{dir}, AsJSON: true}); err == nil {
 		t.Fatalf("expected email after even backslash \\\\n to be caught, got clean output: %s", out.String())
@@ -749,28 +679,26 @@ func TestEscapedBackslashAndCanceledAcquireFD(t *testing.T) {
 	}
 }
 
-func TestPrivacyDenyTokensAllowedDomainsHarvestingAndNestedLocks(t *testing.T) {
+func TestPrivacyDenyTokensAllowedDomainsAndNestedLocks(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	writePrivFile(t, filepath.Join(home, ".config/dot.yaml"), []byte(strings.Join([]string{
 		"privacy:",
 		"  deny_tokens:",
 		"    - ab",
+		"    - bastion-prod",
 		"  allowed_email_domains:",
 		"    - custom.org",
 		"",
 	}, "\n")))
-	writePrivFile(t, filepath.Join(home, ".aws/config"), []byte("[profile awsclient]\nsso_start_url = https://my-aws-sso.awsapps.com/start\nsso_account_id = 123456789012\n"))
-	writePrivFile(t, filepath.Join(home, ".kube/config"), []byte("clusters:\n- name: gke-prod-eu\n  cluster:\n    server: https://k8s.clientcloud.internal:6443\ncontexts:\n- name: ctx-alpha\n"))
-	writePrivFile(t, filepath.Join(home, ".ssh/config"), []byte("Host bastion-prod *\n  HostName jump.internalcorp.net\n"))
 
 	tokens, err := privacy.WorkstationTokens(home, false, "")
 	if err != nil {
 		t.Fatalf("WorkstationTokens failed: %v", err)
 	}
-	for _, want := range []string{"ab", "awsclient", "my-aws-sso", "123456789012", "gke-prod-eu", "clientcloud", "ctx-alpha", "bastion-prod", "internalcorp"} {
+	for _, want := range []string{"ab", "bastion-prod"} {
 		if !slices.Contains(tokens, want) {
-			t.Fatalf("missing harvested/denied token %q in %v", want, tokens)
+			t.Fatalf("missing denied token %q in %v", want, tokens)
 		}
 	}
 
@@ -782,7 +710,7 @@ func TestPrivacyDenyTokensAllowedDomainsHarvestingAndNestedLocks(t *testing.T) {
 	writePrivFile(t, filepath.Join(target, "latin1.txt"), []byte("latin1\xe9 bastion-prod\n"))
 
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = home
 	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{target}, AsJSON: true}); err == nil {
 		t.Fatalf("expected privacy findings, got clean output: %s", out.String())
@@ -797,5 +725,51 @@ func TestPrivacyDenyTokensAllowedDomainsHarvestingAndNestedLocks(t *testing.T) {
 		if strings.Contains(text, unwanted) {
 			t.Fatalf("unexpected finding for %q:\n%s", unwanted, text)
 		}
+	}
+}
+
+func TestPrivacyConfigProfileScoping(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	clientCfg := filepath.Join(home, ".config/dot.acme.yaml")
+	writePrivFile(t, clientCfg, []byte(strings.Join([]string{
+		"privacy:",
+		"  allowed_tokens:",
+		"    - acme",
+		"  allowed_email_domains:",
+		"    - acme.corp",
+		"",
+	}, "\n")))
+	clientEmail := "bob@" + "acme.corp"
+	writePrivFile(t, filepath.Join(home, ".config/git/config.acme"), []byte("[user]\n\temail = "+clientEmail+"\n"))
+
+	target := filepath.Join(home, "public-repo")
+	writePrivFile(t, filepath.Join(target, "doc.txt"), []byte("contact dev@fmind.dev or "+clientEmail+" about acme\n"))
+
+	// Default run (no explicit --config) ignores dot.acme.yaml and flags the unapproved Git config email and label.
+	var out bytes.Buffer
+	s := app.New("", true, &out, &bytes.Buffer{})
+	s.Home = home
+	if err := privacy.Run(t.Context(), s, privacy.Options{Paths: []string{target}, AsJSON: true}); err == nil {
+		t.Fatalf("expected default run to flag unapproved git config email and domain label, got clean output: %s", out.String())
+	}
+	text := out.String()
+	for _, want := range []string{clientEmail, `\"acme\"`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("default run missed %q in findings:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "dev@fmind.dev") {
+		t.Fatalf("default run rejected built-in fmind.dev domain:\n%s", text)
+	}
+
+	// Explicit --config dot.acme.yaml scopes allowlists to that active profile.
+	out.Reset()
+	sClient := app.New(clientCfg, true, &out, &bytes.Buffer{})
+	sClient.Home = home
+	clientTarget := filepath.Join(home, "client-repo")
+	writePrivFile(t, filepath.Join(clientTarget, "doc.txt"), []byte("contact "+clientEmail+" about acme\n"))
+	if err := privacy.Run(t.Context(), sClient, privacy.Options{Paths: []string{clientTarget}, AsJSON: true}); err != nil {
+		t.Fatalf("active client profile should allow acme.corp and acme, got err=%v out=%s", err, out.String())
 	}
 }

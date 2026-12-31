@@ -9,13 +9,11 @@ Build native editable 16:9 Google Slides via [gws](../../gws/SKILL.md) (`gws sli
 
 Follow [write](../SKILL.md#drafting--finalizing) and [humanize](../../humanize/SKILL.md) for voice and customer brand tokens (or `~/.agents/DESIGN.md`).
 
-## Authoring Paths
+## Authoring paths
 
-- **Template copy + `replaceAllText`**: Copy via `gws drive files copy` with `parents: ["<FOLDER_ID>"]` (overrides source ACLs).
-- Fetch `revisionId` and patch with `writeControl.requiredRevisionId`.
+- **Template copy + `replaceAllText`**: Copy via `gws drive files copy` with `parents: ["<FOLDER_ID>"]` (overrides source ACLs), then fetch `revisionId` and patch with `writeControl.requiredRevisionId`.
 - **Native Slides API**: Create via `presentations.create`, move to `<FOLDER_ID>`, delete the default slide, and apply `batchUpdate` (`--dry-run` first).
-- **Private local images (`.pptx` -> Slides)**: Build an editable `10 x 5.625 in` `.pptx` with `python-pptx`.
-- Import privately via `drive_upload.py`, and never expose Drive images on public URLs for `createImage`.
+- **Private local images (`.pptx` -> Slides)**: Build an editable `10 x 5.625 in` `.pptx` with `python-pptx`, import privately via `drive_upload.py`, and never expose Drive images on public URLs for `createImage`.
 
 ```python
 from pptx import Presentation
@@ -42,9 +40,11 @@ uv run --script ~/.agents/skills/gws/scripts/drive_upload.py "$SCRATCH/deck.pptx
   --target-mime application/vnd.google-apps.presentation --dry-run --json
 ```
 
-## Story Deck Arc & Slide Grammar
+## Story deck arc & slide grammar
 
-Use short 2 to 5 word bold titles + 1-line lead, soft-pastel variety, zero prose walls, zero emojis, clickable italic _Source:_, and speaker-note traceability.
+Honor client template masters, palettes, and footers when provided.
+
+On greenfield decks, pair 2 to 5 word bold titles with a 1-line lead, soft-pastel variety, zero prose walls or emojis, clickable italic _Source:_, and speaker-note traceability (adapting stages for talks or reviews):
 
 | Stage | Role                          | Layout variety                                           |
 | :---- | :---------------------------- | :------------------------------------------------------- |
@@ -56,12 +56,12 @@ Use short 2 to 5 word bold titles + 1-line lead, soft-pastel variety, zero prose
 | 6     | **Bounded Pilot & Ask**       | Step tiles + `Decision needed:` + `Risk & safeguard:`    |
 
 - **Headers and footers**: Use one top-right `DRAFT` pill + `[DRAFT] ` title prefix while drafting.
-- Format footers strictly as `Deck Title  |  <Month YYYY>` and `3 / 10`.
+- Default footers on unbranded decks to `Deck Title  |  <Month YYYY>` and `3 / 10` when no template master defines them.
 
-## Verify Visually & Hand Off
+## Verify visually & hand off
 
 - Use `$SCRATCH` and the `modifiedTime` check from [write](../SKILL.md#1-isolate-scratch-and-verify-live-drive-state), confirm `isSkipped` slides before PDF export, render 2x PNGs, and inspect every frame.
-- Run `fmind-review-visuals`, return `[<Title>](https://docs.google.com/presentation/d/<ID>/edit)`, and never widen Drive sharing without explicit approval.
+- Run `fmind-review-visuals` on final external/client decks or explicit review asks per [subagent](../../subagent/SKILL.md), then return `[<Title>](https://docs.google.com/presentation/d/<ID>/edit)`.
 
 ```bash
 # Check skipped slides (drive.files.export includes them in PDFs):
@@ -78,8 +78,8 @@ UV_MALWARE_CHECK=1 uv run --no-project --with pypdfium2 --with pillow \
 ## Gotchas
 
 - **Use `10 x 5.625 in`**: Google Slides scales `13.333 x 7.5 in` `.pptx` imports down by `0.75x`, shrinking typography.
-- Reference units: `1 pt = 12700 EMU`, and the 16:9 canvas is `9144000 x 5143500 EMU`.
+- **Reference units**: Use `1 pt = 12700 EMU`, where the 16:9 canvas is `9144000 x 5143500 EMU`.
 - **Deterministic object IDs**: Use `5` to `50` char IDs starting with `[a-zA-Z0-9_]` so `batchUpdate` targets exact elements.
 - **PPTX import sizing**: Keep arrow boxes (`→`/`↓`) at least `0.35 in` wide, and inset top accent bars on rounded rectangles.
-- Patch surgically via `batchUpdate` after teammates co-edit in Slides.
+- **Co-edited decks**: Patch surgically via `batchUpdate` after teammates co-edit in Slides.
 - **Template ACLs**: `drive.files.copy` inherits destination `parents` ACLs, so verify with `gws drive permissions list`.

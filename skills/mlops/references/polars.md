@@ -1,6 +1,6 @@
 ---
 name: polars
-description: "Polars lazy tabular pipelines with handoffs to Pandera, scikit-learn, and DuckDB."
+description: "Build Polars lazy tabular pipelines with handoffs to Pandera, scikit-learn, and DuckDB."
 ---
 
 # Polars Dataframes

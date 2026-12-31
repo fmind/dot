@@ -1,0 +1,20 @@
+# macOS zsh login profile. Put host-specific overrides in ~/.zprofile.local.
+
+# Expose Homebrew and mise shims for macOS login shells without interactive activation.
+for _dot_p in "${HOME}/homebrew/sbin" "${HOME}/homebrew/bin" /opt/homebrew/sbin /opt/homebrew/bin "${HOME}/.local/bin" "${HOME}/.local/share/mise/shims"; do
+  case "${_dot_p}" in
+  "${HOME}/homebrew/"*) [ -d "${HOME}/homebrew/bin" ] || continue ;;
+  /opt/homebrew/*) [ -d /opt/homebrew/bin ] || continue ;;
+  *) ;;
+  esac
+  case ":${PATH}:" in
+  *":${_dot_p}:"*) ;;
+  *) export PATH="${_dot_p}:${PATH}" ;;
+  esac
+done
+unset _dot_p
+
+if [ -r "${HOME}/.zprofile.local" ]; then
+  # shellcheck disable=SC1091
+  . "${HOME}/.zprofile.local"
+fi

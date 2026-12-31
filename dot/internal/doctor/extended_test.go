@@ -2,6 +2,7 @@ package doctor_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"os"
@@ -17,27 +18,26 @@ import (
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
-func TestDoctorExtendedChecksAndOnlyFilter(t *testing.T) {
+func TestDoctorExtendedChecks(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	if resolved, err := filepath.EvalSymlinks(home); err == nil {
 		home = resolved
 	}
 
-	writeFileMode(t, filepath.Join(home, ".config/gh/hosts.yml"), "github.com: {}\n", 0o644)
 	sigKey := filepath.Join(home, ".ssh/id_ed25519_signing")
-	writeFileMode(t, sigKey, "key\n", 0o600)
-	writeFileMode(t, sigKey+".pub", "pub\n", 0o600)
+	writeFile(t, sigKey, "key\n")
+	writeFile(t, sigKey+".pub", "pub\n")
 
 	src := filepath.Join(home, "chezmoi-src")
 	if err := os.MkdirAll(src, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFileMode(t, filepath.Join(home, ".gemini/antigravity-cli/settings.json"), `{"trustedWorkspaces":["`+home+`"]}`, 0o600)
-	writeFileMode(t, filepath.Join(home, ".agents/AGENTS.md"), strings.Repeat("a", 21000), 0o600)
+	writeFile(t, filepath.Join(home, ".gemini/antigravity-cli/settings.json"), `{"trustedWorkspaces":["`+home+`"]}`)
+	writeFile(t, filepath.Join(home, ".agents/AGENTS.md"), strings.Repeat("a", 21000))
 
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = home
 	s.Env = []string{"HOME=" + home}
 	s.Runner = &testkit.FakeRunner{
@@ -65,11 +65,7 @@ func TestDoctorExtendedChecksAndOnlyFilter(t *testing.T) {
 		},
 	}
 
-	if _, ok := errors.AsType[*errs.UsageError](doctor.Run(t.Context(), s, doctor.Options{Only: []string{"bogus"}})); !ok {
-		t.Fatal("expected UsageError for unknown --only group")
-	}
-
-	err := doctor.Run(t.Context(), s, doctor.Options{Only: []string{"secrets,sync", "agents"}, AsJSON: true})
+	err := doctor.Run(t.Context(), s, doctor.Options{AsJSON: true})
 	if se, ok := errors.AsType[*errs.SilentExitError](err); !ok || se.ExitCode() != 1 {
 		t.Fatalf("expected SilentExitError(1), got %v", err)
 	}
@@ -83,10 +79,7 @@ func TestDoctorExtendedChecksAndOnlyFilter(t *testing.T) {
 	if doc.Passed {
 		t.Fatalf("expected passed=false: %+v", doc.Checks)
 	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/gh/hosts.yml"); !ok || c.Status != "fail" || c.Condition != "insecure" {
-		t.Fatalf("expected expanded optional secret hosts.yml fail/insecure, got %+v (%v)", c, ok)
-	}
-	if c, ok := findCheck(doc.Checks, "secrets", "git-signing"); !ok || c.Status != "pass" || c.Condition != "healthy" {
+	if c, ok := findCheck(doc.Checks, "sync", "git-signing"); !ok || c.Status != "pass" || c.Condition != "healthy" {
 		t.Fatalf("expected git-signing pass/healthy, got %+v (%v)", c, ok)
 	}
 	if c, ok := findCheck(doc.Checks, "agents", "context-budget"); !ok || c.Status != "fail" || c.Condition != "exceeded" {
@@ -110,7 +103,7 @@ func TestDoctorGitSigningMissingAndSyncDrift(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = home
 	s.Env = []string{"HOME=" + home}
 	s.Runner = &testkit.FakeRunner{
@@ -138,70 +131,18 @@ func TestDoctorGitSigningMissingAndSyncDrift(t *testing.T) {
 		},
 	}
 
-	_ = doctor.Run(t.Context(), s, doctor.Options{Only: []string{"secrets", "sync"}, AsJSON: true})
+	_ = doctor.Run(t.Context(), s, doctor.Options{AsJSON: true})
 	var doc struct {
 		Checks []doctor.CheckResult `json:"checks"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if c, ok := findCheck(doc.Checks, "secrets", "git-signing"); !ok || c.Status != "fail" || c.Condition != "missing" {
+	if c, ok := findCheck(doc.Checks, "sync", "git-signing"); !ok || c.Status != "fail" || c.Condition != "missing" {
 		t.Fatalf("expected missing signing key fail/missing, got %+v (%v)", c, ok)
 	}
 	if c, ok := findCheck(doc.Checks, "sync", "config-sync"); !ok || c.Status != "warn" || c.Condition != "drifted" {
 		t.Fatalf("expected config-sync warn/drifted, got %+v (%v)", c, ok)
-	}
-}
-
-func TestDoctorBFCredentialsDir(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	if resolved, err := filepath.EvalSymlinks(home); err == nil {
-		home = resolved
-	}
-
-	bfDir := filepath.Join(home, ".config/bf/credentials")
-	if err := os.MkdirAll(filepath.Join(bfDir, "nested"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(bfDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	writeFileMode(t, filepath.Join(bfDir, "good.json"), "{}\n", 0o600)
-
-	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
-	s.Home = home
-	s.Env = []string{"HOME=" + home}
-
-	_ = doctor.Run(t.Context(), s, doctor.Options{Only: []string{"secrets"}, AsJSON: true})
-	var doc struct {
-		Checks []doctor.CheckResult `json:"checks"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatal(err)
-	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/bf/credentials"); !ok || c.Status != "pass" {
-		t.Fatalf("expected bf/credentials pass, got %+v (%v)", c, ok)
-	}
-
-	writeFileMode(t, filepath.Join(bfDir, "loose.json"), "{}\n", 0o644)
-	out.Reset()
-	_ = doctor.Run(t.Context(), s, doctor.Options{Only: []string{"secrets"}, AsJSON: true})
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatal(err)
-	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/bf/credentials"); !ok || c.Status != "fail" || !strings.Contains(c.Details, "loose.json") {
-		t.Fatalf("expected bf/credentials fail for loose.json, got %+v (%v)", c, ok)
-	}
-
-	out.Reset()
-	_ = doctor.Run(t.Context(), s, doctor.Options{Only: []string{"secrets"}, Fix: true, AsJSON: true})
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
-		t.Fatal(err)
-	}
-	if c, ok := findCheck(doc.Checks, "secrets", "~/.config/bf/credentials"); !ok || c.Status != "pass" || !strings.Contains(c.Details, "repaired") {
-		t.Fatalf("expected bf/credentials repaired pass, got %+v (%v)", c, ok)
 	}
 }
 
@@ -211,13 +152,14 @@ func TestDoctorChezmoiSourceEnvOverride(t *testing.T) {
 	if resolved, err := filepath.EvalSymlinks(home); err == nil {
 		home = resolved
 	}
+	setupConfiguredAgents(t, home)
 	envSrc := filepath.Join(home, "env-src")
 	if err := os.MkdirAll(envSrc, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	probes := 0
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = home
 	s.Env = []string{"HOME=" + home, "CHEZMOI_SOURCE_DIR=" + envSrc}
 	s.Runner = &testkit.FakeRunner{
@@ -232,7 +174,7 @@ func TestDoctorChezmoiSourceEnvOverride(t *testing.T) {
 			return runner.CommandResult{}, nil
 		},
 	}
-	if err := doctor.Run(t.Context(), s, doctor.Options{Only: []string{"sync"}, AsJSON: true}); err != nil {
+	if err := doctor.Run(t.Context(), s, doctor.Options{AsJSON: true}); err != nil {
 		t.Fatalf("doctor with CHEZMOI_SOURCE_DIR failed: %v", err)
 	}
 	if probes != 0 {
@@ -247,13 +189,41 @@ func TestDoctorChezmoiSourceEnvOverride(t *testing.T) {
 	if c, ok := findCheck(doc.Checks, "sync", "config-sync"); !ok || c.Status != "warn" || c.Condition != "drifted" {
 		t.Fatalf("expected config-sync warn/drifted from CHEZMOI_SOURCE_DIR, got %+v (%v)", c, ok)
 	}
+
+	// CHEZMOI_SOURCE_DIR without chezmoi binary on PATH cleanly skips instead of failing.
+	out.Reset()
+	s.Runner = &testkit.FakeRunner{Bins: map[string]string{}}
+	if err := doctor.Run(t.Context(), s, doctor.Options{AsJSON: true}); err != nil {
+		t.Fatalf("doctor without chezmoi binary failed: %v", err)
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := findCheck(doc.Checks, "sync", "config-sync"); !ok || c.Status != "skip" || c.Condition != "skipped" {
+		t.Fatalf("expected config-sync skip/skipped without chezmoi, got %+v (%v)", c, ok)
+	}
+}
+
+func TestDoctorAgentsPropagatesContextCancel(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".agents/skills/demo/SKILL.md"), "---\nname: demo\ndescription: Demo.\n---\n")
+	s := app.New("", true, &bytes.Buffer{}, &bytes.Buffer{})
+	s.Home = home
+	s.Env = []string{"HOME=" + home}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := doctor.Run(ctx, s, doctor.Options{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("doctor with canceled ctx = %v, want context.Canceled", err)
+	}
 }
 
 func TestDoctorGitSigningLiteralOpenSSHKey(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
+	setupConfiguredAgents(t, home)
 	var out bytes.Buffer
-	s := app.New("", true, strings.NewReader(""), &out, &bytes.Buffer{})
+	s := app.New("", true, &out, &bytes.Buffer{})
 	s.Home = home
 	s.Env = []string{"HOME=" + home}
 	s.Runner = &testkit.FakeRunner{
@@ -265,7 +235,7 @@ func TestDoctorGitSigningLiteralOpenSSHKey(t *testing.T) {
 			return runner.CommandResult{}, nil
 		},
 	}
-	if err := doctor.Run(t.Context(), s, doctor.Options{Only: []string{"secrets"}, AsJSON: true}); err != nil {
+	if err := doctor.Run(t.Context(), s, doctor.Options{AsJSON: true}); err != nil {
 		t.Fatalf("doctor literal ssh signing key failed: %v\n%s", err, out.String())
 	}
 	var doc struct {
@@ -274,7 +244,48 @@ func TestDoctorGitSigningLiteralOpenSSHKey(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if c, ok := findCheck(doc.Checks, "secrets", "git-signing"); !ok || c.Status != "pass" || c.Condition != "healthy" {
+	if c, ok := findCheck(doc.Checks, "sync", "git-signing"); !ok || c.Status != "pass" || c.Condition != "healthy" {
 		t.Fatalf("expected literal OpenSSH git-signing pass/healthy, got %+v (%v)", c, ok)
+	}
+}
+
+func TestDoctorSkillLinksAcceptSymlinkedSourcePath(t *testing.T) {
+	t.Parallel()
+	home := testkit.RealTempDir(t)
+	setupConfiguredAgents(t, home)
+	realSrc := filepath.Join(home, "real-dot")
+	linkSrc := filepath.Join(home, "chezmoi-link")
+	writeFile(t, filepath.Join(realSrc, "skills/demo/SKILL.md"), "---\nname: demo\ndescription: Demo.\n---\n")
+	if err := os.Symlink(realSrc, linkSrc); err != nil {
+		t.Fatal(err)
+	}
+	catalog := filepath.Join(home, ".agents/skills")
+	if err := os.RemoveAll(filepath.Join(catalog, "demo")); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate run_after_setup.sh creating the symlink from un-canonicalized CHEZMOI_SOURCE_DIR.
+	if err := os.Symlink(filepath.Join(linkSrc, "skills/demo"), filepath.Join(catalog, "demo")); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	s := app.New("", true, &out, &bytes.Buffer{})
+	s.Home = home
+	s.Env = []string{"HOME=" + home, "CHEZMOI_SOURCE_DIR=" + linkSrc}
+	s.Runner = &testkit.FakeRunner{
+		WhichFn: func(name string) (string, bool) { return "/usr/bin/" + name, name == "chezmoi" },
+		RunFn:   func([]string, runner.RunOptions) (runner.CommandResult, error) { return runner.CommandResult{}, nil },
+	}
+	if err := doctor.Run(t.Context(), s, doctor.Options{AsJSON: true}); err != nil {
+		t.Fatalf("doctor sync via symlinked source failed: %v\n%s", err, out.String())
+	}
+	var doc struct {
+		Checks []doctor.CheckResult `json:"checks"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := findCheck(doc.Checks, "sync", "config-sync"); !ok || c.Status != "pass" {
+		t.Fatalf("expected config-sync pass across symlinked source, got %+v (%v)", c, ok)
 	}
 }

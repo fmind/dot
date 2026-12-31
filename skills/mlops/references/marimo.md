@@ -1,6 +1,6 @@
 ---
 name: marimo
-description: "Reactive marimo Python notebooks and apps with clean Ruff overrides and safe exports."
+description: "Build reactive marimo Python notebooks and apps with clean Ruff overrides and safe exports."
 ---
 
 # Marimo Notebooks
@@ -13,7 +13,7 @@ Author reactive Python notebooks and apps (`marimo`), keeping plain Python scrip
 
 - Declare `marimo` in `[dependency-groups] dev` or run standalone PEP 723 notebooks.
 - Keep typed logic in `src/` called from thin cells because `ty` cannot type-check untyped `@app.cell` parameters.
-- Add per-file Ruff ignores for notebook cells (`["ANN", "B018", "D100", "PLC0415"]`) under `[tool.ruff.lint.per-file-ignores]`.
+- Add per-file Ruff ignores for notebook cells (`["ANN", "ARG001", "B018", "PLC0415"]`, plus `"D100"` and `"D103"` if docstring rules are enabled) under `[tool.ruff.lint.per-file-ignores]`.
 
 ```bash
 marimo edit --watch notebook.py

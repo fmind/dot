@@ -9,7 +9,7 @@ Keep shell scripts minimal, strict, and auditable, reserving them for thin boots
 
 Shell is fragile and weakly typed, so graduate early, well before `~100` lines or whenever logic needs retries, JSON/YAML parsing, or branching.
 
-Prefer an internal Go CLI per [go/foundation](../go/references/foundation/GUIDE.md) first, or a PEP 723 script per [python/script](../python/references/script.md) when Python fits better.
+Prefer an internal Go CLI per [go/foundation](../go/references/foundation.md) first, or a PEP 723 script per [python/script](../python/references/script.md) when Python fits better.
 
 ## Workflow
 
@@ -37,7 +37,6 @@ shfmt -d -i 2 -s <script>
 dash -n <posix-script>
 # Fish scripts (one file per invocation):
 fish --no-config --no-execute -- <script.fish>
-fish_indent --check -- <script.fish>
 ```
 
 ## Gotchas
@@ -54,4 +53,4 @@ fish_indent --check -- <script.fish>
 
 - [python/script](../python/references/script.md)
 - [mise](../mise/SKILL.md)
-- [github/ci-cd](../github/references/ci-cd/GUIDE.md)
+- [github/ci-cd](../github/references/ci-cd.md)

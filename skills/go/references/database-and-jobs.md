@@ -7,7 +7,7 @@ description: "Configure Go SQL, migrations, and background workers/jobs: pgx/v5,
 
 Favor explicit SQL, pure-Go drivers (`CGO_ENABLED=0`), and simple graceful-drain workers over heavy ORMs or complex brokers.
 
-## Databases & Migrations
+## Databases & migrations
 
 ### PostgreSQL (`pgx/v5` + `sqlc`)
 
@@ -25,7 +25,7 @@ Favor explicit SQL, pure-Go drivers (`CGO_ENABLED=0`), and simple graceful-drain
 
 - Embed SQL migrations via `//go:embed migrations/*.sql` with `goose.NewProvider` (never global `goose.SetBaseFS`) and expose a `migrate` subcommand for Cloud Run Jobs.
 
-## Background Workers, Cron & Cloud Run Jobs
+## Background workers, cron & Cloud Run Jobs
 
 - **Transactional queues**: Use `riverqueue/river` (`InsertTx`) when already on PostgreSQL for transactional jobs.
 - **Serverless queues**: Use **GCP Cloud Tasks** or **Cloud Scheduler** for serverless HTTP push.
@@ -35,7 +35,7 @@ Favor explicit SQL, pure-Go drivers (`CGO_ENABLED=0`), and simple graceful-drain
 - **In-flight drain**: Let in-flight work finish under a deadline (`riverClient.Stop(shutdownCtx)`).
 - **Idempotent handlers**: Make every job handler idempotent using unique job keys or transactional state transitions.
 - **Retry exit codes**: Exit non-zero on unhandled batch failures so Cloud Run Jobs / systemd retries trigger cleanly.
-- **Migrations before rollout**: Run DB migrations as a one-shot Cloud Run Job (`--args=migrate`) before promoting new service traffic per [gcloud/cloud-run](../../gcloud/references/cloud-run/GUIDE.md).
+- **Migrations before rollout**: Run DB migrations as a one-shot Cloud Run Job (`--args=migrate`) before promoting new service traffic per [gcloud/cloud-run](../../gcloud/references/cloud-run.md).
 
 ```bash
 go get golang.org/x/sync

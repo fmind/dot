@@ -1,6 +1,6 @@
 ---
 name: balancing
-description: "Severity scale, tenet balancing, and coordinator arbitration rules."
+description: "Apply severity scale, tenet balancing, and coordinator arbitration rules."
 ---
 
 # Severity and Priority Balancing
@@ -9,7 +9,7 @@ description: "Severity scale, tenet balancing, and coordinator arbitration rules
 
 The coordinator balances trade-offs across lenses using the five tenets in `~/.agents/AGENTS.md` and project risk.
 
-## Canonical Severity Scale
+## Canonical severity scale
 
 | Severity | Reviewer verdict | Lens meaning                                   | Universal bar                                                                                                                | Coordinator action                                                                                                 |
 | -------- | ---------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -19,13 +19,13 @@ The coordinator balances trade-offs across lenses using the five tenets in `~/.a
 
 Unreadable or missing primary review targets also emit `BLOCK` (fail closed), and reviewers omit nits with no `P3` tier.
 
-## Five Tenets & Reviewer Map
+## Five tenets & reviewer map
 
 Never let simplicity weaken security, solidity, or factual truth.
 
 Active role lenses live in [SKILL.md](../SKILL.md#core-roles) and `dot_agents/supagents/`.
 
-## Coordinator Arbitration Rules
+## Coordinator arbitration rules
 
 ### Verification and P0 gating
 
@@ -43,9 +43,9 @@ Active role lenses live in [SKILL.md](../SKILL.md#core-roles) and `dot_agents/su
 ### Round 2 and overrides
 
 - **Fresh Round 2**: Launch a fresh blocking reviewer (`invoke_subagent`, never `send_message`) on the fix diff only.
-- Do not re-block adjudicated overrides or re-review `P2`/`DELETIONS`.
+- **No repeat blocks**: Do not re-block adjudicated overrides or re-review `P2` or `DELETIONS`.
 - **Log overrides lightly**: Note downgraded or deferred verified `P1`s in `## Explain` or `## Decisions`.
-- Add a `Trade-Offs` table only when `>= 2` reviewers collide.
+- **Collision ledger**: Add a `Trade-Offs` table only when `>= 2` reviewers collide.
 
 ```markdown
 | Finding            | Lenses                   | Risk / Tenets         | Resolution                                 |

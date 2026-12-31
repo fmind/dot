@@ -21,7 +21,7 @@ Apply [humanize](../humanize/SKILL.md) for prose and visuals, defaulting to a 1-
 <!-- guides:start -->
 
 - [adr-rfc](references/adr-rfc.md): Write lightweight ADRs and architecture RFCs with scale bounds, alternatives, failure modes, and rollback.
-- [repository](references/repository/GUIDE.md): Sync README, AGENTS.md, and plain repo docs with verified behavior.
+- [repository](references/repository.md): Sync README, AGENTS.md, and plain repo docs with verified behavior.
 - [runbook-postmortem](references/runbook-postmortem.md): Write Day-2 operational runbooks, safe cutover plans, SLO alerts, and blameless incident postmortems.
 - [site](references/site.md): Build Zensical docs and Python API sites and deploy GitHub Pages.
 - [spec](references/spec.md): Write PRDs, feature briefs, Mermaid maps, and executable claim specs.
@@ -31,6 +31,6 @@ Apply [humanize](../humanize/SKILL.md) for prose and visuals, defaulting to a 1-
 ## Documentation
 
 - [humanize](../humanize/SKILL.md)
-- [project-setup](../agent-harnesses/references/project-setup.md)
+- [agent-harnesses/project-setup](../agent-harnesses/references/project-setup.md)
 - [diagrams-as-code](../diagrams-as-code/SKILL.md)
 - [mise](../mise/SKILL.md)

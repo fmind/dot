@@ -5,7 +5,7 @@ description: "Package typed ML jobs, validate Pandera schemas, prevent leakage, 
 
 # Data and Model Training
 
-Package typed ML jobs on [python/foundation](../../python/references/foundation/GUIDE.md) with schema validation and holdout evaluation.
+Package typed ML jobs on [python/foundation](../../python/references/foundation.md) with schema validation and holdout evaluation.
 
 Default tabular jobs to [polars](polars.md) plus a scikit-learn `Pipeline` baseline, adding `lightgbm` or `xgboost` when GBDTs beat the linear/tree baseline on holdout slices.
 

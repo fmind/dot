@@ -63,89 +63,18 @@ local secret_templates = {
   [".env.dist"] = true,
 }
 
-local function build_secret_patterns()
-  local patterns = {
-    "*/.aws/credentials",
-    "*/.aws/sso/cache/*",
-    "*/.azure/accessTokens.json",
-    "*/.azure/msal_token_cache.json",
-    "*/.cache/huggingface/*",
-    "*/.config/age/*",
-    "*/.config/antigravity/plugin-secrets.json",
-    "*/.config/bf/credentials/*",
-    "*/.config/chezmoi/key.txt",
-    "*/.config/configstore/firebase-tools.json",
-    "*/.config/dot/secrets/*",
-    "*/.config/fnox/*",
-    "*/.config/gcloud/access_tokens.db",
-    "*/.config/gcloud/application_default_credentials.json",
-    "*/.config/gcloud/credentials.db",
-    "*/.config/gcloud/legacy_credentials/*",
-    "*/.config/gh/hosts.yml",
-    "*/.config/gws/*",
-    "*/.config/gws-*/*",
-    "*/.config/pup/*",
-    "*/.config/resend/*",
-    "*/.config/sops/*",
-    "*/.copilot/apps.json",
-    "*/.copilot/hosts.json",
-    "*/.databrickscfg",
-    "*/.docker/config.json",
-    "*/.gemini/antigravity-cli/antigravity-oauth-token",
-    "*/.gemini/antigravity/mcp_oauth_tokens.json",
-    "*/.gemini/oauth_creds.json",
-    "*/.git-credentials",
-    "*/.gnupg/*",
-    "*/.kaggle/kaggle.json",
-    "*/.kube/config",
-    "*/.my.cnf",
-    "*/.netrc",
-    "*/.npmrc",
-    "*/.pgpass",
-    "*/.pi/agent/auth.json",
-    "*/.pi/agent/mcp-auth.json",
-    "*/.private.fish",
-    "*/.pypirc",
-    "*/.ssh/id_*",
-    "*/.terraform.d/credentials.tfrc.json",
-    "*/.vault-token",
-    ".env",
-    ".env.*",
-    ".fnox.local.toml",
-    "fnox.local.toml",
-    "*.pem",
-    "*.key",
-  }
-  local function add_env(name, suffix)
-    local raw = vim.env[name]
-    if raw and raw ~= "" then
-      local norm = vim.fs.normalize(raw)
-      patterns[#patterns + 1] = norm .. suffix
-    end
-  end
-  add_env("CLOUDSDK_CONFIG", "/*")
-  add_env("FNOX_AGE_KEY_FILE", "")
-  add_env("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", "/*")
-  add_env("GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE", "")
-  local xdg = vim.env.XDG_CONFIG_HOME
-  if xdg and xdg ~= "" then
-    local norm = vim.fs.normalize(xdg)
-    if vim.fs.basename(norm) ~= ".config" then
-      local base_count = #patterns
-      for i = 1, base_count do
-        local rel = patterns[i]:match("^%*/%.config(/.+)$")
-        if rel then
-          patterns[#patterns + 1] = norm .. rel
-        end
-      end
-    end
-  end
-  return patterns
-end
-
 vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile", "BufWritePre", "FileReadPre" }, {
   group = vim.api.nvim_create_augroup("dot_secret_buffer", { clear = true }),
-  pattern = build_secret_patterns(),
+  pattern = {
+    ".env",
+    ".env.*",
+    "fnox.local.toml",
+    "*/.config/fnox/*",
+    "*/.private.fish",
+    "*/.ssh/id_*",
+    "*.pem",
+    "*.key",
+  },
   callback = function(event)
     local name = vim.fn.fnamemodify(event.match, ":t"):lower()
     if secret_templates[name] or name:sub(-4) == ".pub" then

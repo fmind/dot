@@ -7,18 +7,18 @@ description: "Design HTTP/RPC/SDK wire contracts: RFC 9457 errors, cursor pagina
 
 Design HTTP, REST, RPC, webhook, and SDK wire contracts across trust boundaries before writing handlers or clients.
 
-## Contract Defaults
+Apply the full contract below to public or external APIs, keeping small internal `ServeMux` services lean while preserving strict input bounds, error hygiene, and client resilience.
 
-- **Explicit units and masks**: Suffix units (`_ms`, `_bytes`, `_usd_micros`, ISO-8601 UTC) and use explicit field masks for `PATCH`.
-- **Strict boundary schemas**: Validate inbound and outbound payloads with typed schemas, forbid server-owned fields, and bound string, array, and body sizes.
-- **Code-first specs**: Generate OpenAPI or Protobuf contracts from live code instead of hand-maintaining duplicates.
-- **RFC 9457 errors**: Emit `application/problem+json` per [RFC 9457](https://www.rfc-editor.org/info/rfc9457/) and never leak tracebacks or SQL in `500` responses.
-- **Accurate statuses**: Return `400`, `401`, `403`, `404`, `409`, `422`, and `429` with `Retry-After`.
+## Contract defaults
+
+- **Explicit units and masks**: Suffix units (`_ms`, `_bytes`, `_usd_micros`, ISO-8601 UTC), using explicit field masks on `PATCH` when partial updates need disambiguation.
+- **Strict boundary schemas**: Forbid server-owned fields and bound string/array/body sizes, generating OpenAPI or Protobuf specs from live code when shipping typed APIs (for example opt-in `huma/v2` or FastAPI).
+- **RFC 9457 errors**: Emit `application/problem+json` per [RFC 9457](https://www.rfc-editor.org/info/rfc9457/) with `Retry-After` on `429` and zero tracebacks or SQL in `500` responses.
 - **Bounded lists and async jobs**: Cap `List` endpoints with `max_page_size` and opaque cursors, returning `202 Accepted` plus a status URL or webhook for slow work.
-- **Idempotency and concurrency**: Require `Idempotency-Key` on state-creating `POST` calls and `ETag`/`If-Match` for optimistic concurrency.
+- **Idempotency and concurrency (when earned)**: Add `Idempotency-Key` on retried or side-effecting external `POST` writes and `ETag`/`If-Match` on concurrently mutated resources.
 - **Breaking changes**: Treat renames, removals, tighter validation, or type shifts as breaking, gate diffs, and emit `Deprecation` and `Sunset` headers first.
 
-## Client Resilience and Egress
+## Client resilience and egress
 
 - **Explicit timeouts**: Set connect, TLS, header, and idle transport timeouts alongside an outer monotonic total deadline.
 - **Bounded pagination**: Cap pages, records, bytes, and concurrency, stop on repeated cursors, and verify same origin (scheme, host, port) before following next links.

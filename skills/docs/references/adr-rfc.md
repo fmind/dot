@@ -9,9 +9,9 @@ Write [MADR](https://adr.github.io/madr/)-style ADRs at `docs/decisions/NNNN-<sl
 
 Escalate to full RFCs only for multi-service, stateful, or high-risk designs.
 
-Pair prose with [humanize](../../humanize/SKILL.md), visuals with [diagrams-as-code](../../diagrams-as-code/SKILL.md), and styled PDFs with [write/doc](../../write/references/doc/GUIDE.md).
+Pair prose with [humanize](../../humanize/SKILL.md), visuals with [diagrams-as-code](../../diagrams-as-code/SKILL.md), and styled PDFs with [write/doc](../../write/references/doc.md).
 
-## Default Lightweight ADR (~1 to 4 Pages)
+## Default lightweight ADR (~1 to 4 pages)
 
 ### 1. Summary and options
 
@@ -23,7 +23,7 @@ Pair prose with [humanize](../../humanize/SKILL.md), visuals with [diagrams-as-c
 
 - List top failure modes, safeguards, and non-trivial rollback paths, closing with a compact **Technical details** table.
 
-## Full Architecture RFC (Opt-In)
+## Full architecture RFC (opt-in)
 
 Add these deltas only for distributed, stateful, or high-risk platform designs.
 

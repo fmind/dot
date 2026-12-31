@@ -55,5 +55,5 @@ run = "tailwindcss -i assets/styles.css -o static/app.css --watch"
 ## Gotchas
 
 - **Explicit roots**: `source(none)` plus `@source` prevents cwd drift across root and CI runs and avoids scanning `go.sum` or `vendor/`.
-- Register additional template dirs (`../internal/templates`) explicitly.
+- **Extra template dirs**: Register additional template dirs (`../internal/templates`) explicitly.
 - **Verify minified classes**: Inspect rendered output via [chrome-devtools](chrome-devtools.md) to verify nested `.templ` or Jinja classes survive `--minify`.

@@ -16,8 +16,8 @@ docstring-code-format = true
 # Inherit Ruff 0.17+ curated defaults and layer safety and maintainability rules.
 extend-select = [
   "ARG",
-  "B904",
-  "B905",
+  "ASYNC",
+  "B",
   "C90",
   "DTZ",
   "E",
@@ -25,6 +25,9 @@ extend-select = [
   "N",
   "PERF",
   "PGH",
+  "PLE",
+  "PLW1641",
+  "PLW2901",
   "PTH",
   "RET",
   "RSE",

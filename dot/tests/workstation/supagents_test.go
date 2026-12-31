@@ -151,6 +151,43 @@ func TestReviewerTemplateIsReadOnly(t *testing.T) {
 	}
 }
 
+func TestReviewerTemplateMatchesBasePartials(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	tmplMeta, tmplBody := readFrontmatter(t, filepath.Join(root, "skills/subagent/templates/reviewer.md"))
+	baseMeta, baseBody := readFrontmatter(t, filepath.Join(root, "dot_agents/supagents/_reviewer_base.md"))
+	_, revBody := readFrontmatter(t, filepath.Join(root, "dot_agents/supagents/_reviewer.md"))
+
+	for _, host := range []string{"AGY", "COPILOT", "PI"} {
+		if diff := cmp.Diff(baseMeta[host], tmplMeta[host]); diff != "" {
+			t.Fatalf("reviewer template %s frontmatter drifted from _reviewer_base.md (-base +template):\n%s", host, diff)
+		}
+	}
+
+	_, revSuffix, ok := strings.Cut(revBody, "{{BODY}}")
+	if !ok {
+		t.Fatal("_reviewer.md missing {{BODY}} placeholder")
+	}
+	_, baseSuffix, ok := strings.Cut(baseBody, "{{BODY}}")
+	if !ok {
+		t.Fatal("_reviewer_base.md missing {{BODY}} placeholder")
+	}
+	wantContract := strings.TrimSpace(revSuffix) + "\n\n" + strings.TrimSpace(baseSuffix)
+
+	const marker = "## Output Contract"
+	_, gotRest, ok := strings.Cut(tmplBody, marker)
+	if !ok {
+		t.Fatalf("reviewer template missing %q section", marker)
+	}
+	gotContract := marker + gotRest
+	if diff := cmp.Diff(wantContract, gotContract); diff != "" {
+		t.Fatalf("reviewer template Output Contract drifted from _reviewer.md + _reviewer_base.md (-want +got):\n%s", diff)
+	}
+	if leak := hostToolLeakRe.FindString(tmplBody); leak != "" {
+		t.Fatalf("reviewer template leaked host-specific tool name %q", leak)
+	}
+}
+
 func TestSupagentsCompilesReadOnlyToGlobalTargets(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)

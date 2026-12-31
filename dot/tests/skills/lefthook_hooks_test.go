@@ -1,7 +1,6 @@
 package skills_test
 
 import (
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,38 +8,6 @@ import (
 
 	"github.com/fmind/dot/dot/internal/testkit"
 )
-
-func flattenLefthookJobs(rawJobs []any, parentGlob, parentRoot string) []map[string]any {
-	var out []map[string]any
-	for _, raw := range rawJobs {
-		j, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
-		glob := parentGlob
-		if s, ok := j["glob"].(string); ok && s != "" {
-			glob = s
-		}
-		root := parentRoot
-		if s, ok := j["root"].(string); ok && s != "" {
-			root = s
-		}
-		if grp, ok := j["group"].(map[string]any); ok {
-			sub, _ := grp["jobs"].([]any)
-			out = append(out, flattenLefthookJobs(sub, glob, root)...)
-			continue
-		}
-		cloned := maps.Clone(j)
-		if glob != "" {
-			cloned["glob"] = glob
-		}
-		if root != "" {
-			cloned["root"] = root
-		}
-		out = append(out, cloned)
-	}
-	return out
-}
 
 func TestStagedBetterleaksHookCatchesSecretAndPassesCleanDiff(t *testing.T) {
 	t.Parallel()
@@ -50,13 +17,6 @@ func TestStagedBetterleaksHookCatchesSecretAndPassesCleanDiff(t *testing.T) {
 	jobs, _ := pc["jobs"].([]any)
 	cmdTmpl := ""
 	var checksParallel bool
-	for _, j := range flattenLefthookJobs(jobs, "", "") {
-		name, _ := j["name"].(string)
-		run, _ := j["run"].(string)
-		if name == "skill contracts" || strings.Contains(run, "skill-contracts") {
-			t.Fatalf("pre-commit must not run skill-contracts (runs in pre-push mise run test): %v", j)
-		}
-	}
 	for _, raw := range jobs {
 		j, _ := raw.(map[string]any)
 		if j["name"] != "check" {

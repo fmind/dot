@@ -9,23 +9,23 @@ Author lean PRDs/feature briefs or turn informal specs into a plain-English draf
 
 Skip this loop on 1 to 2 day bug fixes or locked tickets (use a direct red-green-refactor unit test).
 
-## Core Principles
+## Core principles
 
 - **1-to-1 plain English to claims**: State each rule as one falsifiable behavior with a stable ID and zero test syntax, pairing happy paths with refusals.
 - **Local docstrings, global `CONTEXT.md`**: Put each claim's "why" in its docstring and keep boundaries, non-goals, and assumptions in prose-only `claims/CONTEXT.md`.
 - **Right-size invariants and evals**: Run property or state-machine checks inside claims, keeping stochastic AI evals outside `claims/`.
 
-## Standalone PRDs & Feature Briefs
+## Standalone PRDs & feature briefs
 
 Use a ~1-page brief by default, adding full PRD sections only for new products or cross-team initiatives.
 
-- **Problem and evidence**: State user, workflow pain, workaround, and observed frequency. For AI features, explain why simpler code or UX falls short.
+- **Problem and evidence**: State user, workflow pain, workaround, and observed frequency, explaining why simpler code or UX falls short on AI features.
 - **First slice and metrics**: Define one testable v1 slice, explicit Out of Scope items, upstream prerequisites, and a baseline-anchored metric with pass/fail checks.
 - **Full PRD deltas (opt-in)**: Add guardrail counter-metrics, kill criteria, and an owner/deadline per TBD.
 - **Edge-state matrix**: Cover onboarding, empty, permissions, partial failure, and migration.
-- **Handoffs**: Route architecture and rollback to [adr-rfc](adr-rfc.md), slices to [github/issues](../../github/references/issues.md), pricing/WBS to [estimate](../../estimate/SKILL.md), and formatted stakeholder docs to [write/doc](../../write/references/doc/GUIDE.md).
+- **Handoffs**: Route architecture and rollback to [adr-rfc](adr-rfc.md), slices to [github/issues](../../github/references/issues.md), pricing/WBS to [estimate](../../estimate/SKILL.md), and formatted stakeholder docs to [write/doc](../../write/references/doc.md).
 
-## Spec-to-Claims Workflow
+## Spec-to-claims workflow
 
 ### 1. Distill input into a draft with visual maps
 

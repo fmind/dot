@@ -98,8 +98,7 @@ func GitHubOwner(origin string) (string, bool) {
 func allowedOrigin(ctx context.Context, s *app.State, repository string, owners []string) (bool, error) {
 	res, err := runner.RunGit(ctx, s.Runner, "", runner.RunOptions{
 		Dir:     repository,
-		Timeout: s.TimeoutOr(originTimeout),
-		Check:   false,
+		Timeout: originTimeout,
 	}, "remote", "get-url", "origin")
 	if err != nil {
 		return false, err

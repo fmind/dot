@@ -33,5 +33,5 @@ Keep language-neutral rules here instead of repeating them in every stack skill.
 - [code-security](../code-security/SKILL.md)
 - [docs](../docs/SKILL.md)
 - [mise](../mise/SKILL.md)
-- [fmind-repositories](../fmind-repositories/SKILL.md)
+- [github/bootstrap](../github/references/bootstrap.md)
 - [subagent](../subagent/SKILL.md)

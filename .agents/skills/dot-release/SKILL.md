@@ -1,11 +1,11 @@
 ---
 name: dot-release
-description: "Qualify, publish, verify, and recover fmind/dot releases."
+description: "Qualify, tag, deploy, and recover fmind/dot releases."
 ---
 
 # Dot Release
 
-Qualify `fmind/dot` and publish releases by pushing `main` and a signed annotated tag `vX.Y.Z` so [cd.yml](../../../.github/workflows/cd.yml) gates, publishes, and attests the tagged commit.
+Qualify `fmind/dot` and publish releases by pushing `main`, waiting for [ci.yml](../../../.github/workflows/ci.yml), pushing a signed annotated tag `vX.Y.Z`, and deploying `dot` locally.
 
 Generic release rules live in [release guide](../../../skills/git-delivery/references/release.md). Run **Qualification** alone without committing, and run **Publish** only on `/dot-release` or an explicit release request.
 
@@ -25,33 +25,31 @@ Generic release rules live in [release guide](../../../skills/git-delivery/refer
 
 ## Publish (`fmind/dot` delta)
 
-- Unlike generic push-`main`, wait-for-CI, then-tag releases, `fmind/dot` pushes `main` and the signed annotated tag together.
-- `cd.yml` then gates Linux and macOS CI on the tagged commit itself, uploads draft archives (`dot`), attests `dist/checksums.txt`, and publishes.
+- `dot` is a personal workstation CLI deployed from source (`mise run deploy`), so releases use plain signed annotated tags without GoReleaser archives.
+- Push `main`, confirm CI is green on the target commit, push `vX.Y.Z`, and deploy `~/.local/bin/dot`.
 
 ```bash
-git fetch --tags origin && mise run all && goreleaser release --snapshot --clean
+git fetch --tags origin && mise run all
 git push origin main
 release_sha="$(git rev-parse HEAD)"
+run_id="$(gh run list --commit "$release_sha" --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
+gh run watch "$run_id" --exit-status
 git tag -s -m vX.Y.Z vX.Y.Z "$release_sha"
 git push origin refs/tags/vX.Y.Z
-gh run list --workflow cd.yml --branch vX.Y.Z
-gh run watch <run-id> --exit-status
 git ls-remote --exit-code --tags origin "refs/tags/vX.Y.Z" "refs/tags/vX.Y.Z^{}"
-gh release view vX.Y.Z
 mise run deploy && ~/.local/bin/dot --version && ~/.local/bin/dot config --json
 ```
 
-## Gotchas & Recovery
+## Gotchas & recovery
 
 - **Single Trivy config source**: `secure` reads `skills/code-security/templates/trivy.yaml` directly, so never add a duplicate copy under `dot_config/`.
-- **Scope Trivy suppressions**: Confirm versions first and log false positives in `.trivyignore.yaml` with `statement` and `expired_at`.
+- **Scope Trivy suppressions**: Confirm versions first and log false positives in `.trivyignore` (or pass `--ignorefile .trivyignore.yaml` in `[tasks.secure]` if adding a YAML waiver with `statement` and `expired_at`).
 - **Fix upstream tool breaks at source**: Update repo configs and skills rather than deployed copies when an upgraded CLI changes flags or completions.
-- **Recovery**: Never move tags or force-push. Failed CD publishes no release, so fix forward on `main` and cut the next tag.
+- **Recovery**: Never move tags or force-push. Fix forward on `main` and cut the next tag.
 - **Collisions and deploy**: Delete a local tag (`git tag -d <tag>`) only if it never reached remote, and retry `mise run deploy` on deploy failure.
 
 ## Documentation
 
-- [release guide](../../../skills/git-delivery/references/release.md)
-- [http-probing](../../../skills/engineering/references/http-probing.md)
+- [git-delivery/release](../../../skills/git-delivery/references/release.md)
 - [dot-development](../dot-development/SKILL.md)
 - [dot-skills](../dot-skills/SKILL.md)

@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/fmind/dot/dot/internal/app"
-	"github.com/fmind/dot/dot/internal/errs"
 	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 )
@@ -24,13 +23,6 @@ const (
 type ApplyOptions struct {
 	Targets []string
 	DryRun  bool
-	AsJSON  bool
-	Quiet   bool
-}
-
-// CheckOptions configures `dot trust check`.
-type CheckOptions struct {
-	Targets []string
 	AsJSON  bool
 	Quiet   bool
 }
@@ -52,7 +44,6 @@ type folderReport struct {
 	Path      string   `json:"path"`
 	Status    string   `json:"status"`
 	Harnesses []string `json:"harnesses,omitempty"`
-	Missing   []string `json:"missing,omitempty"`
 }
 
 type trustJSONReport struct {
@@ -105,16 +96,20 @@ func prepareTrustScope(ctx context.Context, s *app.State, targets []string) (tru
 	if len(targets) == 0 {
 		targets = []string{"."}
 	}
-	cfg, err := s.Config()
-	if err != nil {
-		return trustScope{}, err
+	var owners []string
+	if slices.Contains(targets, "all") {
+		cfg, err := s.Config()
+		if err != nil {
+			return trustScope{}, err
+		}
+		owners = cfg.Trust.GitHubOwners
 	}
 	rawHome, err := s.ResolveHome()
 	if err != nil {
 		return trustScope{}, err
 	}
 	home := fsx.EvalReal(rawHome)
-	folders, skipped, err := collectTrustTargets(ctx, s, targets, home, forbiddenSet(home), cfg.Trust.GitHubOwners)
+	folders, skipped, err := collectTrustTargets(ctx, s, targets, home, forbiddenSet(home), owners)
 	if err != nil {
 		return trustScope{}, err
 	}
@@ -142,7 +137,7 @@ func RunApply(ctx context.Context, s *app.State, opts ApplyOptions) error {
 		mode = "dry_run"
 	}
 	if len(scope.detected.names) == 0 {
-		return writeNoHarnesses(s, mode, false, opts.AsJSON, opts.Quiet, scope.skipped, color)
+		return writeNoHarnesses(s, mode, opts.AsJSON, opts.Quiet, scope.skipped, color)
 	}
 	addedByHarness, err := applyHarnessTrust(scope.home, scope.folders, scope.detected, !opts.DryRun)
 	if err != nil {
@@ -153,21 +148,6 @@ func RunApply(ctx context.Context, s *app.State, opts ApplyOptions) error {
 		return writeTrustApplyJSON(s.Stdout, mode, scope.detected.names, folderReports, scope.skipped, opts.Quiet)
 	}
 	return printTrustReport(s.Stdout, scope.home, folderReports, scope.skipped, opts.DryRun, opts.Quiet, color)
-}
-
-// RunCheck verifies folder trust across installed harnesses.
-func RunCheck(ctx context.Context, s *app.State, opts CheckOptions) error {
-	if slices.Contains(opts.Targets, "all") {
-		return errs.NewUsage("cannot combine check with 'all'")
-	}
-	scope, err := prepareTrustScope(ctx, s, opts.Targets)
-	if err != nil {
-		return err
-	}
-	if len(scope.detected.names) == 0 {
-		return writeNoHarnesses(s, "check", true, opts.AsJSON, opts.Quiet, scope.skipped, s.UseColor(s.Stdout))
-	}
-	return executeCheck(s, scope.folders, scope.detected, scope.home, opts)
 }
 
 func collectTrustTargets(ctx context.Context, s *app.State, targets []string, home string, forbidden map[string]struct{}, owners []string) (folders, skipped []string, err error) {
@@ -218,28 +198,23 @@ func detectHarnesses(home string) (detectedHarnesses, error) {
 	return d, nil
 }
 
-func writeNoHarnesses(s *app.State, mode string, check, asJSON, quiet bool, skipped []string, color bool) error {
+func writeNoHarnesses(s *app.State, mode string, asJSON, quiet bool, skipped []string, color bool) error {
 	if asJSON {
 		var shownSkipped []string
 		if !quiet {
 			shownSkipped = skipped
 		}
-		if err := report.WriteJSON(s.Stdout, trustJSONReport{
+		return report.WriteJSON(s.Stdout, trustJSONReport{
 			Mode:      mode,
-			Passed:    !check,
+			Passed:    true,
 			Harnesses: []string{},
 			Folders:   []folderReport{},
 			Skipped:   shownSkipped,
-		}); err != nil {
-			return err
-		}
-	} else if !quiet {
-		if _, err := io.WriteString(s.Stdout, report.Style("○ No agent harness state found; nothing to trust yet.", "dim", color)+"\n"); err != nil {
-			return err
-		}
+		})
 	}
-	if check {
-		return &errs.SilentExitError{Code: 1}
+	if !quiet {
+		_, err := io.WriteString(s.Stdout, report.Style("○ No agent harness state found; nothing to trust yet.", "dim", color)+"\n")
+		return err
 	}
 	return nil
 }
@@ -344,67 +319,6 @@ func printTrustReport(w io.Writer, home string, folderReports []folderReport, sk
 				return err
 			}
 		}
-	}
-	return nil
-}
-
-func buildTrustReports(folders, harnesses []string, missingMap map[string]map[string]struct{}, quiet bool) (shown []folderReport, allOK bool) {
-	allOK = true
-	shown = make([]folderReport, 0, len(folders))
-	for _, f := range folders {
-		var missing []string
-		for _, h := range harnesses {
-			if _, isMissing := missingMap[h][f]; isMissing {
-				missing = append(missing, h)
-			}
-		}
-		if len(missing) > 0 {
-			allOK = false
-			shown = append(shown, folderReport{Path: f, Status: "missing", Missing: missing})
-		} else if !quiet {
-			shown = append(shown, folderReport{Path: f, Status: "trusted", Harnesses: harnesses})
-		}
-	}
-	return shown, allOK
-}
-
-func writeTrustCheckText(s *app.State, home string, harnesses []string, shown []folderReport) error {
-	color := s.UseColor(s.Stdout)
-	for _, fr := range shown {
-		display := report.DisplayPathInHome(fr.Path, home)
-		var line string
-		if fr.Status == "missing" {
-			line = report.Style("-", "warn", color) + " " + report.Style(display, "bold", color) + ": not trusted in " + strings.Join(fr.Missing, ", ") + "\n"
-		} else {
-			line = report.Style("✓", "pass", color) + " " + report.Style(display, "bold", color) + ": trusted in " + strings.Join(harnesses, ", ") + "\n"
-		}
-		if _, err := io.WriteString(s.Stdout, line); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func executeCheck(s *app.State, folders []string, d detectedHarnesses, home string, opts CheckOptions) error {
-	missingMap, _, err := planHarnessFolders(home, folders, d)
-	if err != nil {
-		return err
-	}
-	shown, allOK := buildTrustReports(folders, d.names, missingMap, opts.Quiet)
-	if opts.AsJSON {
-		if err := report.WriteJSON(s.Stdout, trustJSONReport{
-			Mode:      "check",
-			Passed:    allOK,
-			Harnesses: d.names,
-			Folders:   shown,
-		}); err != nil {
-			return err
-		}
-	} else if err := writeTrustCheckText(s, home, d.names, shown); err != nil {
-		return err
-	}
-	if !allOK {
-		return &errs.SilentExitError{Code: 1}
 	}
 	return nil
 }

@@ -7,6 +7,8 @@ description: "Audit KPI analyses and A/B studies: evidence scope, UTC snapshot b
 
 Classify every study as descriptive, observational, or randomized before picking methods so causal claims match the evidence.
 
+## Study hygiene
+
 - **Snapshot bounds**: Query immutable snapshots with explicit UTC `[start, end)` bounds in [sql](../../sql/SKILL.md) (DuckDB) or [polars](polars.md), pinning timestamps or digests.
 - **Row attrition**: Log row counts on every filter, `dropna`, and join to catch survivorship bias and denominator drift.
 - **Production checks**: Pair headline KPIs with guardrail metrics and flag small-`n` slices explicitly.

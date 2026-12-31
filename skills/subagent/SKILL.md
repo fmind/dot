@@ -9,7 +9,7 @@ Keep producers dynamic (built-in subagents plus skills) and encode gates as stat
 
 Pass active skill paths at invocation (Skill-as-Rubric), and arbitrate findings via [balancing](references/balancing.md).
 
-## Triggering & Coordinator Loop
+## Triggering & coordinator loop
 
 ### 1. Skip routine edits (`Tier 0`)
 
@@ -29,33 +29,32 @@ Pass active skill paths at invocation (Skill-as-Rubric), and arbitrate findings 
 - Run Round 2 in a fresh subagent (`invoke_subagent`, never `send_message`) on the fix diff only.
 - Promote `>= 2` recurring defects per [lesson-learned](../skillify/references/lesson-learned.md).
 
-## Author, Compile & Calibrate
+## Author, compile & calibrate
 
-Follow [authoring](references/authoring.md), [template](templates/reviewer.md), and [calibration](references/calibration.md), auditing with `fmind-review-design`.
+Follow [authoring](references/authoring.md) (including [calibration](references/authoring.md#seeded-defect-calibration)) and [template](templates/reviewer.md), auditing new roles or major rewrites with `fmind-review-design`.
 
 ```bash
 supagents build --strict --scope project && supagents clean --scope project --no-input && supagents check --strict --scope project
 ```
 
-## Core Roles
+## Core roles
 
 - Active roles, model tiers, and partials live in `dot_agents/supagents/` (default fast tier, stepping up model and thinking on high-stakes roles).
+
+## Gotchas
+
+- **Startup snapshot**: `agy` snapshots compiled agents on start, so run `mise run apply` (or `supagents build`) before verifying edits in fresh runs (`go -C dot test -tags live ./tests/workstation -run TestSupagentLiveCalibration/<role>`).
+- **Retired roles**: When deleting `dot_agents/supagents/fmind-review-*.md`, add `.agents/supagents/<file>` to `.chezmoiremove` so apply removes the target.
 
 ## Task guides
 
 <!-- guides:start -->
 
-- [authoring](references/authoring.md): Design rules, host permission limits, and 4-block blueprint for reviewer supagents.
-- [balancing](references/balancing.md): Severity scale, tenet balancing, and coordinator arbitration rules.
-- [calibration](references/calibration.md): Seeded-defect calibration matrix and headless probes for reviewer supagents.
-- [headless-review](references/headless-review.md): Structured headless reviews across agy, pi, and copilot with JSON schema and fail-closed exit checks.
+- [authoring](references/authoring.md): Apply design rules, host permission limits, 4-block blueprint, and seeded-defect calibration for reviewer supagents.
+- [balancing](references/balancing.md): Apply severity scale, tenet balancing, and coordinator arbitration rules.
+- [headless-review](references/headless-review.md): Run structured headless reviews across agy, pi, and copilot with JSON schema and fail-closed exit checks.
 
 <!-- guides:end -->
-
-## Gotchas
-
-- **Startup snapshot**: `agy` snapshots agents on start, so verify edits in fresh runs (`go -C dot test -tags live ./tests/workstation`).
-- **Retired roles**: Deleting `dot_agents/supagents/fmind-review-*.md` prunes `~/.agents/supagents/` on apply.
 
 ## Documentation
 

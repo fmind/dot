@@ -16,7 +16,7 @@ func buildPruneSet(entries []AuditEntry) (pruned []PrunedEntry, shouldPrune func
 			pruned = append(pruned, PrunedEntry{Path: e.Path, Reason: e.Status, Harnesses: e.Harnesses})
 			prunePaths[e.Path] = struct{}{}
 			if filepath.IsAbs(e.Path) {
-				prunePaths[fsx.EvalReal(e.Path)] = struct{}{}
+				prunePaths[fsx.EvalRealAncestor(e.Path)] = struct{}{}
 			}
 		}
 	}
@@ -27,7 +27,7 @@ func buildPruneSet(entries []AuditEntry) (pruned []PrunedEntry, shouldPrune func
 		if !filepath.IsAbs(raw) {
 			return false
 		}
-		_, ok := prunePaths[fsx.EvalReal(raw)]
+		_, ok := prunePaths[fsx.EvalRealAncestor(raw)]
 		return ok
 	}
 	return pruned, shouldPrune
@@ -50,7 +50,7 @@ func executePrune(s *app.State, home string, opts PruneOptions) error {
 		mode = "dry_run"
 	}
 	if opts.AsJSON {
-		return writePruneJSON(s.Stdout, mode, opts.Quiet, audit.Harnesses, pruned)
+		return writePruneJSON(s.Stdout, mode, audit.Harnesses, pruned)
 	}
 	return writePruneText(s, home, pruned, opts.DryRun, opts.Quiet)
 }

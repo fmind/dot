@@ -71,8 +71,6 @@ toggle.name = "Switch to system preference"
 admonition = {}
 attr_list = {}
 footnotes = {}
-tables = {}
-toc.permalink = true
 pymdownx.details = {}
 pymdownx.highlight.anchor_linenums = true
 pymdownx.highlight.pygments_lang_class = true
@@ -81,7 +79,9 @@ pymdownx.mark = {}
 pymdownx.snippets.base_path = ["."]
 pymdownx.snippets.check_paths = true
 pymdownx.tabbed.alternate_style = true
-pymdownx.tasklist = { custom_checkbox = true, clickable_checkbox = true }
+pymdownx.tasklist = { clickable_checkbox = true, custom_checkbox = true }
+tables = {}
+toc.permalink = true
 
 [project.markdown_extensions.pymdownx.superfences]
 # Native Mermaid fences (mirrored locally via privacy.assets_include below).

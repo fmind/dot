@@ -1,6 +1,6 @@
 ---
 name: gpu-and-serving
-description: "PyTorch CUDA/CPU uv indexes, safetensors, Hugging Face CLI, and bounded vLLM GPU serving."
+description: "Configure PyTorch CUDA/CPU uv indexes, safetensors, Hugging Face CLI, and bounded vLLM GPU serving."
 ---
 
 # GPU PyTorch, Hugging Face & Model Serving
@@ -30,7 +30,7 @@ torch = [
 ]
 ```
 
-## Safe Weight Loading & Hugging Face (`hf`)
+## Safe weight loading & Hugging Face (`hf`)
 
 - **Safetensors first**: Load `.safetensors` from pinned SHA revisions (never `main`).
 - **Fallback & remote code**: Pass `weights_only=True` on any `torch.load(...)` fallback, and audit `trust_remote_code=True` in place.
@@ -40,7 +40,7 @@ torch = [
 - **HF auth & revisions**: Verify `hf auth whoami` (never `hf auth token`) and pass `--revision <sha>`.
 - **HF writes & jobs**: Always pass `--private` on creates/uploads, preview deletes with `--dry-run`, and pass job secrets by name (`--secrets HF_TOKEN`).
 
-## Self-Hosted Serving (vLLM)
+## Self-hosted serving (vLLM)
 
 - **OpenAI-compatible serving**: Bind loopback or private networks and pair clients with [providers](../../agent-frameworks/references/providers.md).
 - **Quantization**: Benchmark `FP8`/`INT4`/GGUF across cohort slices (TTFT/TPOT SLOs) and verify VRAM before raising `--max-model-len`.

@@ -8,7 +8,7 @@ pkg:
   # Development tools execute locally and in CI, so include their dependencies.
   include-dev-deps: true
 scan:
-  # Keep scans local: no usage data or version notices to Aqua (top-level keys are ignored).
+  # Keep scans local: no usage data or version notices (top-level keys are ignored).
   disable-telemetry: true
   skip-version-check: true
   # Betterleaks owns secret scanning so each repository keeps one secret scanner.
@@ -19,8 +19,8 @@ scan:
   # mise's npm tool locks use aube's pnpm-compatible format under its own name.
   # Trivy skips isolated Go tool modfiles under tools/ unless mapped to gomod.
   file-patterns:
-    - pnpm:aube-lock\.yaml
     - 'gomod:tools/.*\.mod$'
+    - pnpm:aube-lock\.yaml
   skip-dirs:
     - "**/.cache"
     - "**/.hypothesis"
@@ -30,9 +30,9 @@ scan:
     - "**/.ty_cache"
     - "**/.venv"
     - "**/__pycache__"
+    - "**/dist"
     - "**/node_modules"
     - .git
-    - "**/dist"
     - site
   skip-files:
     - "**/.coverage*"

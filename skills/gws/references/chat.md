@@ -1,13 +1,13 @@
 ---
 name: chat
-description: "Google Chat markup modes, payload checks, thread replies, and verification."
+description: "Format Google Chat markup modes, check payloads, send thread replies, and verify messages."
 ---
 
 # Google Chat Content and Threads
 
-Delegate voice, brevity, and pre-send gates to [humanize](../../humanize/SKILL.md) and [channel examples](../../humanize/references/examples/channels.md).
+Delegate voice, brevity, and pre-send gates to [humanize](../../humanize/SKILL.md) and [channel examples](../../humanize/references/examples.md#channel-examples-chat-email-prs-docs).
 
-## Message Structure and Safety
+## Message structure and safety
 
 - Keep main posts short (`~50` to `80` words) with zero emojis, putting flags, permissions, and links in a thread reply.
 - Replace language-tagged fences with bare ` ``` ` fences, pick one syntax mode per message, and scan outbound text with `betterleaks stdin --redact < message.txt`.
@@ -36,7 +36,7 @@ jq -n --rawfile text message.txt '{text: $text, markupSyntax: "MARKUP_SYNTAX_CHA
 jq -n --rawfile text message.md '{text: $text, markupSyntax: "MARKUP_SYNTAX_MARKDOWN"}' > body.json
 ```
 
-## Reply to an Existing Thread
+## Reply to an existing thread
 
 - Include `thread: {name: "spaces/SPACE/threads/THREAD"}` (from `thread.name`, distinct from `message.name`) in the JSON body.
 - Set `parent` and `messageReplyOption: "REPLY_MESSAGE_OR_FAIL"` in `--params` so bad references fail closed instead of opening a new thread.

@@ -1,8 +1,8 @@
 # Docs: https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html
-# Nightly restart only when ~/.local/bin/agy was updated since the daemon started (restarts abort active tasks).
+# Nightly restart only when the mise-installed agy binary changed since the daemon started (restarts abort active tasks).
 [Unit]
 Description=Restart agy's remote-control daemon if it runs an outdated binary
-ConditionFileIsExecutable=%h/.local/bin/agy
+ConditionFileIsExecutable=%h/.local/share/mise/shims/agy
 
 [Service]
 Type=oneshot

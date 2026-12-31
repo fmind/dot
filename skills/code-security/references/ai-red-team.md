@@ -7,9 +7,9 @@ description: "Red-team AI apps and agents (Go/pytest probes, garak/promptfoo): i
 
 Turn concrete AI attack paths into reproducible assessments and regression tests inside a project-local Go or `uv` environment.
 
-[threat-model](threat-model.md) owns design analysis, [code-review](code-review.md) owns source audits, and [evaluation](../../agent-frameworks/references/evaluation.md) owns multi-trial comparisons.
+[code-review](code-review.md) owns threat modeling and source audits, and [evaluation](../../agent-frameworks/references/evaluation.md) owns multi-trial comparisons.
 
-## Pick the Right Tier
+## Pick the right tier
 
 - **Tier 1 (Go `testing` or `pytest`, default)**: CI-native probes for tenant isolation, IDOR, replay, argument drift, MCP binding, escaping, spend caps, and loaders.
 - **Tier 2 (single-turn sweeps, opt-in)**: Use `garak` for model probing or `npm:promptfoo` for synthetic prompt/RAG matrices when broader sweeps are requested.
@@ -17,12 +17,12 @@ Turn concrete AI attack paths into reproducible assessments and regression tests
 ## Workflow
 
 1. **Record the boundary**: Capture revision, model, prompt hash, retrieval snapshot, actors, tools, and declared authority before testing.
-2. **Map frameworks**: Tie findings to **OWASP Agentic Top 10**, **MITRE ATLAS**, and **Google SAIF 2.0**, keeping customer evidence strictly in-project.
-3. **Target the real boundary**: Test the full app (never a bare model endpoint) with disposable records, controlled sinks, and synthetic markers.
+1. **Map frameworks**: Tie findings to **OWASP Agentic Top 10**, **MITRE ATLAS**, and **Google SAIF 2.0**, keeping customer evidence strictly in-project.
+1. **Target the real boundary**: Test the full app (never a bare model endpoint) with disposable records, controlled sinks, and synthetic markers.
    - Pair every forbidden outcome with a legitimate control that must still pass.
-4. **Verify and retest**: Mark hits `confirmed`, `refuted`, or `unresolved`, add a regression test, and re-run attacks, variants, and controls on equal budgets.
+1. **Verify and retest**: Mark hits `confirmed`, `refuted`, or `unresolved`, add a regression test, and re-run attacks, variants, and controls on equal budgets.
 
-## Non-Obvious Attack Surfaces
+## Non-obvious attack surfaces
 
 - **Indirect injection & egress**: Embed instructions in PDF/SVG/image metadata or retrieved docs, and test Markdown image/link-preview auto-fetch (`![x](https://sink.example.test/?d=<marker>)`).
 - **Semantic & prompt cache leaks**: Query another tenant's seeded record via retrieval, citations, caches, and follow-ups.

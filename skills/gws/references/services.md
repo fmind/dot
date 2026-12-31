@@ -1,6 +1,6 @@
 ---
 name: services
-description: "Drive, Docs, Sheets, Gmail, Calendar, and Slides content recipes and pagination."
+description: "Query, export, and paginate Drive, Docs, Sheets, Gmail, Calendar, and Slides content."
 ---
 
 # Workspace Content Recipes
@@ -9,7 +9,7 @@ Resolve stable IDs first because titles are not unique, save bounded responses p
 
 See [cli-and-requests](cli-and-requests.md) for the bundled PEP 723 helpers and [write](../../write/SKILL.md) for authoring deliverables.
 
-## Drive and Pagination
+## Drive and pagination
 
 - `drive.files.list` returns metadata only: resolve `shortcutDetails.targetId`, escape `q` outside JSON, and pass shared-drive flags when needed.
 - Retain `nextPageToken` and `incompleteSearch` in `fields`, and confirm exit `0` before merging pages via `jq -s` (`files`, `messages`, `spaces`, `items`).
@@ -26,8 +26,7 @@ uv run --script ~/.agents/skills/gws/scripts/drive_upload.py report.html --drive
 
 ## Docs, Sheets, Gmail, Calendar, and Slides
 
-- **Docs**: Legacy `body` covers tab 1 only, so pass `includeTabsContent: true` and extract readable text with [docs_text.py](../scripts/docs_text.py).
-- Author or patch Docs via [write/doc](../../write/references/doc/GUIDE.md).
+- **Docs**: Legacy `body` covers tab 1 only, so pass `includeTabsContent: true`, extract text via [docs_text.py](../scripts/docs_text.py), and author or patch via [write/doc](../../write/references/doc.md).
 - **Sheets**: Read with `values.get` (ragged rows, quote spaced sheet names), and author or format via [write/sheets](../../write/references/sheets.md).
 - **Gmail**: `messages.list` returns IDs only, so read via `gws gmail +read --id MESSAGE_ID --headers --format json`, and draft via [write/mail](../../write/references/mail.md).
 - **Calendar**: Bound by `calendarId` and window (`singleEvents=true`), separating exclusive-end `date` from RFC 3339 `dateTime` + IANA timezone and `sendUpdates`.

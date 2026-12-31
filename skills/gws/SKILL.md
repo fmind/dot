@@ -15,9 +15,11 @@ Use [write](../write/SKILL.md) to draft and build finished Workspace deliverable
 
 - Inspect `gws auth status` without printing secrets.
 - Isolate profiles via `GOOGLE_WORKSPACE_CLI_CONFIG_DIR` because `GOOGLE_WORKSPACE_CLI_TOKEN` and `GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE` override stored logins.
-- Run `gws` from a `.env`-free temp dir because it auto-loads ancestor `.env` files, and confirm `user` before writing.
+- Resolve repo `mise.toml` `GOOGLE_WORKSPACE_CLI_CONFIG_DIR` before entering a `.env`-free temp dir (because `gws` auto-loads ancestor `.env` files, and `cd /tmp/...` drops directory-scoped `mise` env), then confirm `user` inside that same temp dir before writing.
 
 ```bash
+gws_cfg="${GOOGLE_WORKSPACE_CLI_CONFIG_DIR:-$(mise env --json 2>/dev/null | jq -r '.GOOGLE_WORKSPACE_CLI_CONFIG_DIR // empty')}"
+[ -n "$gws_cfg" ] && export GOOGLE_WORKSPACE_CLI_CONFIG_DIR="$gws_cfg"
 gws auth status
 ```
 
@@ -35,20 +37,20 @@ gws drive files list --params '{"pageSize":10,"q":"trashed = false","fields":"ne
 
 - Follow [services](references/services.md) or [chat](references/chat.md), separate `--params` from `--json`, inspect `--dry-run`, and read back mutations.
 - Keep mutations minimal and idempotent via `requestId` or read-before-write.
-- Ask before sending mail or Chat messages, destructive writes, permission changes, or scope grants ([authentication](../dot-cli/references/authentication.md)).
+- Draft Gmail via [write/mail](../write/references/mail.md) (never send), and ask before posting Chat messages, destructive writes, permission changes, or scope grants ([authentication](../workstation/references/authentication.md)).
 
 ## Task guides
 
 <!-- guides:start -->
 
-- [chat](references/chat.md): Google Chat markup modes, payload checks, thread replies, and verification.
-- [cli-and-requests](references/cli-and-requests.md): Bundled gws helper scripts, file-based request construction, and failure recovery.
-- [services](references/services.md): Drive, Docs, Sheets, Gmail, Calendar, and Slides content recipes and pagination.
+- [chat](references/chat.md): Format Google Chat markup modes, check payloads, send thread replies, and verify messages.
+- [cli-and-requests](references/cli-and-requests.md): Use bundled gws helper scripts, build file-based requests, and recover from failures.
+- [services](references/services.md): Query, export, and paginate Drive, Docs, Sheets, Gmail, Calendar, and Slides content.
 
 <!-- guides:end -->
 
 ## Documentation
 
 - [write](../write/SKILL.md)
-- [mcp-setup](../agent-harnesses/references/mcp-setup.md)
-- [vendor-skills](../agent-harnesses/references/vendor-skills.md)
+- [agent-harnesses/mcp-setup](../agent-harnesses/references/mcp-setup.md)
+- [agent-harnesses/vendor-skills](../agent-harnesses/references/vendor-skills.md)

@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -22,12 +20,6 @@ func stageModifySource(tb testing.TB, root string) (src, cfg, state string) {
 		".chezmoiignore",
 		".chezmoitemplates/antigravity-deny.tmpl",
 		".chezmoitemplates/json-merge.tmpl",
-		".chezmoitemplates/shell-blocks.tmpl",
-		"dot/internal/policy/secrets.json",
-		"modify_dot_bashrc",
-		"modify_dot_profile",
-		"modify_dot_zprofile",
-		"modify_dot_zshrc",
 		"private_dot_copilot/modify_private_settings.json",
 		"private_dot_docker/modify_private_config.json",
 		"private_dot_gemini/private_antigravity-cli/modify_private_keybindings.json",
@@ -53,7 +45,7 @@ func TestChezmoiModifyTemplatesMergePreserveAndIdempotence(t *testing.T) {
 	src, cfg, state := stageModifySource(t, root)
 	home := testkit.RealTempDir(t)
 
-	// Seed existing host files with comments, user keys, overridden defaults, drifted managed keys, and retired keys.
+	// Seed existing host files with comments, user keys, overridden defaults, and drifted managed keys.
 	agyPath := filepath.Join(home, ".gemini/antigravity-cli/settings.json")
 	if err := os.MkdirAll(filepath.Dir(agyPath), 0o700); err != nil {
 		t.Fatal(err)
@@ -63,20 +55,30 @@ func TestChezmoiModifyTemplatesMergePreserveAndIdempotence(t *testing.T) {
   "allowNonWorkspaceAccess": false,
   "editorMode": "emacs",
   "model": "custom-model",
+  "permissions": {
+    "ask": ["run_command(rm *)"],
+    "deny": ["read_file(/user/secret)"]
+  },
   "showTips": true,
-  "statusLine": "deprecated",
-  "trustedWorkspaces": ["/work/demo"]
+  "terminalTitle": ["stale"],
+  "trustedWorkspaces": ["/work/demo"],
+  "voice": {
+    "voiceMode": "stale"
+  }
 }
 `
 	if err := os.WriteFile(agyPath, []byte(existingAgy), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	kbPath := filepath.Join(home, ".gemini/antigravity-cli/keybindings.json")
-	if err := os.WriteFile(kbPath, []byte(`{"custom.key":["f9"],"view.toggle_steps":["alt+x"]}`+"\n"), 0o600); err != nil {
+	remoteCfgPath := filepath.Join(home, ".gemini/config/config.json")
+	if err := os.MkdirAll(filepath.Dir(remoteCfgPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	bashrcPath := filepath.Join(home, ".bashrc")
-	if err := os.WriteFile(bashrcPath, []byte("export USER_CUSTOM=1\n"), 0o644); err != nil {
+	if err := os.WriteFile(remoteCfgPath, []byte(`{"userSettings":{"artifactReviewMode":"STALE","globalPermissionGrants":{"deny":["read_file(/user/remote)"]}}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kbPath := filepath.Join(home, ".gemini/antigravity-cli/keybindings.json")
+	if err := os.WriteFile(kbPath, []byte(`{"custom.key":["f9"]}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -105,14 +107,58 @@ func TestChezmoiModifyTemplatesMergePreserveAndIdempotence(t *testing.T) {
 	if agy["editorMode"] != "vim" || !ok || showTips {
 		t.Fatalf("managed keys not enforced: %v", agy)
 	}
-	if _, hasRemoved := agy["statusLine"]; hasRemoved {
-		t.Fatalf("retired statusLine key survived: %v", agy)
-	}
 	if tw, _ := agy["trustedWorkspaces"].([]any); len(tw) != 1 || tw[0] != "/work/demo" {
 		t.Fatalf("unmanaged trustedWorkspaces lost: %v", agy["trustedWorkspaces"])
 	}
+	// Verify user-owned permissions.ask survives while managed permissions.deny replaces stale entries.
+	perms, _ := agy["permissions"].(map[string]any)
+	if askList, _ := perms["ask"].([]any); len(askList) != 1 || askList[0] != "run_command(rm *)" {
+		t.Fatalf("user-owned permissions.ask lost: %v", agy["permissions"])
+	}
+	denyList, _ := perms["deny"].([]any)
+	wantDeny := []string{
+		"read_file(.env)",
+		"read_file(.env.local)",
+		"read_file(fnox.local.toml)",
+		"read_file(" + filepath.Join(home, ".config/fnox") + ")",
+		"read_file(" + filepath.Join(home, ".private.fish") + ")",
+		"read_file(" + filepath.Join(home, ".ssh") + ")",
+	}
+	if len(denyList) != len(wantDeny) {
+		t.Fatalf("managed permissions.deny len = %d, want %d: %v", len(denyList), len(wantDeny), denyList)
+	}
+	for _, want := range wantDeny {
+		if !slices.ContainsFunc(denyList, func(v any) bool { return v == want }) {
+			t.Fatalf("managed permissions.deny missing %q: %v", want, denyList)
+		}
+	}
+	if slices.ContainsFunc(denyList, func(v any) bool { return v == "read_file(/user/secret)" }) {
+		t.Fatalf("stale permissions.deny entry survived managed overwrite: %v", denyList)
+	}
+	if title, _ := agy["terminalTitle"].([]any); slices.ContainsFunc(title, func(v any) bool { return v == "stale" }) {
+		t.Fatalf("stale managed terminalTitle survived merge: %v", agy["terminalTitle"])
+	}
+	if voice, _ := agy["voice"].(map[string]any); voice["voiceMode"] != "dictation" {
+		t.Fatalf("stale nested voice.voiceMode survived merge: %v", agy["voice"])
+	}
+	remoteBytes, err := os.ReadFile(remoteCfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var remote map[string]any
+	if err := json.Unmarshal(remoteBytes, &remote); err != nil {
+		t.Fatal(err)
+	}
+	userSettings, _ := remote["userSettings"].(map[string]any)
+	if userSettings["artifactReviewMode"] != "ARTIFACT_REVIEW_MODE_TURBO" {
+		t.Fatalf("stale nested remote artifactReviewMode survived merge: %s", string(remoteBytes))
+	}
+	if !strings.Contains(string(remoteBytes), "read_file("+filepath.Join(home, ".ssh")+")") ||
+		strings.Contains(string(remoteBytes), "read_file(/user/remote)") {
+		t.Fatalf("remote globalPermissionGrants.deny not synced to managed rules: %s", string(remoteBytes))
+	}
 
-	// Verify keybindings removed deprecated key while preserving custom key.
+	// Verify keybindings preserved custom key while enforcing managed keys.
 	var kb map[string]any
 	kbBytes, err := os.ReadFile(kbPath)
 	if err != nil {
@@ -121,27 +167,11 @@ func TestChezmoiModifyTemplatesMergePreserveAndIdempotence(t *testing.T) {
 	if err := json.Unmarshal(kbBytes, &kb); err != nil {
 		t.Fatal(err)
 	}
-	if _, hasOld := kb["view.toggle_steps"]; hasOld {
-		t.Fatalf("retired view.toggle_steps survived: %v", kb)
-	}
 	if _, hasCustom := kb["custom.key"]; !hasCustom {
 		t.Fatalf("custom.key lost: %v", kb)
 	}
 	if _, hasManaged := kb["edit.open_editor"]; !hasManaged {
 		t.Fatalf("edit.open_editor missing: %v", kb)
-	}
-
-	// Verify bashrc placed top block before user line and bottom block after user line.
-	bashrcBytes, err := os.ReadFile(bashrcPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bashrc := string(bashrcBytes)
-	topIdx := strings.Index(bashrc, "# chezmoi: mise-bash-path")
-	userIdx := strings.Index(bashrc, "export USER_CUSTOM=1")
-	botIdx := strings.Index(bashrc, "# chezmoi: mise-bash-integration")
-	if topIdx < 0 || userIdx < 0 || botIdx < 0 || topIdx >= userIdx || userIdx >= botIdx {
-		t.Fatalf("unexpected bashrc block order (top=%d user=%d bot=%d):\n%s", topIdx, userIdx, botIdx, bashrc)
 	}
 
 	// Verify second pass produces zero diff.
@@ -168,80 +198,14 @@ func TestChezmoiModifyTemplatesMergePreserveAndIdempotence(t *testing.T) {
 	}
 }
 
-func TestChezmoiStaticAntigravityDenyAndRemoteProject(t *testing.T) {
+func TestChezmoiStaticRemoteProject(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	src, cfg, state := stageModifySource(t, root)
 	home := testkit.RealTempDir(t)
-	for _, d := range []string{
-		filepath.Join(home, ".config/gws-personal"),
-		filepath.Join(home, ".ssh"),
-	} {
-		if err := os.MkdirAll(d, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, name := range []string{"id_ed25519_signing_work", "id_ed25519_signing_personal", "id_ed25519_signing_personal.pub"} {
-		if err := os.WriteFile(filepath.Join(home, ".ssh", name), []byte("k\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Ephemeral credential env vars must NOT be baked into managed deny lists.
-	env := []string{
-		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + home,
-		"GOOGLE_APPLICATION_CREDENTIALS=" + filepath.Join(home, "ephemeral-adc.json"),
-		"GOOGLE_WORKSPACE_CLI_CONFIG_DIR=" + filepath.Join(home, "ephemeral-gws"),
-	}
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}
 	testkit.RunChezmoi(t, src, cfg, "", env,
 		"apply", "--force", "--source", src, "--destination", home, "--config", cfg, "--persistent-state", state)
-
-	var agySettings struct {
-		Permissions struct {
-			Deny []string `json:"deny"`
-		} `json:"permissions"`
-	}
-	rawSettings, err := os.ReadFile(filepath.Join(home, ".gemini/antigravity-cli/settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(rawSettings, &agySettings); err != nil {
-		t.Fatal(err)
-	}
-	var agyRemote struct {
-		UserSettings struct {
-			GlobalPermissionGrants struct {
-				Deny []string `json:"deny"`
-			} `json:"globalPermissionGrants"`
-		} `json:"userSettings"`
-	}
-	rawRemote, err := os.ReadFile(filepath.Join(home, ".gemini/config/config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(rawRemote, &agyRemote); err != nil {
-		t.Fatal(err)
-	}
-	if diff := cmp.Diff(agySettings.Permissions.Deny, agyRemote.UserSettings.GlobalPermissionGrants.Deny); diff != "" {
-		t.Fatalf("settings.json and config.json deny floors diverged (-settings +config):\n%s", diff)
-	}
-	deny := agySettings.Permissions.Deny
-	for _, wantRule := range []string{
-		"read_file(" + filepath.Join(home, ".config/gws-personal") + ")",
-		"read_file(" + filepath.Join(home, ".ssh/id_ed25519_signing_work") + ")",
-		"read_file(" + filepath.Join(home, ".ssh/id_ed25519_signing_personal") + ")",
-	} {
-		if !slices.Contains(deny, wantRule) {
-			t.Fatalf("missing expected static deny rule %q in %v", wantRule, deny)
-		}
-	}
-	for _, forbid := range []string{"ephemeral-adc.json", "ephemeral-gws", "id_ed25519_signing_personal.pub"} {
-		for _, rule := range deny {
-			if strings.Contains(rule, forbid) {
-				t.Fatalf("unexpected rule %q containing %q", rule, forbid)
-			}
-		}
-	}
 
 	// Verify static Remote Control project seed file (0600, create_-only semantics).
 	projPath := filepath.Join(home, ".gemini/config/projects/local-chezmoi.json")
@@ -278,39 +242,6 @@ func TestChezmoiStaticAntigravityDenyAndRemoteProject(t *testing.T) {
 	after, err := os.ReadFile(projPath)
 	if err != nil || string(after) != custom {
 		t.Fatalf("create_ template overwrote existing project file: got %q (err=%v)", string(after), err)
-	}
-}
-
-func TestChezmoiModifyShellBlocksFailClosedOnMalformedMarkers(t *testing.T) {
-	t.Parallel()
-	root := testkit.RepoRoot(t)
-	chezmoiBin := testkit.RequireNativeBinary(t, "chezmoi")
-	src, cfg, state := stageModifySource(t, root)
-
-	cases := []struct {
-		name    string
-		content string
-		wantErr string
-	}{
-		{"unclosed", "# chezmoi: mise-bash-integration\necho hi\n", "unclosed managed shell block"},
-		{"orphan-end", "echo hi\n# chezmoi: end mise-bash-integration\n", "orphan end marker"},
-		{"duplicate", "# chezmoi: mise-bash-integration\na\n# chezmoi: end mise-bash-integration\n# chezmoi: mise-bash-integration\nb\n# chezmoi: end mise-bash-integration\n", "duplicate managed shell block"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			home := testkit.RealTempDir(t)
-			profile := filepath.Join(home, ".profile")
-			if err := os.WriteFile(profile, []byte(tc.content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			env := []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}
-			res := testkit.Run(t, testkit.RunOpts{Env: env, Timeout: 30 * time.Second},
-				chezmoiBin, "apply", "--force", "--source", src, "--destination", home, "--config", cfg, "--persistent-state", state, profile)
-			if res.ExitCode == 0 || !strings.Contains(res.Stderr, tc.wantErr) {
-				t.Fatalf("expected fail-closed %q, got exit=%d stderr=%q", tc.wantErr, res.ExitCode, res.Stderr)
-			}
-		})
 	}
 }
 

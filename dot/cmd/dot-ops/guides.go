@@ -10,6 +10,7 @@ import (
 
 	"github.com/fmind/dot/dot/internal/contextbudget"
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/repoops"
 )
 
 func relPOSIX(base, p string) string {
@@ -20,67 +21,8 @@ func relPOSIX(base, p string) string {
 	return filepath.ToSlash(rel)
 }
 
-func parseGuideFrontmatter(text, label string) (name, description string, err error) {
-	node, _, err := contextbudget.ParseFrontmatterNode(text, label)
-	if err != nil {
-		return "", "", err
-	}
-	var nameOK, descOK bool
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		kNode, vNode := node.Content[i], node.Content[i+1]
-		switch kNode.Value {
-		case "name":
-			if vNode.Tag == "!!str" && strings.TrimSpace(vNode.Value) != "" {
-				name = vNode.Value
-				nameOK = true
-			}
-		case "description":
-			if vNode.Tag == "!!str" && strings.TrimSpace(vNode.Value) != "" {
-				description = vNode.Value
-				descOK = true
-			}
-		}
-	}
-	if !nameOK || !descOK {
-		return "", "", fmt.Errorf("%s: guide frontmatter requires non-empty name and description", label)
-	}
-	return name, description, nil
-}
-
-func discoverSkillFiles(root string) ([]string, error) {
-	var paths []string
-	for _, rel := range []string{"skills", ".agents/skills"} {
-		catalog := filepath.Join(root, filepath.FromSlash(rel))
-		entries, err := os.ReadDir(catalog)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return nil, err
-		}
-		for _, e := range entries {
-			if rel == ".agents/skills" && strings.HasPrefix(e.Name(), "local-") {
-				continue
-			}
-			dir := filepath.Join(catalog, e.Name())
-			info, lerr := os.Lstat(dir)
-			if lerr != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-				continue
-			}
-			skillPath := filepath.Join(dir, "SKILL.md")
-			skInfo, serr := os.Lstat(skillPath)
-			if serr != nil || skInfo.Mode()&os.ModeSymlink != 0 || !skInfo.Mode().IsRegular() {
-				continue
-			}
-			paths = append(paths, skillPath)
-		}
-	}
-	slices.Sort(paths)
-	return paths, nil
-}
-
 func syncGuides(root string, out io.Writer) error {
-	skillPaths, err := discoverSkillFiles(root)
+	skillPaths, err := repoops.DiscoverSkillFiles(root)
 	if err != nil {
 		return err
 	}
@@ -92,20 +34,20 @@ func syncGuides(root string, out io.Writer) error {
 			errs = append(errs, relSkill+": "+rerr.Error())
 			continue
 		}
-		if !strings.Contains(rawText, contextbudget.GuideStartMarker) && !strings.Contains(rawText, contextbudget.GuideEndMarker) {
+		if !strings.Contains(rawText, repoops.GuideStartMarker) && !strings.Contains(rawText, repoops.GuideEndMarker) {
 			continue
 		}
-		if contextbudget.HasBadGuideMarkers(rawText) {
-			errs = append(errs, fmt.Sprintf("%s: malformed or inverted %s / %s markers", relSkill, contextbudget.GuideStartMarker, contextbudget.GuideEndMarker))
+		if repoops.HasBadGuideMarkers(rawText) {
+			errs = append(errs, fmt.Sprintf("%s: malformed or inverted %s / %s markers", relSkill, repoops.GuideStartMarker, repoops.GuideEndMarker))
 			continue
 		}
 		dir := filepath.Dir(skillPath)
-		guidePaths, gerr := contextbudget.ListSkillGuides(dir)
+		guidePaths, gerr := repoops.ListSkillGuides(dir)
 		if gerr != nil {
 			errs = append(errs, relSkill+": "+gerr.Error())
 			continue
 		}
-		entries := make([]contextbudget.GuideEntry, 0, len(guidePaths))
+		entries := make([]repoops.GuideEntry, 0, len(guidePaths))
 		var metaErrs []string
 		for _, gp := range guidePaths {
 			relGuide := relPOSIX(root, gp)
@@ -114,19 +56,23 @@ func syncGuides(root string, out io.Writer) error {
 				metaErrs = append(metaErrs, fmt.Sprintf("%s: %v", relGuide, derr))
 				continue
 			}
-			name, desc, perr := parseGuideFrontmatter(string(data), relGuide)
+			fm, _, perr := repoops.ParseFrontmatterFields(string(data), relGuide)
 			if perr != nil {
 				metaErrs = append(metaErrs, perr.Error())
 				continue
 			}
-			entries = append(entries, contextbudget.GuideEntry{Path: gp, Name: name, Description: desc})
+			if !fm.NameOK || !fm.DescOK {
+				metaErrs = append(metaErrs, relGuide+": guide frontmatter requires non-empty name and description")
+				continue
+			}
+			entries = append(entries, repoops.GuideEntry{Path: gp, Name: fm.Name, Description: fm.Description})
 		}
 		if len(metaErrs) > 0 {
 			errs = append(errs, metaErrs...)
 			continue
 		}
-		wantBlock := contextbudget.RenderGuideIndex(dir, entries)
-		updated, changed := contextbudget.ReplaceGuideBlock(rawText, wantBlock)
+		wantBlock := repoops.RenderGuideIndex(dir, entries)
+		updated, changed := repoops.ReplaceGuideBlock(rawText, wantBlock)
 		if !changed {
 			continue
 		}

@@ -5,9 +5,11 @@ description: "Run local Docker, Compose, and macOS Colima runtimes and clean up 
 
 # Docker and Container Runtime Management
 
-Manage local containers and Compose stacks with `docker` and `docker compose`. Owners: [containerize](containerize.md), [trivy](../../code-security/references/trivy.md).
+Manage local containers and Compose stacks with `docker` and `docker compose`.
 
-## Runtimes & Guardrails
+Owners: [containerize](containerize.md), [trivy](../../code-security/references/trivy.md).
+
+## Runtimes & guardrails
 
 - **Scope explicitly**: Never auto-start a daemon, mutate the default context, or touch unrelated containers or volumes (pass `--context <context>` explicitly).
 - **Linux vs macOS**: Use host Docker Engine on Linux and [Colima](https://github.com/abiosoft/colima) via `mise` on macOS.

@@ -7,7 +7,7 @@ description: "Build server-rendered Go web UIs with GOTH (templ, vendored HTMX, 
 
 Build server-rendered HTML apps as one static Go binary using `templ`, vendored HTMX, standalone Tailwind, and native HTML with zero Node.js.
 
-## Stack & Layout
+## Stack & layout
 
 - **Templates (`a-h/templ`)**: Pin `"aqua:a-h/templ"` in `mise.toml` and add `github.com/a-h/templ` to `go.mod`.
 - **Styling (Tailwind)**: Follow [web-frontend/tailwind](../../web-frontend/references/tailwind.md) for standalone `tailwindcss`, `@source`, and `~/.agents/themes/tailwind/fmind.css`.
@@ -17,7 +17,7 @@ Build server-rendered HTML apps as one static Go binary using `templ`, vendored 
 - **Large media**: Serve media-heavy trees via `os.OpenRoot("static")` and `http.ServeContent` instead of `//go:embed`.
 - **File layout**: Keep `server.go` (exporting `NewHandler(logger, version)` for `cmd/<slug>/main.go`), `templates/layout.templ` + page `.templ` views, and `assets/styles.css`.
 
-## Security & HTMX Rules
+## Security & HTMX rules
 
 - **CSRF and headers**: Wrap routes with `http.NewCrossOriginProtection()` and `COOP`/`CORP` `same-origin` per [web-frontend](../../web-frontend/SKILL.md).
 - **Strict nonce CSP**: Apply per-request CSP nonces via `templ.WithNonce` and `templ.GetNonce`.

@@ -30,5 +30,4 @@
   "vimInsertFirst" true
   "voice" (dict "voiceMode" "dictation")
 -}}
-{{- $remove := list "statusLine" -}}
-{{- includeTemplate "json-merge.tmpl" (dict "stdin" .chezmoi.stdin "defaults" $defaults "managed" $managed "remove" $remove) -}}
+{{- includeTemplate "json-merge.tmpl" (dict "stdin" .chezmoi.stdin "defaults" $defaults "managed" $managed) -}}

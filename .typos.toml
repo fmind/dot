@@ -17,7 +17,6 @@ extend-ignore-re = [
 ]
 
 [default.extend-identifiers]
-BackgroundColour = "BackgroundColour" # Wails v3 application.WebviewWindowOptions field
 MITRE = "MITRE" # MITRE ATLAS framework
 PNGs = "PNGs" # plural acronym (split as PN+Gs)
 RTO = "RTO" # Recovery Time Objective

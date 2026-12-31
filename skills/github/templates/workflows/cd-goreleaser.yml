@@ -50,6 +50,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: goreleaser release --clean --draft
       - name: Attest release checksums
+        # Private/internal attestations require GitHub Enterprise Cloud, remove this guard only on GHEC.
+        if: ${{ !github.event.repository.private }}
         uses: actions/attest@v4
         with:
           subject-checksums: dist/checksums.txt

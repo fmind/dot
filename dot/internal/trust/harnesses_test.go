@@ -51,14 +51,14 @@ func TestHarnessStoreEdges(t *testing.T) {
 	}
 
 	// readTrustText returns empty for missing file and rejects invalid UTF-8.
-	if txt, err := readTrustText(filepath.Join(home, "does-not-exist.json")); err != nil || txt != "" {
+	if txt, err := readTrustText(home, "does-not-exist.json"); err != nil || txt != "" {
 		t.Fatalf("missing readTrustText = (%q, %v)", txt, err)
 	}
 	badUTF8 := filepath.Join(home, "bad-utf8.json")
 	if err := os.WriteFile(badUTF8, []byte{0xff, 0xfe}, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readTrustText(badUTF8); err == nil || !strings.Contains(err.Error(), "UTF-8") {
+	if _, err := readTrustText(home, "bad-utf8.json"); err == nil || !strings.Contains(err.Error(), "UTF-8") {
 		t.Fatalf("expected invalid UTF-8 error, got %v", err)
 	}
 }

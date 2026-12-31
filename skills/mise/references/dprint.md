@@ -5,9 +5,11 @@ description: "Configure and format JSON, Markdown, TOML, and YAML with dprint."
 
 # dprint
 
-Format JSON, Markdown, TOML, and YAML with `dprint`. Go uses [golangci-lint fmt](../../go/references/foundation/GUIDE.md) and Python uses [Ruff](../../python/references/foundation/GUIDE.md#ruff-and-ty).
+Format JSON, Markdown, TOML, and YAML with `dprint`.
 
-## Configuration & Commands
+Go uses [golangci-lint fmt](../../go/references/foundation.md) and Python uses [Ruff](../../python/references/foundation.md#ruff-and-ty).
+
+## Configuration & commands
 
 Copy [dprint.jsonc.template](../templates/dprint.jsonc.template) to `dprint.jsonc` at the repo root (or `.config/dprint.jsonc`).
 

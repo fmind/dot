@@ -13,9 +13,10 @@ import (
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
+	"go.yaml.in/yaml/v4/plugin/aliasdata"
+	"go.yaml.in/yaml/v4/plugin/loaderlimits"
 
 	"github.com/fmind/dot/dot/internal/fsx"
-	"github.com/fmind/dot/dot/internal/yamlx"
 )
 
 // MaxInputBytes caps any measured instruction, skill, or subagent file at 1 MiB.
@@ -23,9 +24,22 @@ const (
 	MaxInputBytes   = 1 << 20
 	maxCatalogDirs  = 4096
 	maxCatalogFiles = 10000
+	maxYAMLDepth    = 64
+	maxIncludeDepth = 8
+	maxIncludeFiles = 64
 )
 
-var frontmatterFenceRe = regexp.MustCompile(`^---[ \t]*$`)
+var (
+	frontmatterFenceRe = regexp.MustCompile(`^---[ \t]*$`)
+	inlineIncludeRe    = regexp.MustCompile(`@\[[^\]\r\n]+\]\(([^)\s]+)\)`)
+	noAliasPlugin      = func() *aliasdata.Plugin {
+		p, err := aliasdata.New(aliasdata.WithDisable(true))
+		if err != nil {
+			panic(err)
+		}
+		return p
+	}()
+)
 
 // Entry represents one measured AGENTS.md, skill, or subagent file.
 type Entry struct {
@@ -96,7 +110,6 @@ func ReadContextInput(p string) (string, error) {
 type FrontmatterMeta struct {
 	Name        string `yaml:"name"`
 	Description string `yaml:"description"`
-	Extends     string `yaml:"extends"`
 }
 
 // ParseFrontmatterNode parses strict YAML frontmatter bounded by --- lines into a MappingNode,
@@ -120,12 +133,33 @@ func ParseFrontmatterNode(text, label string) (*yaml.Node, string, error) {
 	}
 	raw := strings.Join(lines[1:closing], "\n")
 	body := strings.Join(lines[closing+1:], "\n")
-	root, ok, err := yamlx.DecodeSingleDocument([]byte(raw), label)
+	if strings.TrimSpace(raw) == "" {
+		return nil, "", errors.New(label + ": frontmatter must be a string-keyed mapping")
+	}
+	var doc yaml.Node
+	err := yaml.Load(
+		[]byte(raw),
+		&doc,
+		yaml.WithPlugin(loaderlimits.New(loaderlimits.DepthValue(maxYAMLDepth))),
+		yaml.WithPlugin(noAliasPlugin),
+	)
 	if err != nil {
 		return nil, "", errors.New(label + ": invalid frontmatter; repair its YAML")
 	}
-	if !ok || root.Kind != yaml.MappingNode {
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 		return nil, "", errors.New(label + ": frontmatter must be a string-keyed mapping")
+	}
+	root := doc.Content[0]
+	seen := make(map[string]struct{}, len(root.Content)/2)
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		k := root.Content[i]
+		if k.Kind != yaml.ScalarNode || k.Tag != "!!str" {
+			return nil, "", errors.New(label + ": frontmatter must be a string-keyed mapping")
+		}
+		if _, dup := seen[k.Value]; dup {
+			return nil, "", errors.New(label + ": invalid frontmatter; repair its YAML")
+		}
+		seen[k.Value] = struct{}{}
 	}
 	return root, body, nil
 }
@@ -285,14 +319,198 @@ func scanCatalogDir(task walkTask, label string, skipDirs map[string]struct{}, s
 	return dirs, files, nil
 }
 
-func scopeEntries(ctx context.Context, agents, skills, subagents, scope string) ([]Entry, error) {
+func stripInlineCode(line string) string {
+	if !strings.Contains(line, "`") {
+		return line
+	}
+	var b strings.Builder
+	b.Grow(len(line))
+	for i := 0; i < len(line); {
+		if line[i] != '`' {
+			b.WriteByte(line[i])
+			i++
+			continue
+		}
+		j := i
+		for j < len(line) && line[j] == '`' {
+			j++
+		}
+		fenceLen := j - i
+		closed := -1
+		for k := j; k < len(line); {
+			if line[k] != '`' {
+				k++
+				continue
+			}
+			m := k
+			for m < len(line) && line[m] == '`' {
+				m++
+			}
+			if m-k == fenceLen {
+				closed = m
+				break
+			}
+			k = m
+		}
+		if closed == -1 {
+			b.WriteString(line[i:j])
+			i = j
+			continue
+		}
+		i = closed
+	}
+	return b.String()
+}
+
+func parseFenceMarker(line string) (byte, int, bool) {
+	trimmed := strings.TrimLeft(line, " ")
+	if len(line)-len(trimmed) > 3 || len(trimmed) < 3 {
+		return 0, 0, false
+	}
+	ch := trimmed[0]
+	if ch != '`' && ch != '~' {
+		return 0, 0, false
+	}
+	n := 0
+	for n < len(trimmed) && trimmed[n] == ch {
+		n++
+	}
+	if n < 3 {
+		return 0, 0, false
+	}
+	if ch == '`' && strings.Contains(trimmed[n:], "`") {
+		return 0, 0, false
+	}
+	return ch, n, true
+}
+
+func extractInlineIncludes(text string) []string {
+	var targets []string
+	var fenceChar byte
+	fenceLen := 0
+	clean := strings.ReplaceAll(text, "\r\n", "\n")
+	for line := range strings.SplitSeq(clean, "\n") {
+		if fenceChar != 0 {
+			trimmed := strings.TrimLeft(line, " ")
+			if len(line)-len(trimmed) <= 3 {
+				n := 0
+				for n < len(trimmed) && trimmed[n] == fenceChar {
+					n++
+				}
+				if n >= fenceLen && strings.TrimSpace(trimmed[n:]) == "" {
+					fenceChar = 0
+					fenceLen = 0
+				}
+			}
+			continue
+		}
+		if ch, n, ok := parseFenceMarker(line); ok {
+			fenceChar = ch
+			fenceLen = n
+			continue
+		}
+		for _, m := range inlineIncludeRe.FindAllStringSubmatch(stripInlineCode(line), -1) {
+			target := strings.TrimSpace(m[1])
+			if target == "" || strings.Contains(target, "://") || strings.HasPrefix(strings.ToLower(target), "mailto:") {
+				continue
+			}
+			targets = append(targets, target)
+		}
+	}
+	return targets
+}
+
+func isHomeRelative(target string) bool {
+	return target == "~" || strings.HasPrefix(target, "~/")
+}
+
+func resolveIncludePath(parentPath, target, home string) string {
+	if isHomeRelative(target) {
+		return filepath.Clean(fsx.ExpandPath(target, home))
+	}
+	if filepath.IsAbs(target) {
+		return filepath.Clean(target)
+	}
+	return filepath.Clean(filepath.Join(filepath.Dir(parentPath), target))
+}
+
+func agentsEntries(ctx context.Context, rootPath, scope, home, confinementDir string, skipHomeRefs bool) ([]Entry, error) {
+	canonRoot := fsx.EvalReal(confinementDir)
+	seen := make(map[string]struct{})
+	var entries []Entry
+	var walk func(p, name string, depth int) error
+	walk = func(p, name string, depth int) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		canon := fsx.EvalRealAncestor(p)
+		if !fsx.IsWithin(canonRoot, canon) {
+			return errors.New("AGENTS.md include escapes " + scope + " root: " + p)
+		}
+		if _, ok := seen[canon]; ok {
+			return nil
+		}
+		if depth > maxIncludeDepth {
+			return errors.New("AGENTS.md include depth exceeds limit: " + p)
+		}
+		if len(entries) >= maxIncludeFiles {
+			return errors.New("AGENTS.md inline include count exceeds limit: " + p)
+		}
+		text, err := ReadContextInput(p)
+		if err != nil {
+			return err
+		}
+		seen[canon] = struct{}{}
+		entries = append(entries, makeEntry(scope, "agents", name, p, countLines(text), utf8.RuneCountInString(text), 0))
+		for _, rawTarget := range extractInlineIncludes(text) {
+			if isHomeRelative(rawTarget) {
+				if skipHomeRefs {
+					baseHome := home
+					if baseHome == "" {
+						baseHome = string(filepath.Separator) + "home"
+					}
+					globalRoot := filepath.Join(baseHome, ".agents")
+					if !fsx.IsWithin(globalRoot, filepath.Clean(fsx.ExpandPath(rawTarget, baseHome))) {
+						return errors.New("AGENTS.md include escapes " + scope + " root: " + rawTarget)
+					}
+					continue
+				}
+				if scope == "local" {
+					return errors.New("local AGENTS.md include must be project-relative: " + rawTarget)
+				}
+			} else if scope == "local" && filepath.IsAbs(rawTarget) {
+				return errors.New("local AGENTS.md include must be project-relative: " + rawTarget)
+			}
+			resolved := resolveIncludePath(p, rawTarget, home)
+			if !fsx.IsWithin(canonRoot, fsx.EvalRealAncestor(resolved)) {
+				return errors.New("AGENTS.md include escapes " + scope + " root: " + rawTarget)
+			}
+			if _, err := os.Lstat(resolved); err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					continue
+				}
+				return errors.New("cannot inspect AGENTS.md include: " + resolved + ": " + err.Error())
+			}
+			if err := walk(resolved, filepath.Base(resolved), depth+1); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := walk(rootPath, "AGENTS.md", 0); err != nil {
+		return nil, err
+	}
+	return entries, nil
+}
+
+func scopeEntries(ctx context.Context, agents, skills, subagents, scope, home, confinementDir string, skipHomeRefs bool) ([]Entry, error) {
 	entries := []Entry{}
 	if agents != "" && pathExistsOrSymlink(agents) {
-		text, err := ReadContextInput(agents)
+		agentEntries, err := agentsEntries(ctx, agents, scope, home, confinementDir, skipHomeRefs)
 		if err != nil {
 			return nil, err
 		}
-		entries = append(entries, makeEntry(scope, "agents", "AGENTS.md", agents, countLines(text), utf8.RuneCountInString(text), 0))
+		entries = append(entries, agentEntries...)
 	}
 	skillSkipDirs := map[string]struct{}{
 		"synced":     {},

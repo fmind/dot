@@ -8,8 +8,3 @@ update:
   freeze: true
 rules:
   action-release-cooldown: warn
-shellcheck:
-  enable:
-    - check-extra-masked-returns
-    - check-set-e-suppressed
-    - deprecate-which

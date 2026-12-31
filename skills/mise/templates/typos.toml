@@ -1,19 +1,19 @@
 # Docs: https://github.com/crate-ci/typos/blob/master/docs/reference.md
+
 [files]
+# Scan hidden dirs (.agents/, .github/) while skipping Git internals.
+ignore-hidden = false
 extend-exclude = [
-  ".cache/**",
   ".git/**",
-  ".mise/locks/**",
-  ".venv/**",
-  "dist/**",
-  "go.sum",
-  "mise.lock",
-  "site/**",
-  "uv.lock",
 ]
 
 [default]
 locale = "en-us"
+# Inline pragmas for intentional-typo or non-English lines and Markdown blocks.
+extend-ignore-re = [
+  '(?Rm)^.*(?:#|//)\s*typos:\s*ignore-line$',
+  '(?s)<!--\s*typos:off\s*-->.*?<!--\s*typos:on\s*-->',
+]
 
 [default.extend-words]
 # Tool names flagged by default dictionaries.

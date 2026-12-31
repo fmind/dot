@@ -6,7 +6,7 @@
     "keepRecentTokens" 12000
     "reserveTokens" 8192
   )
-  "defaultTools" (list "+codemode" "+grep" "+find" "+ls")
+  "defaultTools" (list "+codemode" "+find" "+grep" "+ls")
   "notices" (dict
     "cacheMisses" true
     "cacheWarming" true

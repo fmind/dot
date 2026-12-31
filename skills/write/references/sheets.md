@@ -9,10 +9,10 @@ Create and update Google Sheets via [gws](../../gws/SKILL.md) (`gws sheets`) and
 
 Follow [humanize](../../humanize/SKILL.md) and customer brand tokens (or `~/.agents/DESIGN.md`).
 
-## Authoring Paths
+## Authoring paths
 
 - **Native Sheets API**: Create via `spreadsheets create`, move to `<FOLDER_ID>`, and write `RAW` data plus `USER_ENTERED` formulas.
-- Apply `spreadsheets.batchUpdate` for `addTable`, `addConditionalFormatRule`, and `updateDimensionProperties`.
+- **Rich formatting**: Apply `spreadsheets.batchUpdate` for `addTable`, `addConditionalFormatRule`, and `updateDimensionProperties`.
 - **CSV or `.xlsx` import**: Upload via `drive_upload.py` with `--target-mime application/vnd.google-apps.spreadsheet` (`--dry-run --json` first).
 - **Template copy**: Copy via `gws drive files copy` with `parents: ["<FOLDER_ID>"]` (overrides source ACLs), then update ranges via `values.batchUpdate`.
 
@@ -53,7 +53,7 @@ printf '%s\n' "$resp" \
   | jq -e '[.. | strings | select(test("^#(REF!|NAME\\?|VALUE!|DIV/0!|N/A|NUM!|NULL!|ERROR!)$"))] | length == 0'
 ```
 
-## Executive-to-Raw Layout
+## Executive-to-raw layout
 
 | Tab            | Role                      | Key elements                                                                                                    |
 | :------------- | :------------------------ | :-------------------------------------------------------------------------------------------------------------- |
@@ -71,4 +71,3 @@ printf '%s\n' "$resp" \
 - **Locale-dependent formulas**: `USER_ENTERED` parses separators per `locale` (`en_US` uses `,` and `.`), so set `properties.locale` on create.
 - **Native Table vs basic filter**: `addTable` includes built-in filtering and sorting, so skip `setBasicFilter` on the same range and keep `fontSize` as an integer.
 - **No blind `append` retries**: `values.append` is non-idempotent, so write explicit A1 ranges via `values.batchUpdate`.
-- **Sharing boundaries**: Never widen Drive sharing without explicit approval.

@@ -14,6 +14,7 @@ Follow [engineering/cli-contracts](../../engineering/references/cli-contracts.md
 ### Surface and entrypoints
 
 - **Thin `cmd/<slug>/main.go`**: Keep domain logic in the root package or `internal/`, limiting `main.go` to flag parsing, wiring, and exit mapping.
+- **Multi-surface UAI adapters**: Use [uai](../../uai/SKILL.md) (`surfaces.Main`) instead of hand-wiring `urfave/cli/v3` when projecting CLI, MCP, HTTP, and Skill surfaces together.
 - **Env sources**: Use `Sources: cli.EnvVars(...)` (or `cli.NewValueSourceChain` with config files) instead of separate env libraries.
 - **ADK exception**: Keep `google.golang.org/adk/v2` launchers (`full.NewLauncher()`) separate from `urfave/cli/v3`.
 
@@ -22,8 +23,7 @@ Follow [engineering/cli-contracts](../../engineering/references/cli-contracts.md
 - **Streams and `SIGPIPE`**: Write data to `c.Root().Writer`, diagnostics to `c.Root().ErrWriter`, and handle `syscall.SIGPIPE` via `signal.Notify` in `main()`.
 - **No-op `ExitErrHandler`**: Override default `ExitErrHandler` because it calls `os.Exit` and skips defers.
 - **Custom exit mapping**: Keep exit handling in `main()` so custom `EPIPE`, signal (`130`/`143`), and JSON exit mapping run cleanly.
-- **Subcommand flag inheritance**: Root flags do not parse after a subcommand, and `OnUsageError` is not inherited.
-- **Shared leaf flags**: Mirror shared flags on leaf commands and read them via `Lineage()`.
+- **Subcommand flag inheritance**: `urfave/cli/v3` inherits root flags (`Local: false`) and `OnUsageError` by default, so mark root-only flags with `Local: true` and read inherited flags directly via `c.Bool(...)` / `c.String(...)`.
 - **Keep `-v` free**: Set `HideVersion: true` with a `Local: true` `--version` (`-V`) flag on the root command.
 - **TTY detection**: Detect stdout and stderr TTYs separately via `golang.org/x/term.IsTerminal` (never `os.ModeCharDevice`, true on `/dev/null`).
 - **TTY anti-spoofing**: Sanitize control/bidi runes before writing untrusted text to a TTY.

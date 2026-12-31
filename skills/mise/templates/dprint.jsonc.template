@@ -10,6 +10,6 @@
     "textWrap": "never"
   },
   // Populate checksum-pinned plugins during bootstrap:
-  // dprint config add --checksum --minimum-dependency-age P2D npm:dprint-plugin-yaml npm:@dprint/json npm:@dprint/markdown npm:@dprint/toml
+  // dprint config add --checksum --minimum-dependency-age P2D npm:@dprint/json npm:@dprint/markdown npm:@dprint/toml npm:dprint-plugin-yaml
   "plugins": []
 }

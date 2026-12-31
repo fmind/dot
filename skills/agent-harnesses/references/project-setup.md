@@ -7,7 +7,7 @@ description: "Set up repo AGENTS.md, shared skills, host discovery, and override
 
 Author shared project instructions and skills once, adding host overrides only where needed ([AGENTS.md](https://agents.md), [Agent Skills](https://agentskills.io/specification)).
 
-[docs/repository](../../docs/references/repository/GUIDE.md) owns instruction prose, and [mcp-setup](mcp-setup.md) owns MCP registration.
+[docs/repository](../../docs/references/repository.md) owns instruction prose, and [mcp-setup](mcp-setup.md) owns MCP registration.
 
 ## Workflow
 
@@ -33,9 +33,9 @@ Author shared project instructions and skills once, adding host overrides only w
 
 - Launch each CLI at the repo root, run `dot context --check`, and confirm instructions, skills, and MCP via the discovery table below.
 - Listings prove discovery only, captured model inputs prove prompt inclusion, and instrumented tests prove behavioral compliance.
-- Vet third-party packages via [vendor-skills](vendor-skills.md), and sync doc and skill updates through [docs/repository](../../docs/references/repository/GUIDE.md).
+- Vet third-party packages via [vendor-skills](vendor-skills.md), and sync doc and skill updates through [docs/repository](../../docs/references/repository.md).
 
-## Host Discovery
+## Host discovery
 
 Where managed hosts load the persona, global skills (`~/.agents/skills`), and workspace skills, plus their read-only check:
 
@@ -43,7 +43,7 @@ Where managed hosts load the persona, global skills (`~/.agents/skills`), and wo
 | ----------- | ------------------------------------------------------------ | ---------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------ |
 | Antigravity | `~/.gemini/{AGENTS,GEMINI}.md` (or `~/.gemini/config/`)      | `~/.agents/skills` and `~/.gemini/config/skills` -> `~/.agents/skills` | `.agents/skills` (walks up to repo root)                 | `/skills` in-session (`/skills reload` refreshes)      |
 | Copilot     | `~/.copilot/copilot-instructions.md`                         | `~/.copilot/skills` or `~/.agents/skills`                              | `.github/skills`, `.agents/skills`, or `.claude/skills`  | `copilot skill list --json`, `instruction list --json` |
-| Pi          | `~/.pi/agent/AGENTS.md` (symlinked to `~/.agents/AGENTS.md`) | `~/.agents/skills` (native) or `~/.pi/agent/skills`                    | `.agents/skills` (walks up to repo root) or `.pi/skills` | `/skill:` autocomplete, `pi config`                    |
+| Pi          | `~/.pi/agent/AGENTS.md` (symlinked to `~/.agents/AGENTS.md`) | `~/.agents/skills` (native) or `~/.pi/agent/skills`                    | `.agents/skills` (walks up to repo root) or `.pi/skills` | `/skill:` autocomplete, `pi list`                      |
 
 ### Same-name resolution
 
@@ -64,4 +64,4 @@ Keep skill names unique across global and project scopes and host built-ins.
 - **One rule body**: Never create project `CLAUDE.md` or `CLAUDE.local.md`, because Claude Code loads either instead of `AGENTS.md`.
 - **Vet repo configs before enabling**: Review repository hooks, MCP servers, skills, plugins, and custom agents first.
 - **Keep client skills project-local**: Store org or client skills, plugins, agents, and rules in repo `.agents/` on multi-tenant machines.
-- Never place client packages in global `~/.gemini/config/{skills,plugins,agents}` or `~/.agents/`.
+- **No client packages in global dirs**: Never place client packages in global `~/.gemini/config/{skills,plugins,agents}` or `~/.agents/`.

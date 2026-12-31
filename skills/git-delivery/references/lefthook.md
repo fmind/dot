@@ -15,7 +15,7 @@ Thin Git hooks run fast staged checks on commit and delegate push verification t
 - Copy [lefthook.yml](../templates/lefthook.yml) and merge the matching formatter block from [Stack Formatter Deltas](#stack-formatter-deltas).
 - Wire `lefthook install` into `mise run install` and run `lefthook validate` after edits.
 
-## Stack Formatter Deltas
+## Stack formatter deltas
 
 Add the matching job under `pre-commit.jobs[format].group.jobs` in [lefthook.yml](../templates/lefthook.yml).
 

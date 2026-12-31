@@ -36,7 +36,7 @@ type PullResult struct {
 }
 
 func applyPullStep(ctx context.Context, s *app.State, dir string, dryRun bool, res *PullResult) error {
-	localDeadline := time.Now().Add(statusTimeoutFor(s))
+	localDeadline := time.Now().Add(statusTimeout)
 	bi, err := readBranchStatus(ctx, s, dir, localDeadline)
 	if err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
@@ -91,7 +91,7 @@ func pullOne(ctx context.Context, s *app.State, dir string, dryRun bool) (PullRe
 		}
 		return res, nil
 	}
-	bi, err := readBranchStatus(ctx, s, dir, time.Now().Add(statusTimeoutFor(s)))
+	bi, err := readBranchStatus(ctx, s, dir, time.Now().Add(statusTimeout))
 	if err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
 			return PullResult{}, cerr
@@ -108,7 +108,7 @@ func pullOne(ctx context.Context, s *app.State, dir string, dryRun bool) (PullRe
 		res.NoUpstream = true
 		return res, nil
 	}
-	if err := fetchRepo(ctx, s, dir, time.Now().Add(fetchTimeoutFor(s))); err != nil {
+	if err := fetchRepo(ctx, s, dir, time.Now().Add(pullTimeout)); err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
 			return PullResult{}, cerr
 		}
@@ -134,7 +134,7 @@ func pullStatusMessage(count int, dryRun bool) string {
 
 // RunPull fetches and fast-forwards configured or explicit repositories concurrently.
 func RunPull(ctx context.Context, s *app.State, opts PullOptions) error {
-	if err := s.RequireTools([][]string{{"git"}}); err != nil {
+	if err := s.RequireTools("git"); err != nil {
 		return err
 	}
 	repos, err := FindGitRepositories(ctx, s, opts.Paths)
@@ -143,7 +143,7 @@ func RunPull(ctx context.Context, s *app.State, opts PullOptions) error {
 	}
 	cleanup := func() {}
 	if len(repos) > 0 && !opts.AsJSON {
-		cleanup = report.StatusLineMode(s.Stderr, pullStatusMessage(len(repos), opts.DryRun), s.EffectiveColorMode())
+		cleanup = report.StatusLine(s.Stderr, pullStatusMessage(len(repos), opts.DryRun), s.NoColor)
 	}
 	results, err := runner.RunParallel(ctx, concurrency, repos, func(c context.Context, dir string) (PullResult, error) {
 		return pullOne(c, s, dir, opts.DryRun)
@@ -182,12 +182,12 @@ func RunPull(ctx context.Context, s *app.State, opts PullOptions) error {
 		}
 		return nil
 	}
+	if opts.Quiet && len(visible) == 0 {
+		return nil
+	}
 	if len(results) == 0 {
 		_, err := io.WriteString(s.Stdout, "No git repositories found in configured pull directories.\n")
 		return err
-	}
-	if opts.Quiet && len(visible) == 0 {
-		return nil
 	}
 	if err := renderPullTable(s, visible); err != nil {
 		return err
@@ -274,7 +274,7 @@ func renderPullTable(s *app.State, results []PullResult) error {
 	}
 	return report.WriteTable(s.Stdout, headers, rows, report.TableOptions{
 		RightCols: []int{3, 4},
-		ColorMode: s.EffectiveColorMode(),
+		NoColor:   s.NoColor,
 		CellStyle: func(r, c int, cell string) string {
 			return pullCellStyle(rows, r, c, cell)
 		},

@@ -74,19 +74,3 @@ func (e *SilentExitError) Error() string { return "" }
 
 // ExitCode returns the requested process exit code.
 func (e *SilentExitError) ExitCode() int { return e.Code }
-
-// ExitError reports a failure with an explicit process exit status (for example 127).
-type ExitError struct {
-	Code    int
-	Message string
-	Err     error
-}
-
-// Error returns the diagnostic text.
-func (e *ExitError) Error() string { return e.Message }
-
-// ExitCode returns the process exit status.
-func (e *ExitError) ExitCode() int { return e.Code }
-
-// Unwrap returns the wrapped cause, if any.
-func (e *ExitError) Unwrap() error { return e.Err }

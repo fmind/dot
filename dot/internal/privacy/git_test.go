@@ -15,7 +15,7 @@ import (
 func TestStagedBlobBatchAndLimit(t *testing.T) {
 	t.Parallel()
 
-	t.Run("real_git_skips_oversized_binary_and_flags_plaintext_diff", func(t *testing.T) {
+	t.Run("real_git_flags_oversized_staged_blob", func(t *testing.T) {
 		t.Parallel()
 		repo := t.TempDir()
 		home := t.TempDir()
@@ -29,26 +29,13 @@ func TestStagedBlobBatchAndLimit(t *testing.T) {
 			}
 		}
 		run("init", "-q", "-b", "main")
-		bigBin := make([]byte, 70*1024)
-		bigBin[0], bigBin[1], bigBin[2], bigBin[3], bigBin[4] = 0x89, 'P', 'N', 'G', 0x00
-		if err := os.WriteFile(filepath.Join(repo, "asset.bin"), bigBin, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(repo, "oversized.txt"), bytes.Repeat([]byte("a"), 70*1024), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		run("add", "asset.bin")
+		run("add", "oversized.txt")
 		hits, err := scanStagedFilesWithLimit(t.Context(), runner.NewOSRunner(), repo, compileTokens(nil), 64*1024)
-		if err != nil || len(hits) != 0 {
-			t.Fatalf("expected oversized binary skipped, got hits=%v err=%v", hits, err)
-		}
-		if err := os.WriteFile(filepath.Join(repo, ".gitattributes"), []byte("*.txt -diff binary\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(repo, "spoofed.txt"), bytes.Repeat([]byte("a"), 70*1024), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		run("add", ".gitattributes", "spoofed.txt")
-		hits, err = scanStagedFilesWithLimit(t.Context(), runner.NewOSRunner(), repo, compileTokens(nil), 64*1024)
-		if err != nil || !strings.Contains(strings.Join(hits, "\n"), "staged text blob exceeds size limit") {
-			t.Fatalf("expected oversized -diff plaintext flagged, got hits=%v err=%v", hits, err)
+		if err != nil || !strings.Contains(strings.Join(hits, "\n"), "staged blob exceeds size limit") {
+			t.Fatalf("expected oversized staged blob flagged, got hits=%v err=%v", hits, err)
 		}
 	})
 

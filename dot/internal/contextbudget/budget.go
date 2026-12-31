@@ -17,7 +17,7 @@ import (
 // Discovery budget ceilings and warning thresholds.
 const (
 	ContextTokenLimit         = 5000
-	GlobalAgentsWarnTokens    = 2200
+	GlobalAgentsWarnTokens    = 1500
 	LocalAgentsWarnTokens     = 1200
 	LocalAgentsWarnLines      = 50
 	CombinedStartupWarnTokens = 7000
@@ -151,66 +151,62 @@ func isValidContextSource(dir string) bool {
 	return isDirFollowing(filepath.Join(dir, "skills")) && aErr == nil && info.Mode().IsRegular()
 }
 
-func resolveGlobalRoots(globalRoot, source, home string) (agents, skills, subagents string, err error) {
+func sourceNotFoundError(msg, source string) error {
+	hint := "Pass --source <dir> pointing to the fmind/dot repository root."
+	abs := source
+	if resolved, err := filepath.Abs(source); err == nil {
+		abs = resolved
+	}
+	if filepath.Base(abs) == "dot" && isValidContextSource(filepath.Dir(abs)) {
+		hint = "Pass --source .. when running with go -C dot."
+	}
+	return errs.NewNotFound(msg, hint)
+}
+
+func resolveGlobalRoots(source, home string) (agents, skills, subagents string, err error) {
 	if source != "" {
 		src, err := resolveRoot(source, home)
 		if err != nil {
 			return "", "", "", err
 		}
 		if !isValidContextSource(src) {
-			return "", "", "", app.SourceNotFoundError("invalid dot source: "+src+"; expected skills/ and dot_agents/AGENTS.md", src, isValidContextSource)
+			return "", "", "", sourceNotFoundError("invalid dot source: "+src+"; expected skills/ and dot_agents/AGENTS.md", src)
 		}
 		return filepath.Join(src, "dot_agents", "AGENTS.md"), filepath.Join(src, "skills"), filepath.Join(src, "dot_agents", "supagents"), nil
 	}
-	if globalRoot == "" {
-		globalRoot = "~/.agents"
-	}
-	root, err := resolveRoot(globalRoot, home)
+	root, err := resolveRoot("~/.agents", home)
 	if err != nil {
 		return "", "", "", err
 	}
 	return filepath.Join(root, "AGENTS.md"), filepath.Join(root, "skills"), filepath.Join(root, "supagents"), nil
 }
 
-// GlobalScope caches resolved global instruction, skill, and subagent paths and entries across multiple BuildReportWithGlobal calls.
-type GlobalScope struct {
-	Agents    string
-	Skills    string
-	Subagents string
-	Entries   []Entry
+type primaryAgentsStats struct {
+	lines           int
+	estimatedTokens int
 }
 
-// LoadGlobalScope resolves and measures the global context scope once for reuse across repositories.
-func LoadGlobalScope(ctx context.Context, globalRoot, source, home string) (GlobalScope, error) {
-	globalAgents, globalSkills, globalSubagents, err := resolveGlobalRoots(globalRoot, source, home)
-	if err != nil {
-		return GlobalScope{}, err
+func primaryAgentsFor(entries []Entry, agentsPath string) primaryAgentsStats {
+	if agentsPath == "" {
+		return primaryAgentsStats{}
 	}
-	entries, err := scopeEntries(ctx, globalAgents, globalSkills, globalSubagents, "global")
-	if err != nil {
-		return GlobalScope{}, err
+	want := fsx.EvalReal(agentsPath)
+	for _, e := range entries {
+		if e.Kind == "agents" && fsx.EvalReal(e.Path) == want {
+			return primaryAgentsStats{
+				lines:           e.Lines,
+				estimatedTokens: EstimatedTokens(e.Characters),
+			}
+		}
 	}
-	return GlobalScope{
-		Agents:    globalAgents,
-		Skills:    globalSkills,
-		Subagents: globalSubagents,
-		Entries:   entries,
-	}, nil
-}
-
-// BuildReport computes discovery token budgets and duplicate names across global and project scopes.
-func BuildReport(ctx context.Context, project, globalRoot, source, home string) (Report, error) {
-	global, err := LoadGlobalScope(ctx, globalRoot, source, home)
-	if err != nil {
-		return Report{}, err
-	}
-	return BuildReportWithGlobal(ctx, project, global, home)
+	return primaryAgentsStats{}
 }
 
 func assembleReport(
 	coverage string,
 	roots map[string]RootPaths,
 	totals map[string]ScopeTotals,
+	primary map[string]primaryAgentsStats,
 	dups, dupSubs []DuplicateItem,
 	entries []Entry,
 ) Report {
@@ -225,13 +221,13 @@ func assembleReport(
 		passed = passed && b.Passed && sb.Passed
 	}
 	warnings := []string{}
-	if g := totals["global"].AgentsEstimatedTokens; g > GlobalAgentsWarnTokens {
+	if g := primary["global"].estimatedTokens; g > GlobalAgentsWarnTokens {
 		warnings = append(warnings, fmt.Sprintf("Global AGENTS.md is %s estimated tokens (> %s target); move channel craft or tool workflows into skills/.", report.FormatInt(g), report.FormatInt(GlobalAgentsWarnTokens)))
 	}
-	if l := totals["local"].AgentsEstimatedTokens; l > LocalAgentsWarnTokens {
+	if l := primary["local"].estimatedTokens; l > LocalAgentsWarnTokens {
 		warnings = append(warnings, fmt.Sprintf("Local AGENTS.md is %s estimated tokens (> %s target); move procedures to .agents/skills/ and user guides to docs/.", report.FormatInt(l), report.FormatInt(LocalAgentsWarnTokens)))
 	}
-	if lines := totals["local"].AgentsLines; lines > LocalAgentsWarnLines {
+	if lines := primary["local"].lines; lines > LocalAgentsWarnLines {
 		warnings = append(warnings, fmt.Sprintf("Local AGENTS.md is %s lines (> %s target); keep project instructions concise and move procedures to .agents/skills/.", report.FormatInt(lines), report.FormatInt(LocalAgentsWarnLines)))
 	}
 	if c := totals["combined"].StartupEstimatedTokens; c > CombinedStartupWarnTokens {
@@ -252,8 +248,16 @@ func assembleReport(
 	}
 }
 
-// BuildReportWithGlobal computes discovery token budgets and duplicates reusing a preloaded GlobalScope.
-func BuildReportWithGlobal(ctx context.Context, project string, global GlobalScope, home string) (Report, error) {
+// BuildReport computes discovery token budgets and duplicate names across global and project scopes.
+func BuildReport(ctx context.Context, project, source, home string) (Report, error) {
+	globalAgents, globalSkills, globalSubagents, err := resolveGlobalRoots(source, home)
+	if err != nil {
+		return Report{}, err
+	}
+	globalEntries, err := scopeEntries(ctx, globalAgents, globalSkills, globalSubagents, "global", home, filepath.Dir(globalAgents), source != "")
+	if err != nil {
+		return Report{}, err
+	}
 	if project == "" {
 		project = "."
 	}
@@ -264,12 +268,11 @@ func BuildReportWithGlobal(ctx context.Context, project string, global GlobalSco
 	if !isDirFollowing(proj) {
 		return Report{}, errors.New("project directory does not exist: " + proj)
 	}
-	globalAgents, globalSkills, globalSubagents, globalEntries := global.Agents, global.Skills, global.Subagents, global.Entries
 	localAgents := filepath.Join(proj, "AGENTS.md")
 	localSkills := filepath.Join(proj, ".agents", "skills")
 	localSubagents := filepath.Join(proj, ".agents", "supagents")
 
-	localEntries, err := scopeEntries(ctx, localAgents, localSkills, localSubagents, "local")
+	localEntries, err := scopeEntries(ctx, localAgents, localSkills, localSubagents, "local", home, proj, false)
 	if err != nil {
 		return Report{}, err
 	}
@@ -282,19 +285,26 @@ func BuildReportWithGlobal(ctx context.Context, project string, global GlobalSco
 	if err != nil {
 		return Report{}, err
 	}
+	globalUnique := dedupeEntries(globalEntries)
+	localUnique := dedupeEntries(localEntries)
 	totals := map[string]ScopeTotals{
-		"global":   computeTotals(dedupeEntries(globalEntries)),
-		"local":    computeTotals(dedupeEntries(localEntries)),
+		"global":   computeTotals(globalUnique),
+		"local":    computeTotals(localUnique),
 		"combined": computeTotals(combined),
+	}
+	primary := map[string]primaryAgentsStats{
+		"global": primaryAgentsFor(globalUnique, globalAgents),
+		"local":  primaryAgentsFor(localUnique, localAgents),
 	}
 	roots := map[string]RootPaths{
 		"global": {Agents: globalAgents, Skills: globalSkills, Subagents: globalSubagents},
 		"local":  {Agents: localAgents, Skills: localSkills, Subagents: localSubagents},
 	}
 	return assembleReport(
-		"Shared roots only; excludes host/plugin catalogs, ancestor/nested instructions and references. Combined counts identical resolved files once; distinct same-name skills or subagents both count and fail --check.",
+		"Shared roots and present confined inline @[label](path) includes (skipping host ~/ includes under --source); excludes host/plugin catalogs, ancestor/nested instructions and references. Combined counts identical resolved files once; distinct same-name skills or subagents both count and fail --check.",
 		roots,
 		totals,
+		primary,
 		dups,
 		dupSubs,
 		combined,
@@ -335,18 +345,25 @@ func (r Report) FailureReasons(scopes ...string) []string {
 
 // BuildGlobalReport computes discovery token budgets and duplicates for global ~/.agents roots only.
 func BuildGlobalReport(ctx context.Context, home string) (Report, error) {
-	global, err := LoadGlobalScope(ctx, "", "", home)
+	globalAgents, globalSkills, globalSubagents, err := resolveGlobalRoots("", home)
 	if err != nil {
 		return Report{}, err
 	}
-	unique := dedupeEntries(global.Entries)
+	entries, err := scopeEntries(ctx, globalAgents, globalSkills, globalSubagents, "global", home, filepath.Dir(globalAgents), false)
+	if err != nil {
+		return Report{}, err
+	}
+	unique := dedupeEntries(entries)
 	return assembleReport(
-		"Global shared roots only (~/.agents).",
+		"Global shared roots (~/.agents) and present confined inline @[label](path) includes.",
 		map[string]RootPaths{
-			"global": {Agents: global.Agents, Skills: global.Skills, Subagents: global.Subagents},
+			"global": {Agents: globalAgents, Skills: globalSkills, Subagents: globalSubagents},
 		},
 		map[string]ScopeTotals{
 			"global": computeTotals(unique),
+		},
+		map[string]primaryAgentsStats{
+			"global": primaryAgentsFor(unique, globalAgents),
 		},
 		duplicateEntries(unique, "skill"),
 		duplicateEntries(unique, "subagent"),
@@ -363,7 +380,7 @@ func Run(ctx context.Context, s *app.State, opts Options) error {
 	if err != nil {
 		return err
 	}
-	rep, err := BuildReport(ctx, opts.Project, "", opts.Source, home)
+	rep, err := BuildReport(ctx, opts.Project, opts.Source, home)
 	if err != nil {
 		return err
 	}

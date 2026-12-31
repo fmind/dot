@@ -20,36 +20,43 @@ import (
 )
 
 const (
-	sharedPersona = "~/.agents/AGENTS.md"
-	sharedSkills  = "~/.agents/skills"
+	sharedPersona      = "~/.agents/AGENTS.md"
+	sharedSkills       = "~/.agents/skills"
+	sourceProbeTimeout = 10 * time.Second
 )
 
-var (
-	validDoctorGroups = []string{"secrets", "sync", "agents"}
-	agentHosts        = map[string][2]string{
-		"agy":     {"~/.gemini/GEMINI.md", "~/.gemini/config/skills"},
-		"copilot": {"~/.copilot/copilot-instructions.md", ""},
-		"pi":      {"~/.pi/agent/AGENTS.md", ""},
-	}
-	agentReviewers = map[string][2]string{
-		"agy":     {"~/.gemini/config/agents", "fmind-review-*.md"},
-		"copilot": {"~/.copilot/agents", "fmind-review-*.agent.md"},
-		"pi":      {"~/.pi/agent/agents", "fmind-review-*.md"},
-	}
-)
-
-func probeTimeoutFor(s *app.State) time.Duration {
-	return s.TimeoutOr(probeTimeout)
+type agentSpec struct {
+	name             string
+	persona          string
+	skills           string
+	reviewersDir     string
+	reviewersPattern string
 }
 
-func probeCmd(ctx context.Context, s *app.State, args []string, timeout time.Duration) (runner.CommandResult, string, error) {
-	var res runner.CommandResult
-	var err error
-	if len(args) > 0 && args[0] == "git" {
-		res, err = runner.RunGit(ctx, s.Runner, "", runner.RunOptions{Timeout: timeout, Check: false}, args[1:]...)
-	} else {
-		res, err = s.Runner.Run(ctx, args, runner.RunOptions{Timeout: timeout, Check: false})
-	}
+var agentSpecs = []agentSpec{
+	{
+		name:             "agy",
+		persona:          "~/.gemini/GEMINI.md",
+		skills:           "~/.gemini/config/skills",
+		reviewersDir:     "~/.gemini/config/agents",
+		reviewersPattern: "fmind-review-*.md",
+	},
+	{
+		name:             "copilot",
+		persona:          "~/.copilot/copilot-instructions.md",
+		reviewersDir:     "~/.copilot/agents",
+		reviewersPattern: "fmind-review-*.agent.md",
+	},
+	{
+		name:             "pi",
+		persona:          "~/.pi/agent/AGENTS.md",
+		reviewersDir:     "~/.pi/agent/agents",
+		reviewersPattern: "fmind-review-*.md",
+	},
+}
+
+func probeGitCmd(ctx context.Context, s *app.State, args []string, timeout time.Duration) (runner.CommandResult, string, error) {
+	res, err := runner.RunGit(ctx, s.Runner, "", runner.RunOptions{Timeout: timeout}, args...)
 	if err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
 			return res, "", cerr
@@ -65,44 +72,46 @@ func probeCmd(ctx context.Context, s *app.State, args []string, timeout time.Dur
 	return res, "", nil
 }
 
-func formatProbeFailure(label, errMsg string, res runner.CommandResult) string {
-	if errMsg != "" {
-		return label + " " + errMsg
-	}
+func formatProbeFailure(label string, res runner.CommandResult) string {
 	if detail := res.Diagnostic(160); detail != "" {
 		return fmt.Sprintf("%s failed (exit %d: %s)", label, res.ReturnCode, detail)
 	}
 	return fmt.Sprintf("%s failed (exit %d)", label, res.ReturnCode)
 }
 
-func parseOnlyGroups(raw []string) (map[string]bool, error) {
-	selected := make(map[string]bool, len(raw))
-	if len(raw) == 0 {
-		return selected, nil
+func probeChezmoiSource(ctx context.Context, s *app.State, home string) (src string, hasChezmoi bool, err error) {
+	if s.Runner != nil {
+		_, hasChezmoi = s.Runner.Which("chezmoi")
 	}
-	for _, entry := range raw {
-		for part := range strings.SplitSeq(entry, ",") {
-			name := strings.ToLower(strings.TrimSpace(part))
-			if name == "" {
-				continue
-			}
-			if !slices.Contains(validDoctorGroups, name) {
-				return nil, errs.NewUsage("unknown --only group: " + name + " (expected " + strings.Join(validDoctorGroups, ", ") + ")")
-			}
-			selected[name] = true
+	if raw := strings.TrimSpace(s.Getenv("CHEZMOI_SOURCE_DIR")); raw != "" {
+		abs, aerr := filepath.Abs(fsx.ExpandPath(raw, home))
+		if aerr != nil {
+			return "", hasChezmoi, aerr
 		}
+		return fsx.EvalReal(abs), hasChezmoi, nil
 	}
-	if len(selected) == 0 {
-		return nil, errs.NewUsage("--only must name at least one group")
+	if !hasChezmoi {
+		return "", false, nil
 	}
-	return selected, nil
+	res, err := s.Runner.Run(ctx, []string{"chezmoi", "source-path"}, runner.RunOptions{Timeout: sourceProbeTimeout})
+	if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+		return "", true, cerr
+	}
+	if err != nil || res.ReturnCode != 0 {
+		return "", true, nil //nolint:nilerr // report unresolved source when chezmoi probe fails
+	}
+	cand := strings.TrimSpace(res.Stdout)
+	if cand == "" || strings.Contains(cand, "\n") {
+		return "", true, nil
+	}
+	return fsx.EvalReal(cand), true, nil
 }
 
 func isLiteralSSHPublicKey(keyPath string) bool {
 	if strings.HasPrefix(keyPath, "key::") {
 		return true
 	}
-	for _, prefix := range []string{"ssh-", "ecdsa-sha2-", "sk-ssh-", "sk-ecdsa-"} {
+	for _, prefix := range []string{"ecdsa-sha2-", "sk-ecdsa-", "sk-ssh-", "ssh-"} {
 		if strings.HasPrefix(keyPath, prefix) {
 			return true
 		}
@@ -114,8 +123,8 @@ func gitSigningResult(ctx context.Context, s *app.State, home string) (CheckResu
 	if _, ok := s.Runner.Which("git"); !ok {
 		return CheckResult{Name: "git-signing", Status: "skip", Details: "git not installed", Condition: "skipped"}, nil
 	}
-	args := []string{"git", "config", "--global", "--includes", "--get-regexp", `^(gpg\.format|commit\.gpgsign|user\.signingkey)$`}
-	res, errMsg, cerr := probeCmd(ctx, s, args, probeTimeoutFor(s))
+	args := []string{"config", "--global", "--includes", "--get-regexp", `^(gpg\.format|commit\.gpgsign|user\.signingkey)$`}
+	res, errMsg, cerr := probeGitCmd(ctx, s, args, probeTimeout)
 	if cerr != nil {
 		return CheckResult{}, cerr
 	}
@@ -145,7 +154,7 @@ func gitSigningResult(ctx context.Context, s *app.State, home string) (CheckResu
 		missing = append(missing, "user.signingkey")
 	}
 	if res.ReturnCode != 0 && res.ReturnCode != 1 {
-		return CheckResult{Name: "git-signing", Status: "fail", Details: formatProbeFailure("git config", "", res), Condition: "broken"}, nil
+		return CheckResult{Name: "git-signing", Status: "fail", Details: formatProbeFailure("git config", res), Condition: "broken"}, nil
 	}
 	if len(missing) > 0 {
 		return CheckResult{Name: "git-signing", Status: "warn", Details: "incomplete SSH signing config (" + strings.Join(missing, ", ") + ")", Condition: "unconfigured"}, nil
@@ -174,11 +183,19 @@ func gitSigningResult(ctx context.Context, s *app.State, home string) (CheckResu
 	return CheckResult{Name: "git-signing", Status: "pass", Details: "ssh signing enabled (" + report.DisplayPathInHome(expanded, home) + ")", Condition: "healthy"}, nil
 }
 
+func resolveSkillLinkTarget(catalog, rawTarget string) string {
+	target := rawTarget
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(catalog, target)
+	}
+	return fsx.EvalRealAncestor(target)
+}
+
 func checkSkillLinksDrift(home, src string) []string {
 	if src == "" {
 		return nil
 	}
-	skillsRoot := filepath.Join(src, "skills")
+	skillsRoot := filepath.Join(fsx.EvalReal(src), "skills")
 	entries, err := os.ReadDir(skillsRoot)
 	if err != nil {
 		return nil
@@ -197,7 +214,7 @@ func checkSkillLinksDrift(home, src string) []string {
 		active[name] = struct{}{}
 		link := filepath.Join(catalog, name)
 		got, lerr := os.Readlink(link)
-		if lerr != nil || got != filepath.Join(skillsRoot, name) {
+		if lerr != nil || resolveSkillLinkTarget(catalog, got) != filepath.Join(skillsRoot, name) {
 			drifted = append(drifted, "~/.agents/skills/"+name)
 		}
 	}
@@ -208,20 +225,17 @@ func checkSkillLinksDrift(home, src string) []string {
 				continue
 			}
 			full := filepath.Join(catalog, name)
-			if target, lerr := os.Readlink(full); lerr == nil && target == filepath.Join(skillsRoot, name) {
+			if target, lerr := os.Readlink(full); lerr == nil && resolveSkillLinkTarget(catalog, target) == filepath.Join(skillsRoot, name) {
 				drifted = append(drifted, "~/.agents/skills/"+name)
 			}
 		}
-	}
-	if got, lerr := os.Readlink(filepath.Join(home, ".gemini", "config", "skills")); lerr != nil || got != "../../.agents/skills" {
-		drifted = append(drifted, "~/.gemini/config/skills")
 	}
 	return drifted
 }
 
 func checkChezmoiStatus(ctx context.Context, s *app.State, home, src string) ([]string, error) {
 	args := []string{"chezmoi", "status", "--source", src, "--destination", home, "--exclude", "scripts"}
-	res, err := s.Runner.Run(ctx, args, runner.RunOptions{Timeout: probeTimeoutFor(s), Check: false})
+	res, err := s.Runner.Run(ctx, args, runner.RunOptions{Timeout: probeTimeout})
 	if err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
 			return nil, cerr
@@ -229,7 +243,7 @@ func checkChezmoiStatus(ctx context.Context, s *app.State, home, src string) ([]
 		return nil, err
 	}
 	if res.ReturnCode != 0 {
-		return nil, errors.New(formatProbeFailure("chezmoi status", "", res))
+		return nil, errors.New(formatProbeFailure("chezmoi status", res))
 	}
 	var drifted []string
 	for line := range strings.SplitSeq(res.Stdout, "\n") {
@@ -276,7 +290,7 @@ func syncResults(ctx context.Context, s *app.State, home, src string, hasChezmoi
 			Condition: "drifted",
 		}}, nil
 	}
-	return []CheckResult{{Name: "config-sync", Status: "pass", Details: "all managed configs, shell blocks, and skills in sync", Condition: "healthy"}}, nil
+	return []CheckResult{{Name: "config-sync", Status: "pass", Details: "all managed configs and skills in sync", Condition: "healthy"}}, nil
 }
 
 func sameFile(a, b string) bool {
@@ -311,11 +325,10 @@ func hasSkillDir(skillsDir string) bool {
 	return false
 }
 
-func inspectAgent(home, name string) CheckResult {
-	spec := agentHosts[name]
+func inspectAgent(home string, spec agentSpec) CheckResult {
 	shared := fsx.ExpandPath(sharedSkills, home)
-	personaOK := sameFile(fsx.ExpandPath(spec[0], home), fsx.ExpandPath(sharedPersona, home))
-	skillsTarget := spec[1]
+	personaOK := sameFile(fsx.ExpandPath(spec.persona, home), fsx.ExpandPath(sharedPersona, home))
+	skillsTarget := spec.skills
 	if skillsTarget == "" {
 		skillsTarget = sharedSkills
 	}
@@ -327,40 +340,41 @@ func inspectAgent(home, name string) CheckResult {
 	if !skillsOK {
 		problems = append(problems, "skills")
 	}
-	if rev, ok := agentReviewers[name]; ok {
-		if !hasGlobMatch(fsx.ExpandPath(rev[0], home), rev[1]) {
-			problems = append(problems, "reviewers")
-		}
+	if spec.reviewersDir != "" && !hasGlobMatch(fsx.ExpandPath(spec.reviewersDir, home), spec.reviewersPattern) {
+		problems = append(problems, "reviewers")
 	}
 	if len(problems) > 0 {
-		return CheckResult{Name: name, Status: "fail", Details: "discovery broken (" + strings.Join(problems, ",") + "); run chezmoi apply --force", Condition: "broken"}
+		return CheckResult{Name: spec.name, Status: "fail", Details: "discovery broken (" + strings.Join(problems, ",") + "); run chezmoi apply --force", Condition: "broken"}
 	}
-	return CheckResult{Name: name, Status: "pass", Details: "persona, skills, and reviewers configured", Condition: "healthy"}
+	return CheckResult{Name: spec.name, Status: "pass", Details: "persona, skills, and reviewers configured", Condition: "healthy"}
 }
 
-func contextBudgetResult(ctx context.Context, home string) CheckResult {
+func contextBudgetResult(ctx context.Context, home string) (CheckResult, error) {
 	rep, err := contextbudget.BuildGlobalReport(ctx, home)
 	if err != nil {
-		return CheckResult{Name: "context-budget", Status: "fail", Details: "global context check failed: " + err.Error(), Condition: "broken"}
+		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
+			return CheckResult{}, cerr
+		}
+		return CheckResult{Name: "context-budget", Status: "fail", Details: "global context check failed: " + err.Error(), Condition: "broken"}, nil
 	}
 	t := rep.Totals["global"]
 	if t.AgentsFiles == 0 && t.Skills == 0 && t.Subagents == 0 {
-		return CheckResult{Name: "context-budget", Status: "skip", Details: "no global ~/.agents entries found", Condition: "skipped"}
+		return CheckResult{Name: "context-budget", Status: "skip", Details: "no global ~/.agents entries found", Condition: "skipped"}, nil
 	}
 	b := rep.Budgets["global"]
 	sb := rep.SubagentBudgets["global"]
 	if !rep.Passed {
-		return CheckResult{Name: "context-budget", Status: "fail", Details: strings.Join(rep.FailureReasons("global"), ", "), Condition: "exceeded"}
+		return CheckResult{Name: "context-budget", Status: "fail", Details: strings.Join(rep.FailureReasons("global"), ", "), Condition: "exceeded"}, nil
 	}
 	if len(rep.Warnings) > 0 {
-		return CheckResult{Name: "context-budget", Status: "warn", Details: rep.Warnings[0], Condition: "warning"}
+		return CheckResult{Name: "context-budget", Status: "warn", Details: rep.Warnings[0], Condition: "warning"}, nil
 	}
 	return CheckResult{
 		Name:      "context-budget",
 		Status:    "pass",
 		Details:   fmt.Sprintf("%d/%d context tokens, %d/%d subagent tokens", b.EstimatedTokens, b.LimitExclusive, sb.EstimatedTokens, sb.LimitExclusive),
 		Condition: "healthy",
-	}
+	}, nil
 }
 
 func trustHygieneResult(home string) CheckResult {

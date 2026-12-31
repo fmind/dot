@@ -14,7 +14,7 @@ Use monthly grouped updates with a 7-day cooldown for SHA-pinned `github-actions
 - Enable alerts and security updates (free on public and private repos).
 - Copy [dependabot.yml](../templates/dependabot.yml) (defaults to `gomod` for Go, swap to `uv` on Python repos).
 - Add one entry per manifest root because Dependabot does not recurse.
-- Validate with [arbitre](arbitre.md) and test PRs locally before merge without enabling auto-merge.
+- Validate with [arbitre](ci-cd.md#arbitre-workflow-linting) and test PRs locally before merge without enabling auto-merge.
 
 ```bash
 gh api -X PUT "repos/<owner>/<repo>/vulnerability-alerts"

@@ -51,13 +51,10 @@ extend-select = [
   "A",
   "ANN",
   "ARG",
-  "B904",
-  "B905",
+  "ASYNC",
+  "B",
   "C90",
-  "D100",
-  "D101",
-  "D102",
-  "D103",
+  # Add "D100"-"D103" on published libraries if full docstring coverage is desired.
   "DTZ",
   "E",
   "G",
@@ -65,8 +62,11 @@ extend-select = [
   "N",
   "PERF",
   "PGH",
-  "PLC0415",
+  "PLC0415", # Python 3.15+ uses lazy import, drop on older runtimes
+  "PLE",
   "PLW0603",
+  "PLW1641",
+  "PLW2901",
   "PT",
   "PTH",
   "RET",
@@ -87,23 +87,17 @@ ignore = [
 ]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"__future__.annotations".msg = "Omit from __future__ import annotations on modern Python (PEP 649)."
+# Python 3.14+ (PEP 649), remove on Python <= 3.13
+"__future__.annotations".msg = "Omit from __future__ import annotations on Python 3.14+ (PEP 649)."
 "loguru".msg = "Use stdlib logging or structlog instead of loguru."
 "passlib".msg = "Use argon2-cffi instead of unmaintained passlib."
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
 
-[tool.ruff.lint.pydocstyle]
-convention = "google"
-
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = [
   "C901", # allow larger test matrices and scenario helpers
-  "D100", # test module docstrings are optional
-  "D101", # test class docstrings are optional
-  "D102", # test method docstrings are optional
-  "D103", # test function docstrings are optional
   "S101", # assert statements in test assertions
   "S607", # executable names without absolute paths in test subprocess calls
 ]
@@ -117,6 +111,16 @@ output-format = "concise"
 [tool.ty.analysis]
 respect-type-ignore-comments = false # require explicit `ty: ignore[<rule>]` and reject `# type: ignore`
 return-type-inference = "always"
+
+[tool.ty.rules]
+# Keep ty's default error set and promote only high-signal, low-noise checks.
+blanket-ignore-comment = "error"
+division-by-zero = "error"
+invalid-ignore-comment = "error"
+non-exhaustive-match = "error"
+unknown-rule-in-ignore-comment = "error"
+unused-coroutine = "error"
+unused-ignore-comment = "error"
 
 [tool.pytest]
 testpaths = ["tests"]

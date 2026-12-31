@@ -13,7 +13,6 @@ import (
 
 	"github.com/fmind/dot/dot/internal/app"
 	"github.com/fmind/dot/dot/internal/errs"
-	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/report"
 	"github.com/fmind/dot/dot/internal/runner"
 )
@@ -58,47 +57,10 @@ func (r StatusRecord) computeNeedsAttention() bool {
 	return r.Error != "" || r.Dirty || r.Upstream == "" || r.UpstreamGone || r.Ahead > 0 || r.Behind > 0 || r.Stashes > 0 || r.Operation != ""
 }
 
-func readGitDirPointer(dir, dotGit string) string {
-	info, err := os.Stat(dotGit)
-	if err != nil {
-		return ""
-	}
-	if info.IsDir() {
-		return dotGit
-	}
-	if !info.Mode().IsRegular() {
-		return ""
-	}
-	rootFS, err := os.OpenRoot(dir)
-	if err != nil {
-		return ""
-	}
-	defer func() { _ = rootFS.Close() }()
-	raw, err := fsx.ReadRootFileBounded(rootFS, ".git", 8192)
-	if err != nil {
-		return ""
-	}
-	first, _, _ := strings.Cut(string(raw), "\n")
-	after, ok := strings.CutPrefix(strings.TrimSpace(first), "gitdir:")
-	if !ok {
-		return ""
-	}
-	cand := strings.TrimSpace(after)
-	if cand == "" {
-		return ""
-	}
-	if !filepath.IsAbs(cand) {
-		cand = fsx.EvalReal(filepath.Join(dir, cand))
-	}
-	if targetInfo, terr := os.Stat(cand); terr != nil || !targetInfo.IsDir() {
-		return ""
-	}
-	return cand
-}
-
 func resolveGitDir(ctx context.Context, s *app.State, dir string, deadline time.Time) (string, error) {
-	if gd := readGitDirPointer(dir, filepath.Join(dir, ".git")); gd != "" {
-		return gd, nil
+	dotGit := filepath.Join(dir, ".git")
+	if info, err := os.Stat(dotGit); err == nil && info.IsDir() {
+		return dotGit, nil
 	}
 	out, err := runGit(ctx, s, dir, []string{"rev-parse", "--absolute-git-dir"}, deadline)
 	if err != nil {
@@ -118,7 +80,7 @@ func inspectOne(ctx context.Context, s *app.State, dir string, fetch bool) (Stat
 		Path:   dir,
 	}
 	if fetch {
-		if err := fetchRepo(ctx, s, dir, time.Now().Add(fetchTimeoutFor(s))); err != nil {
+		if err := fetchRepo(ctx, s, dir, time.Now().Add(pullTimeout)); err != nil {
 			if cerr := runner.CanceledErr(ctx, err); cerr != nil {
 				return StatusRecord{}, cerr
 			}
@@ -127,7 +89,7 @@ func inspectOne(ctx context.Context, s *app.State, dir string, fetch bool) (Stat
 			return rec, nil
 		}
 	}
-	localDeadline := time.Now().Add(statusTimeoutFor(s))
+	localDeadline := time.Now().Add(statusTimeout)
 	bi, err := readBranchStatus(ctx, s, dir, localDeadline)
 	if err != nil {
 		if cerr := runner.CanceledErr(ctx, err); cerr != nil {
@@ -184,24 +146,24 @@ func writeStatusOutput(s *app.State, total int, visible []StatusRecord, failed, 
 			RemoteState:    remoteState,
 		})
 	}
+	if onlyAttn && len(visible) == 0 {
+		return nil
+	}
 	if total == 0 {
 		_, err := io.WriteString(s.Stdout, "No repositories found in configured pull directories.\n")
 		return err
-	}
-	if onlyAttn && len(visible) == 0 {
-		return nil
 	}
 	return renderStatusTable(s, visible)
 }
 
 // RunStatus inspects and renders repository status across configured or explicit repositories.
 func RunStatus(ctx context.Context, s *app.State, opts StatusOptions) error {
-	if err := s.RequireTools([][]string{{"git"}}); err != nil {
+	if err := s.RequireTools("git"); err != nil {
 		return err
 	}
 	cleanup := func() {}
 	if opts.Fetch && !opts.AsJSON {
-		cleanup = report.StatusLineMode(s.Stderr, "Fetching repositories...", s.EffectiveColorMode())
+		cleanup = report.StatusLine(s.Stderr, "Fetching repositories...", s.NoColor)
 	}
 	repos, err := FindGitRepositories(ctx, s, opts.Paths)
 	if err != nil {
@@ -340,7 +302,7 @@ func renderStatusTable(s *app.State, visible []StatusRecord) error {
 	}
 	return report.WriteTable(s.Stdout, headers, rows, report.TableOptions{
 		RightCols: []int{3, 4},
-		ColorMode: s.EffectiveColorMode(),
+		NoColor:   s.NoColor,
 		CellStyle: func(r, c int, cell string) string {
 			return statusCellStyle(rows, r, c, cell)
 		},

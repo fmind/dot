@@ -22,8 +22,8 @@ gh pr view --json number,state,url,baseRefName,headRefName,headRefOid
 
 ### 2. Draft, scan, and push within scope
 
-- Write a [Conventional Commits](../../git-delivery/SKILL.md#commit-messages) title, and draft the body per [humanize examples](../../humanize/references/examples/GUIDE.md).
-- Follow the [scan, `--body-file`, and read-back](../SKILL.md#4-write-from-files-scan-and-read-back) loop with a plain summary, `- [x]` checklist, and compact bottom table.
+- Write a [Conventional Commits](../../git-delivery/SKILL.md#commit-messages) title (or match the repo's convention), leading the body with a plain summary of what changed and why.
+- Follow the [scan, `--body-file`, and read-back](../SKILL.md#4-write-from-files-scan-and-read-back) loop, adding a verification checklist or compact bottom table only when non-trivial changes warrant them (use [humanize examples](../../humanize/references/examples.md) for external or complex PRs).
 - Push intended commits only when code updates are authorized (title or body edits never push local commits).
 
 ### 3. Create or edit the open PR and verify on GitHub
@@ -50,11 +50,12 @@ gh api -X POST repos/<owner>/<repo>/pulls/<number>/comments/<id>/replies -F body
 ### 5. Merge only on request after green checks and verified author email
 
 - Confirm `gh pr checks` is green and `mergeStateStatus` is clean first.
-- Squash merges default to the opener's primary GitHub email, so read `user.email` inside the target checkout and verify the expected domain.
-- Pin `--match-head-commit` on `gh pr merge` and confirm the landed commit author afterward.
+- Match the repository's enabled merge strategy (`--squash`, `--merge`, or `--rebase`).
+- On squash merges, GitHub defaults to the opener's primary email, so read `user.email` inside the target checkout, verify the expected domain, and pass `--author-email "$email"` only when verified on GitHub.
+- Pin `--match-head-commit` on `gh pr merge` and confirm the landed commit author inside `<checkout>` afterward.
 
 ```bash
 email=$(git -C <checkout> config user.email) && case "$email" in *@<expected-domain>) ;; *) echo "author $email is not @<expected-domain>" >&2; false ;; esac &&
   gh pr merge <number> -R <owner>/<repo> --squash --match-head-commit <head-sha> --author-email "$email"
-git fetch && git log -1 --format='%an <%ae>' origin/<base>
+git -C <checkout> fetch && git -C <checkout> log -1 --format='%an <%ae>' origin/<base>
 ```

@@ -2,10 +2,6 @@
 # Docs: https://goreleaser.com/customization/
 version: 2
 # Set project_name only when the binary/archive name differs from the repository name.
-# Shell completions hook applies to CLI binaries exposing `completion <sh>` (remove for servers, workers, or MCP binaries).
-before:
-  hooks:
-    - sh -c 'set -e; rm -rf tmp/completions; mkdir -p tmp/completions; for sh in bash zsh fish; do go run ./cmd/<slug> completion "$sh" > "tmp/completions/<slug>.$sh"; done'
 builds:
   - main: ./cmd/<slug>
     binary: <slug>
@@ -15,8 +11,8 @@ builds:
     flags:
       - -trimpath
     goos:
-      - linux
       - darwin
+      - linux
       - windows
     goarch:
       - amd64
@@ -44,14 +40,6 @@ archives:
           mode: 0o644
           mtime: "{{ .CommitDate }}"
       - src: README*
-        info:
-          owner: root
-          group: root
-          mode: 0o644
-          mtime: "{{ .CommitDate }}"
-      - src: tmp/completions/*
-        dst: completions
-        strip_parent: true
         info:
           owner: root
           group: root

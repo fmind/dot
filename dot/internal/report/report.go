@@ -19,49 +19,25 @@ import (
 )
 
 var styles = map[string]string{
+	"accent": "36",
 	"bold":   "1",
 	"dim":    "2",
+	"fail":   "1;31",
 	"header": "1;34",
 	"pass":   "1;32",
-	"warn":   "1;33",
-	"fail":   "1;31",
 	"skip":   "2",
-	"accent": "36",
+	"warn":   "1;33",
 }
 
 type ttyDetector interface {
 	IsTTY() bool
 }
 
-// ColorMode selects ANSI styling behavior: auto, always, or never.
-type ColorMode string
-
-// Supported ColorMode values.
-const (
-	ColorAuto   ColorMode = "auto"
-	ColorAlways ColorMode = "always"
-	ColorNever  ColorMode = "never"
-)
-
-// ParseColorMode validates a color mode string (empty defaults to ColorAuto).
-func ParseColorMode(raw string) (ColorMode, error) {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "", string(ColorAuto):
-		return ColorAuto, nil
-	case string(ColorAlways):
-		return ColorAlways, nil
-	case string(ColorNever):
-		return ColorNever, nil
-	default:
-		return "", fmt.Errorf("invalid --color value: %q (expected auto, always, or never)", raw)
-	}
-}
-
 // TableOptions configures WriteTable rendering.
 type TableOptions struct {
 	RightCols []int
 	CellStyle func(row, col int, cell string) string
-	ColorMode ColorMode
+	NoColor   bool
 }
 
 // IsTTY reports whether w refers to an interactive terminal device.
@@ -76,33 +52,20 @@ func IsTTY(w io.Writer) bool {
 	return term.IsTerminal(int(f.Fd()))
 }
 
-// UseColorMode resolves whether ANSI styling should be emitted for w under mode.
-// ColorAlways overrides NO_COLOR and non-TTY streams. ColorNever overrides FORCE_COLOR and TTYs.
-func UseColorMode(w io.Writer, mode ColorMode) bool {
-	return UseColorModeWith(w, mode, os.Getenv)
+// UseColor reports whether ANSI styling should be emitted for w.
+func UseColor(w io.Writer, noColor bool) bool {
+	return UseColorWith(w, noColor, os.Getenv)
 }
 
-// UseColorModeWith resolves ANSI styling for w under mode using getenv (defaulting to os.Getenv).
-func UseColorModeWith(w io.Writer, mode ColorMode, getenv func(string) string) bool {
-	if mode == ColorNever {
+// UseColorWith resolves ANSI styling for w using getenv (defaulting to os.Getenv).
+func UseColorWith(w io.Writer, noColor bool, getenv func(string) string) bool {
+	if noColor {
 		return false
-	}
-	if mode == ColorAlways {
-		return true
 	}
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	if getenv("NO_COLOR") != "" {
-		return false
-	}
-	if v := getenv("FORCE_COLOR"); v != "" && v != "0" {
-		return true
-	}
-	if v := getenv("CLICOLOR_FORCE"); v != "" && v != "0" {
-		return true
-	}
-	if getenv("CLICOLOR") == "0" || getenv("TERM") == "dumb" {
+	if getenv("NO_COLOR") != "" || getenv("TERM") == "dumb" {
 		return false
 	}
 	return IsTTY(w)
@@ -124,12 +87,12 @@ func isInteractiveTTY(w io.Writer) bool {
 	return IsTTY(w) && os.Getenv("TERM") != "dumb"
 }
 
-// StatusLineMode displays a transient dim status line on an interactive stderr under mode.
-func StatusLineMode(w io.Writer, msg string, mode ColorMode) func() {
+// StatusLine displays a transient dim status line on an interactive stderr.
+func StatusLine(w io.Writer, msg string, noColor bool) func() {
 	if !isInteractiveTTY(w) {
 		return func() {}
 	}
-	text := Style(SanitizeText(msg), "dim", UseColorMode(w, mode))
+	text := Style(SanitizeText(msg), "dim", UseColor(w, noColor))
 	_, _ = io.WriteString(w, "\r"+text)
 	return func() {
 		_, _ = io.WriteString(w, "\r\x1b[K")
@@ -168,11 +131,7 @@ func WriteTable(w io.Writer, headers []string, rows [][]string, opts TableOption
 	if len(headers) == 0 {
 		return nil
 	}
-	mode := opts.ColorMode
-	if mode == "" {
-		mode = ColorAuto
-	}
-	color := UseColorMode(w, mode)
+	color := UseColor(w, opts.NoColor)
 	safeHeaders := make([]string, len(headers))
 	for i, h := range headers {
 		safeHeaders[i] = strings.ReplaceAll(SanitizeText(h), "\t", " ")

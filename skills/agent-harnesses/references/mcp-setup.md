@@ -36,7 +36,7 @@ pi mcp add <name> --url <url>
 
 - List the registered server, inspect exposed tools, and run one bounded read-only call.
 
-## Host Rules & Configuration Files
+## Host rules & configuration files
 
 | Host        | User scope                                         | Project scope                                                          |
 | ----------- | -------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -48,11 +48,11 @@ pi mcp add <name> --url <url>
 
 - **Pin executables**: Use `uvx --from '<package>==<version>'`, never bare `uvx <package>`.
 - **Local checkouts**: Point at the locked `.venv` binary (like `<checkout>/.venv/bin/<server>`).
-- `uvx` pins only the top-level package, and `agy` runs `bash -c` without shell init.
+- **Runtime scope**: `uvx` pins only the top-level package, and `agy` runs `bash -c` without shell init.
 - **No secrets in args**: Keep `KEY=value` non-sensitive and pass secrets via `${NAME}`, Pi `--bearer-token-env-var`, OAuth, or [fnox](../../mise/references/fnox.md).
 - **Antigravity transport**: Remote servers require Streamable HTTP (`serverUrl`/`url`, no legacy SSE) and `mcp_config.json` mode `0600`.
 - **Antigravity GCP auth**: Set `authProviderType: "google_credentials"` for [GCP ADC](https://docs.cloud.google.com/mcp/authenticate-mcp).
-- Avoid duplicate server names across global and workspace configs, and see built-in `agy-customizations` for Antigravity OAuth, tool-loading, and timeout fields.
+- **Unique server names**: Avoid duplicate server names across global and workspace configs, checking built-in `agy-customizations` for Antigravity OAuth, tool-loading, and timeout fields.
 
 ## Gotchas
 

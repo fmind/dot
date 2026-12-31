@@ -13,12 +13,12 @@ gui:
   commitHashLength: 7
   expandFocusedSidePanel: true
   filterMode: fuzzy
+  nerdFontsVersion: "3"
   scrollHeight: 5
   scrollPastBottom: false
   showCommandLog: false
   showDivergenceFromBaseBranch: arrowAndNumber
   sidePanelWidth: 0.3
-  nerdFontsVersion: "3"
-  # The fmind theme lives in theme.yml, merged through LG_CONFIG_FILE (env.fish).
+  # The fmind theme lives in ~/.agents/themes/lazygit/fmind.yml, merged through LG_CONFIG_FILE (env.fish).
 os:
   editPreset: nvim

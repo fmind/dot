@@ -40,8 +40,4 @@ func TestErrorTypes(t *testing.T) {
 	if silent.ExitCode() != 1 || silent.Error() != "" {
 		t.Fatalf("SilentExitError = (%d, %q), want (1, empty)", silent.ExitCode(), silent.Error())
 	}
-	exitErr := &errs.ExitError{Code: 127, Message: "command not found", Err: cause}
-	if exitErr.ExitCode() != 127 || exitErr.Error() != "command not found" || !errors.Is(exitErr, cause) {
-		t.Fatalf("ExitError = (%d, %q), want (127, command not found) wrapping cause", exitErr.ExitCode(), exitErr.Error())
-	}
 }

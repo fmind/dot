@@ -58,33 +58,6 @@ func ShellSingleQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// TaskRunCommands extracts all string commands from a mise task's `run` field (string, array, or parallel group).
-func TaskRunCommands(entry map[string]any) []string {
-	switch v := entry["run"].(type) {
-	case string:
-		return []string{v}
-	case []any:
-		out := make([]string, 0, len(v))
-		for _, item := range v {
-			switch elem := item.(type) {
-			case string:
-				out = append(out, elem)
-			case map[string]any:
-				if par, ok := elem["parallel"].([]any); ok {
-					for _, p := range par {
-						if s, ok := p.(string); ok {
-							out = append(out, s)
-						}
-					}
-				}
-			}
-		}
-		return out
-	default:
-		return nil
-	}
-}
-
 // SplitLines splits s on LF (normalizing CRLF) without emitting a trailing empty element after a final newline.
 func SplitLines(s string) []string {
 	if s == "" {

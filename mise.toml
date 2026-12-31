@@ -1,16 +1,16 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
 
-# Keep equal to install.sh, workflows, and templates (enforced by dot/tests/skills). Raise only for required features or CVEs.
+# Keep equal to install.sh and .github/workflows (enforced by TestMiseMinVersionSync). Raise only for required features or CVEs.
 min_version = "2026.12.12"
 
 [settings]
 # Signature and provenance verification keep mise defaults here and in the workstation config.
 # asdf plugins lack lockfile checksums.
 disable_backends = ["asdf"]
+locked_require_checksum = true
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
-locked_require_checksum = true
 minimum_release_age = "2d"
 minimum_release_age_excludes = ["github:fmind/supagents"]
 # Hide command echoes while keeping task output, failure diagnostics, and task-name prefixes.
@@ -35,10 +35,6 @@ GOTOOLCHAIN = "local"
 # Avoid transient .pyc files racing parallel chezmoi source traversal.
 PYTHONDONTWRITEBYTECODE = "1"
 
-[tool_alias]
-# The registry default (vfox) locks release URLs without digests, whereas aqua locks checksums.
-neovim = "aqua:neovim/neovim"
-
 # Use "latest" with mise.lock + locked = true so `mise run upgrade` bumps the repo tool suite cleanly. Project starters pin explicit versions.
 [tools]
 arbitre = "latest"
@@ -46,15 +42,12 @@ betterleaks = "latest"
 chezmoi = "latest"
 dprint = "latest"
 fish = "latest"
-gh = "latest"
 "github:fmind/supagents" = "latest"
 go = "1.27"
 golangci-lint = "latest"
 goreleaser = "latest"
 lefthook = "latest"
 lychee = "latest"
-neovim = "latest"
-opentofu = "latest"
 python = "3.15"
 ruff = "latest"
 shellcheck = "latest"
@@ -63,7 +56,6 @@ stylua = "latest"
 trivy = "latest"
 ty = "latest"
 typos = "latest"
-uv = "latest"
 vale = "latest"
 zellij = "latest"
 
@@ -85,7 +77,7 @@ dir = "{{config_root}}/dot"
 env.CGO_ENABLED = "0"
 run = '''
 ver="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo dev)"
-go build -trimpath -ldflags "-s -w -X github.com/fmind/dot/dot/internal/buildinfo.Version=${ver#v}" -o dist/dot ./cmd/dot
+go build -trimpath -ldflags "-s -w -X main.version=${ver#v}" -o dist/dot ./cmd/dot
 '''
 
 [tasks.check]
@@ -118,21 +110,25 @@ run = [
 ]
 
 [tasks."check:lint"]
-description = "Check formatting, Python, Lua, Tofu, workflows, spelling, mise, and hooks"
+description = "Check formatting, Python, Lua, shell, Fish, Zellij, workflows, spelling, mise, and hooks"
 output = "summary"
 run = [
+  "arbitre",
   "dprint check",
-  "tofu fmt -check -recursive .",
-  "stylua --check dot_config/nvim",
+  "lefthook validate",
   "ruff check .",
   "ruff format --check .",
+  "stylua --check dot_config/nvim",
   "ty check",
-  "goreleaser check",
-  "arbitre",
   "typos",
-  "lefthook validate",
-  "{{vars.repo_mise}} tasks validate",
   "{{vars.repo_mise}} lock --check",
+  "{{vars.repo_mise}} tasks validate",
+  "shfmt -f . | xargs shellcheck --format=gcc --rcfile dot_config/shellcheckrc --",
+  "shellcheck --format=gcc --rcfile dot_config/shellcheckrc --shell=bash dot_bashrc",
+  "shellcheck --format=gcc --rcfile dot_config/shellcheckrc --shell=sh dot_profile dot_zprofile dot_zshrc",
+  "shfmt -d -i 2 -s . dot_bashrc dot_profile dot_zprofile dot_zshrc",
+  "find dot_config/fish -name '*.fish' -print0 | xargs -0 -n1 fish --no-config --no-execute --",
+  "zellij -c dot_config/zellij/config.kdl setup --check >/dev/null",
 ]
 
 [tasks."check:security"]
@@ -148,7 +144,7 @@ run = [
 
 [tasks.clean]
 description = "Remove local build artifacts and caches"
-run = "rm -rf .cache dist dot/dist"
+run = "rm -rf .cache dot/dist"
 
 [tasks.deploy]
 description = "Build and install dot from this checkout to ~/.local/bin/dot"
@@ -160,7 +156,7 @@ run = [
 
 [tasks.diff]
 description = "Preview pending chezmoi changes to ~ (read-only)"
-run = "chezmoi diff --force --no-pager"
+run = "chezmoi diff --force --no-pager --exclude scripts"
 
 [tasks.doctor]
 description = "Check workstation health via installed dot, chezmoi, and mise"
@@ -176,12 +172,11 @@ description = "Format repo sources, docs, and skill guide indexes"
 run = [
   "go -C dot run ./cmd/dot-ops sync-guides",
   "cd dot && golangci-lint fmt",
-  "tofu fmt -recursive .",
   "dprint fmt --allow-no-files",
   "stylua dot_config/nvim",
   "ruff check --select=I --fix-only .",
   "ruff format .",
-  "shfmt -w -i 2 -s .",
+  "shfmt -w -i 2 -s . dot_bashrc dot_profile dot_zprofile dot_zshrc",
 ]
 
 [tasks.full]
@@ -190,11 +185,11 @@ env.MISE_IGNORED_CONFIG_PATHS = false
 run = [
   "{{vars.repo_mise}} --locked install -y",
   # Skip scripts until dot and global tools are installed.
-  "chezmoi apply --force --exclude scripts",
+  "{{vars.repo_mise}} exec -- chezmoi apply --force --exclude scripts",
   'mise -C "{{env.HOME}}" --locked install -y',
   "mise reshim --force",
-  { task = "deploy" },
-  { task = "apply" },
+  "{{vars.repo_mise}} run deploy",
+  "mise run apply",
 ]
 
 [tasks.install]
@@ -202,8 +197,8 @@ description = "Bootstrap fresh checkout: full setup, Git hooks, and Neovim plugi
 env.MISE_IGNORED_CONFIG_PATHS = false
 run = [
   { task = "full" },
-  "lefthook install",
-  'nvim --headless "+Lazy! restore" "+Lazy! clean" "+lua require([[config.sync-parsers]])" +qa',
+  "{{vars.repo_mise}} exec -- lefthook install",
+  'mise -C "{{env.HOME}}" exec -- nvim --headless "+Lazy! restore" "+Lazy! clean" +qa',
   'echo "First-time bootstrap complete."',
 ]
 
@@ -218,7 +213,7 @@ run = [
 ]
 
 [tasks.secure]
-description = "Run online audits: vuln, Trivy, workflows, themes, and links (network)"
+description = "Run online audits: mise, vuln, Trivy, workflows, themes, and links (network)"
 depends = ["vuln"]
 env.TRIVY_CONFIG = "skills/code-security/templates/trivy.yaml"
 env.TRIVY_NO_PROGRESS = "true"
@@ -240,27 +235,25 @@ env.TZ = "UTC"
 run = "go test -race -count=1 -shuffle=on -cover ./..."
 
 [tasks.upgrade]
-description = "Bump mise locks, Go deps, Actions, dprint, templates, and Neovim (network)"
+description = "Bump mise locks, Go deps, Actions, dprint, and Neovim (network)"
 run = [
   "MISE_LOCKED=0 {{vars.repo_mise}} lock --bump --yes",
   "{{vars.repo_mise}} --locked install -y",
-  "go -C dot get -u ./...",
-  "go -C dot get -modfile=tools/govulncheck.mod -u tool",
-  "go -C dot mod tidy",
-  "go -C dot run ./cmd/dot-ops sync-global-lock --bump",
-  "go -C dot run ./cmd/dot-ops sync-theme-pin",
-  "arbitre update --apply",
-  "dprint config update --minimum-dependency-age P2D --yes",
-  "go -C dot run ./cmd/dot-ops sync-pins",
-  { task = "upgrade:nvim" },
+  "{{vars.repo_mise}} exec -- go -C dot get -u ./...",
+  "{{vars.repo_mise}} exec -- go -C dot get -modfile=tools/govulncheck.mod -u tool",
+  "{{vars.repo_mise}} exec -- go -C dot mod tidy",
+  "{{vars.repo_mise}} exec -- go -C dot run ./cmd/dot-ops sync-global-lock --bump",
+  "{{vars.repo_mise}} exec -- arbitre update --apply",
+  "{{vars.repo_mise}} exec -- dprint config update --minimum-dependency-age P2D --yes",
+  "{{vars.repo_mise}} run upgrade:nvim",
 ]
 
 [tasks."upgrade:nvim"]
-description = "Update Neovim plugins/parsers and save lazy-lock.json (network)"
+description = "Update Neovim plugins and save lazy-lock.json (network)"
 env.MISE_IGNORED_CONFIG_PATHS = false
 run = [
   'chezmoi apply --force --source "{{config_root}}" "{{env.HOME}}/.config/nvim"',
-  'mise -C "{{env.HOME}}" exec -- nvim --headless "+Lazy! update" "+Lazy! clean" "+lua require([[config.sync-parsers]])" +qa',
+  'mise -C "{{env.HOME}}" exec -- nvim --headless "+Lazy! update" "+Lazy! clean" +qa',
   'chezmoi re-add --source "{{config_root}}" "{{env.HOME}}/.config/nvim/lazy-lock.json"',
 ]
 

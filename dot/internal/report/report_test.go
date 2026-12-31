@@ -19,9 +19,6 @@ func stripANSI(s string) string {
 
 func TestWriteTablePlainStyledAndClipped(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
-	t.Setenv("FORCE_COLOR", "")
-	t.Setenv("CLICOLOR_FORCE", "")
-	t.Setenv("CLICOLOR", "")
 	t.Setenv("TERM", "xterm-256color")
 
 	rows := [][]string{{"alpha", "10", ""}, {"b", "2", "ok"}}
@@ -35,7 +32,7 @@ func TestWriteTablePlainStyledAndClipped(t *testing.T) {
 	}
 
 	var dirtyPipe bytes.Buffer
-	if err := report.WriteTable(&dirtyPipe, []string{"H\x1b[31mDR"}, [][]string{{"row1\nrow2\x1b[2J"}}, report.TableOptions{ColorMode: report.ColorNever}); err != nil {
+	if err := report.WriteTable(&dirtyPipe, []string{"H\x1b[31mDR"}, [][]string{{"row1\nrow2\x1b[2J"}}, report.TableOptions{NoColor: true}); err != nil {
 		t.Fatal(err)
 	}
 	if strings.ContainsRune(dirtyPipe.String(), '\x1b') || strings.Contains(dirtyPipe.String(), "row1\nrow2") {
@@ -68,63 +65,43 @@ func TestWriteTablePlainStyledAndClipped(t *testing.T) {
 
 func TestUseColorStatusLineDisplayPathWriteJSON(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
-	t.Setenv("FORCE_COLOR", "")
-	t.Setenv("CLICOLOR_FORCE", "")
-	t.Setenv("CLICOLOR", "")
 	t.Setenv("TERM", "xterm-256color")
 
-	if report.UseColorMode(&bytes.Buffer{}, report.ColorAuto) {
+	if report.UseColor(&bytes.Buffer{}, false) {
 		t.Fatal("pipe should not use color")
 	}
-	if !report.UseColorMode(&testkit.TTYBuffer{}, report.ColorAuto) {
+	if !report.UseColor(&testkit.TTYBuffer{}, false) {
 		t.Fatal("tty should use color")
 	}
-	t.Setenv("CLICOLOR", "0")
-	if report.UseColorMode(&testkit.TTYBuffer{}, report.ColorAuto) {
-		t.Fatal("CLICOLOR=0 should disable color on tty")
+	if report.UseColor(&testkit.TTYBuffer{}, true) {
+		t.Fatal("noColor should disable color on tty")
 	}
-	t.Setenv("FORCE_COLOR", "1")
-	if !report.UseColorMode(&testkit.TTYBuffer{}, report.ColorAuto) {
-		t.Fatal("FORCE_COLOR=1 should override CLICOLOR=0")
-	}
-	t.Setenv("FORCE_COLOR", "")
-	t.Setenv("CLICOLOR_FORCE", "1")
-	if !report.UseColorMode(&testkit.TTYBuffer{}, report.ColorAuto) {
-		t.Fatal("CLICOLOR_FORCE=1 should override CLICOLOR=0")
-	}
-	t.Setenv("CLICOLOR_FORCE", "")
-	if report.UseColorMode(&testkit.TTYBuffer{}, report.ColorNever) {
-		t.Fatal("ColorNever should disable color")
-	}
-	t.Setenv("CLICOLOR", "")
 	t.Setenv("TERM", "dumb")
-	if report.UseColorMode(&testkit.TTYBuffer{}, report.ColorAuto) {
+	if report.UseColor(&testkit.TTYBuffer{}, false) {
 		t.Fatal("TERM=dumb should disable color")
 	}
-	t.Setenv("FORCE_COLOR", "1")
-	if !report.UseColorMode(&bytes.Buffer{}, report.ColorAuto) {
-		t.Fatal("FORCE_COLOR should enable color")
-	}
-	if report.UseColorMode(&bytes.Buffer{}, report.ColorNever) {
-		t.Fatal("ColorNever should override FORCE_COLOR")
-	}
+	t.Setenv("TERM", "xterm-256color")
 	t.Setenv("NO_COLOR", "1")
-	if report.UseColorMode(&testkit.TTYBuffer{}, report.ColorAuto) {
+	if report.UseColor(&testkit.TTYBuffer{}, false) {
 		t.Fatal("NO_COLOR should disable color")
 	}
 
-	t.Setenv("TERM", "xterm-256color")
 	t.Setenv("NO_COLOR", "")
 	var pipeErr bytes.Buffer
-	report.StatusLineMode(&pipeErr, "Working...", report.ColorAuto)()
+	report.StatusLine(&pipeErr, "Working...", false)()
 	if pipeErr.Len() != 0 {
 		t.Fatalf("pipe status line wrote %q", pipeErr.String())
 	}
 	var ttyErr testkit.TTYBuffer
-	done := report.StatusLineMode(&ttyErr, "Working...", report.ColorAuto)
+	done := report.StatusLine(&ttyErr, "Working...", false)
 	done()
 	if !strings.Contains(ttyErr.String(), "\r\x1b[2mWorking...\x1b[0m") || !strings.HasSuffix(ttyErr.String(), "\r\x1b[K") {
 		t.Fatalf("unexpected tty status line: %q", ttyErr.String())
+	}
+	var dirtyErr testkit.TTYBuffer
+	report.StatusLine(&dirtyErr, "bad\x1b[31mred\r\n", true)()
+	if strings.Contains(dirtyErr.String(), "bad\x1b[31m") || strings.Contains(dirtyErr.String(), "red\r\n") {
+		t.Fatalf("StatusLine leaked raw control sequence: %q", dirtyErr.String())
 	}
 
 	home := t.TempDir()
@@ -208,21 +185,18 @@ func TestUseColorStatusLineDisplayPathWriteJSON(t *testing.T) {
 
 func TestWriteTableSanitizesUntrustedCellsOnTTY(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
-	t.Setenv("FORCE_COLOR", "")
-	t.Setenv("CLICOLOR_FORCE", "")
-	t.Setenv("CLICOLOR", "")
 	t.Setenv("TERM", "xterm-256color")
 
 	rows := [][]string{
-		{"bad\x1b[31mred\x1b[0m", "bidi\u202e\u009b31m\r\ntag\U000e0061fill\u3164"},
+		{"bad\x1b[31mred\x1b[0m", "bidi\u202e\u009b31m\r\ntag\U000e0061"},
 		{"ok\u2705\ufe0f", "clean"},
 	}
 	var tty testkit.TTYBuffer
-	if err := report.WriteTable(&tty, []string{"NAME", "DETAIL"}, rows, report.TableOptions{ColorMode: report.ColorNever}); err != nil {
+	if err := report.WriteTable(&tty, []string{"NAME", "DETAIL"}, rows, report.TableOptions{NoColor: true}); err != nil {
 		t.Fatal(err)
 	}
 	out := tty.String()
-	for _, raw := range []string{"\x1b", "\u202e", "\u009b", "\U000e0061", "\u3164", "\r"} {
+	for _, raw := range []string{"\x1b", "\u202e", "\u009b", "\U000e0061", "\r"} {
 		if strings.Contains(out, raw) {
 			t.Fatalf("TTY table output leaked raw control/unsafe rune %q:\n%q", raw, out)
 		}
@@ -232,72 +206,6 @@ func TestWriteTableSanitizesUntrustedCellsOnTTY(t *testing.T) {
 	}
 	if !strings.Contains(out, "ok\u2705\ufe0f") {
 		t.Fatalf("benign emoji VS16 was stripped from TTY table:\n%q", out)
-	}
-}
-
-func TestColorModeParsingAndResolution(t *testing.T) {
-	t.Setenv("NO_COLOR", "1")
-	t.Setenv("FORCE_COLOR", "")
-	t.Setenv("CLICOLOR_FORCE", "")
-	t.Setenv("CLICOLOR", "0")
-	t.Setenv("TERM", "dumb")
-
-	for _, tc := range []struct {
-		raw  string
-		want report.ColorMode
-	}{
-		{"", report.ColorAuto},
-		{"auto", report.ColorAuto},
-		{"always", report.ColorAlways},
-		{"never", report.ColorNever},
-	} {
-		got, err := report.ParseColorMode(tc.raw)
-		if err != nil || got != tc.want {
-			t.Fatalf("ParseColorMode(%q) = (%q, %v), want (%q, nil)", tc.raw, got, err, tc.want)
-		}
-	}
-	if _, err := report.ParseColorMode("rainbow"); err == nil {
-		t.Fatal("expected error for invalid color mode")
-	}
-
-	// ColorAlways overrides NO_COLOR, CLICOLOR=0, TERM=dumb, and non-TTY streams.
-	if !report.UseColorMode(&bytes.Buffer{}, report.ColorAlways) {
-		t.Fatal("ColorAlways must enable color on pipe even with NO_COLOR=1")
-	}
-	// ColorNever overrides FORCE_COLOR and TTY.
-	t.Setenv("NO_COLOR", "")
-	t.Setenv("TERM", "xterm-256color")
-	t.Setenv("FORCE_COLOR", "1")
-	if report.UseColorMode(&testkit.TTYBuffer{}, report.ColorNever) {
-		t.Fatal("ColorNever must disable color even with FORCE_COLOR=1 on TTY")
-	}
-
-	// WriteTable honors ColorMode: ColorAlways emits ANSI on pipe and still sanitizes untrusted cells.
-	var pipe bytes.Buffer
-	if err := report.WriteTable(&pipe, []string{"K", "V"}, [][]string{{"a", "bad\x1b[31m\r\n"}}, report.TableOptions{
-		ColorMode: report.ColorAlways,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(pipe.String(), "\x1b[1;34mK\x1b[0m") {
-		t.Fatalf("expected ANSI header with ColorAlways on pipe, got %q", pipe.String())
-	}
-	if strings.Contains(pipe.String(), "bad\x1b[31m") || strings.Count(pipe.String(), "\n") != 2 {
-		t.Fatalf("ColorAlways pipe table leaked raw control/newline: %q", pipe.String())
-	}
-
-	// StatusLineMode honors ColorAlways on interactive TTY even with NO_COLOR=1.
-	t.Setenv("NO_COLOR", "1")
-	var ttyErr testkit.TTYBuffer
-	report.StatusLineMode(&ttyErr, "Working...", report.ColorAlways)()
-	if !strings.Contains(ttyErr.String(), "\x1b[2mWorking...\x1b[0m") {
-		t.Fatalf("expected ANSI status line with ColorAlways, got %q", ttyErr.String())
-	}
-	// StatusLineMode sanitizes untrusted ANSI/control characters.
-	var dirtyErr testkit.TTYBuffer
-	report.StatusLineMode(&dirtyErr, "bad\x1b[31mred\r\n", report.ColorNever)()
-	if strings.Contains(dirtyErr.String(), "bad\x1b[31m") || strings.Contains(dirtyErr.String(), "red\r\n") {
-		t.Fatalf("StatusLineMode leaked raw control sequence: %q", dirtyErr.String())
 	}
 }
 
@@ -318,7 +226,7 @@ func TestFormatIntAndWriteTableTabsRaggedRows(t *testing.T) {
 		}
 	}
 	var buf bytes.Buffer
-	if err := report.WriteTable(&buf, []string{"A", "B"}, [][]string{{"x\ty", "1"}, {"short"}}, report.TableOptions{ColorMode: report.ColorNever}); err != nil {
+	if err := report.WriteTable(&buf, []string{"A", "B"}, [][]string{{"x\ty", "1"}, {"short"}}, report.TableOptions{NoColor: true}); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(buf.String(), "\t") {

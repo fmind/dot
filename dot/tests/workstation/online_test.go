@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/fmind/dot/dot/internal/fsx"
+	"github.com/fmind/dot/dot/internal/repoops"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -33,17 +35,11 @@ var (
 	installMiseSHA256Re = regexp.MustCompile(`(?m)^MISE_INSTALLER_SHA256="([0-9a-f]{64})"$`)
 )
 
-func isolatedGlobalMiseEnv(t *testing.T, ws, cfg, physRoot, locked string) []string {
+func isolatedGlobalMiseEnv(t *testing.T, ws, cfg, physRoot string) []string {
 	t.Helper()
 	envMap := testkit.EnvMap(testkit.RealHomeEnv(t))
 	delete(envMap, "MISE_IGNORED_CONFIG_PATHS")
-	envMap["MISE_CONFIG_DIR"] = cfg
-	envMap["MISE_GLOBAL_CONFIG_FILE"] = filepath.Join(cfg, "config.toml")
-	envMap["MISE_STATE_DIR"] = filepath.Join(ws, "state-mise")
-	envMap["MISE_SYSTEM_CONFIG_DIR"] = filepath.Join(ws, "system-mise")
-	envMap["MISE_SYSTEM_CONFIG_FILE"] = filepath.Join(ws, "system-mise", "config.toml")
-	envMap["MISE_TRUSTED_CONFIG_PATHS"] = ws + string(os.PathListSeparator) + physRoot
-	envMap["MISE_LOCKED"] = locked
+	maps.Copy(envMap, repoops.IsolatedGlobalMiseEnv(ws, cfg, physRoot, "1"))
 	return testkit.MapToEnv(envMap)
 }
 
@@ -53,7 +49,7 @@ func TestOnlineMiseAudit(t *testing.T) {
 	physRoot := fsx.EvalReal(root)
 	miseBin := testkit.RequireNativeBinary(t, "mise")
 	ws, cfg := stageGlobalMise(t, root)
-	env := isolatedGlobalMiseEnv(t, ws, cfg, physRoot, "1")
+	env := isolatedGlobalMiseEnv(t, ws, cfg, physRoot)
 
 	type auditVuln struct {
 		Tool    string   `json:"tool"`
@@ -81,6 +77,9 @@ func TestOnlineMiseAudit(t *testing.T) {
 		if err := json.Unmarshal([]byte(res.Stdout), &doc); err != nil {
 			t.Fatalf("mise %s (%s) invalid JSON (exit %d): %v\n%s\n%s", strings.Join(tc.args, " "), tc.name, res.ExitCode, err, res.Stdout, res.Stderr)
 		}
+		if res.ExitCode != 0 && len(doc.Vulnerabilities) == 0 {
+			t.Fatalf("mise %s (%s) exited %d without reporting vulnerabilities\n%s\n%s", strings.Join(tc.args, " "), tc.name, res.ExitCode, res.Stdout, res.Stderr)
+		}
 		for _, v := range doc.Vulnerabilities {
 			if len(v.Fixed) > 0 {
 				t.Errorf("fixable advisory (%s): %s@%s %s (fixed: %s)", tc.name, v.Tool, v.Version, v.ID, strings.Join(v.Fixed, ", "))
@@ -89,48 +88,6 @@ func TestOnlineMiseAudit(t *testing.T) {
 			}
 		}
 	}
-}
-
-func parseAgentsIncludes(t *testing.T, tmpl string) []string {
-	t.Helper()
-	var (
-		inAgents  bool
-		inInclude bool
-		found     []string
-	)
-	for raw := range strings.SplitSeq(tmpl, "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			inAgents = line == `[".agents"]`
-			inInclude = false
-			continue
-		}
-		if !inAgents {
-			continue
-		}
-		if !inInclude {
-			inInclude = strings.HasPrefix(line, "include = [")
-			continue
-		}
-		if strings.HasPrefix(line, "]") {
-			break
-		}
-		entry := strings.TrimSpace(strings.TrimSuffix(line, ","))
-		if len(entry) < 2 || entry[0] != '"' || entry[len(entry)-1] != '"' {
-			t.Fatalf("invalid .agents include entry: %q", line)
-		}
-		val := entry[1 : len(entry)-1]
-		if !strings.Contains(val, "{") && strings.HasPrefix(val, "*/") {
-			found = append(found, strings.TrimPrefix(val, "*/"))
-		}
-	}
-	if len(found) == 0 {
-		t.Fatal("no concrete .agents include entries found in .chezmoiexternal.toml.tmpl")
-	}
-	return found
 }
 
 func ripgrepColors(text string) []string {
@@ -147,7 +104,6 @@ func TestOnlineThemeBlocks(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	gitBin := testkit.RequireNativeBinary(t, "git")
-	chezmoiBin := testkit.RequireNativeBinary(t, "chezmoi")
 
 	tmplBytes, err := fsx.ReadRootFile(root, ".chezmoiexternal.toml.tmpl")
 	if err != nil {
@@ -177,10 +133,23 @@ func TestOnlineThemeBlocks(t *testing.T) {
 		}
 	}
 
-	// 1. Every concrete .agents include path exists in the pinned theme commit.
-	for _, rel := range parseAgentsIncludes(t, tmpl) {
+	// 1. DESIGN.md, every repo theme symlink target, direct dotfile ref, and skill theme ref exist in the pinned theme commit.
+	if _, err := os.Stat(filepath.Join(themeDir, "DESIGN.md")); err != nil {
+		t.Errorf("DESIGN.md missing upstream at %s: %v", rev, err)
+	}
+	for _, rel := range collectThemeSymlinkTargets(t, root) {
 		if _, err := os.Stat(filepath.Join(themeDir, filepath.FromSlash(rel))); err != nil {
-			t.Errorf("external theme include missing upstream at %s: %s", rev, rel)
+			t.Errorf("theme symlink target missing upstream at %s: %s", rev, rel)
+		}
+	}
+	for _, rel := range collectDotfileThemeRefs(t, root) {
+		if _, err := os.Stat(filepath.Join(themeDir, filepath.FromSlash(rel))); err != nil {
+			t.Errorf("dotfile theme reference missing upstream at %s: %s", rev, rel)
+		}
+	}
+	for _, rel := range collectSkillThemeRefs(t, root) {
+		if _, err := os.Stat(filepath.Join(themeDir, filepath.FromSlash(rel))); err != nil {
+			t.Errorf("skill theme reference missing upstream at %s: %s", rev, rel)
 		}
 	}
 
@@ -189,18 +158,12 @@ func TestOnlineThemeBlocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	localRgTmpl, err := fsx.ReadRootFile(root, "dot_config/ripgrep/config.tmpl")
+	localRgBytes, err := fsx.ReadRootFile(root, "dot_config/ripgrep/config")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, cfg, state := initTempChezmoi(t, root)
-	rendered := testkit.Run(t, testkit.RunOpts{Dir: root, Stdin: string(localRgTmpl), Timeout: 30 * time.Second},
-		chezmoiBin, "--source", ".", "--config", cfg, "--persistent-state", state, "execute-template")
-	if rendered.ExitCode != 0 {
-		t.Fatalf("chezmoi execute-template ripgrep failed (%d):\n%s\n%s", rendered.ExitCode, rendered.Stdout, rendered.Stderr)
-	}
-	if diff := cmp.Diff(ripgrepColors(string(upRgBytes)), ripgrepColors(rendered.Stdout)); diff != "" {
-		t.Errorf("dot_config/ripgrep/config.tmpl colors differ from fmind/theme %s (-upstream +local):\n%s", rev, diff)
+	if diff := cmp.Diff(ripgrepColors(string(upRgBytes)), ripgrepColors(string(localRgBytes))); diff != "" {
+		t.Errorf("dot_config/ripgrep/config colors differ from fmind/theme %s (-upstream +local):\n%s", rev, diff)
 	}
 
 	// 3. Inline starship palette blocks match upstream themes/starship/fmind.toml.

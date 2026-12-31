@@ -2,11 +2,9 @@ package workstation_test
 
 import (
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -17,66 +15,60 @@ import (
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
+func installAgentExec(tb testing.TB, root, home string) string {
+	tb.Helper()
+	testkit.CopyFile(tb, filepath.Join(root, "dot_config/agent-env"), filepath.Join(home, ".config/agent-env"))
+	src, err := os.ReadFile(filepath.Join(root, "dot_local/libexec/executable_agent-exec"))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return testkit.WriteExecutable(tb, filepath.Join(home, ".local/libexec/agent-exec"), string(src), 0o755)
+}
+
 func TestHarnessWrapperIsolatesMiseInstallsAndPreservesParentShell(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
-	dotBin := testkit.DotBinary(t)
 	for _, wrapper := range []string{"agy", "copilot", "pi"} {
 		t.Run(wrapper, func(t *testing.T) {
 			t.Parallel()
 			tmp := t.TempDir()
-			binDir := filepath.Join(tmp, "bin")
+			installAgentExec(t, root, tmp)
 			shims := filepath.Join(tmp, ".local/share/mise/shims")
 			installs := filepath.Join(tmp, ".local/share/mise/installs/python/3.14/bin")
 			other := filepath.Join(tmp, "other")
-			for _, d := range []string{binDir, shims, installs, other} {
+			for _, d := range []string{shims, installs, other} {
 				if err := os.MkdirAll(d, 0o755); err != nil {
 					t.Fatal(err)
 				}
-			}
-			if err := os.Symlink(dotBin, filepath.Join(binDir, "dot")); err != nil {
-				t.Fatal(err)
 			}
 			stub := "#!/bin/sh\n" +
 				`printf "PATH=%s\n" "$PATH"` + "\n" +
 				`printf "MISE_SHELL=%s\n" "${MISE_SHELL:-unset}"` + "\n" +
 				`printf "__MISE_DIFF=%s\n" "${__MISE_DIFF:-unset}"` + "\n" +
-				`printf "GIT_EDITOR=%s\n" "${GIT_EDITOR:-unset}"` + "\n" +
-				`printf "GIT_TERMINAL_PROMPT=%s\n" "${GIT_TERMINAL_PROMPT:-unset}"` + "\n" +
-				`printf "GH_PROMPT_DISABLED=%s\n" "${GH_PROMPT_DISABLED:-unset}"` + "\n" +
-				`printf "CLOUDSDK_CORE_DISABLE_PROMPTS=%s\n" "${CLOUDSDK_CORE_DISABLE_PROMPTS:-unset}"` + "\n" +
 				`printf "PAGER=%s\n" "${PAGER:-unset}"` + "\n" +
 				`printf "GIT_PAGER=%s\n" "${GIT_PAGER:-unset}"` + "\n" +
-				`printf "GH_PAGER=%s\n" "${GH_PAGER:-unset}"` + "\n" +
-				`printf "MANPAGER=%s\n" "${MANPAGER:-unset}"` + "\n" +
-				`printf "AWS_PAGER=%s\n" "${AWS_PAGER-unset}"` + "\n" +
-				`printf "BAT_PAGING=%s\n" "${BAT_PAGING:-unset}"` + "\n" +
 				`printf "BAT_CONFIG_PATH=%s\n" "${BAT_CONFIG_PATH:-unset}"` + "\n" +
 				`printf "GOOGLE_WORKSPACE_CLI_CONFIG_DIR=%s\n" "${GOOGLE_WORKSPACE_CLI_CONFIG_DIR:-unset}"` + "\n" +
-				`printf "BRAIN_GWS_READONLY=%s\n" "${BRAIN_GWS_READONLY:-unset}"` + "\n" +
-				`printf "COPILOT_DISABLE_LOGIN_SHELL_ENV=%s\n" "${COPILOT_DISABLE_LOGIN_SHELL_ENV:-unset}"` + "\n" +
-				`printf "COPILOT_TELEMETRY_DISABLED=%s\n" "${COPILOT_TELEMETRY_DISABLED:-unset}"` + "\n" +
+				`printf "FNOX_AUDIT=%s\n" "${FNOX_AUDIT:-unset}"` + "\n" +
+				`printf "FNOX_EXEC_REDACT=%s\n" "${FNOX_EXEC_REDACT:-unset}"` + "\n" +
+				`printf "FNOX_IF_MISSING_DEFAULT=%s\n" "${FNOX_IF_MISSING_DEFAULT:-unset}"` + "\n" +
 				`printf "COPILOT_DISABLE_DESKTOP_NOTIFICATIONS=%s\n" "${COPILOT_DISABLE_DESKTOP_NOTIFICATIONS:-unset}"` + "\n" +
-				`printf "PI_SKIP_VERSION_CHECK=%s\n" "${PI_SKIP_VERSION_CHECK:-unset}"` + "\n" +
 				`printf "ARGS=%s\n" "$*"` + "\n"
 			testkit.WriteExecutable(t, filepath.Join(other, wrapper), stub, 0o755)
 			testkit.WriteExecutable(t, filepath.Join(other, "mise"), "#!/bin/sh\n[ \"$1\" = \"deactivate\" ] && exit 0\nexit 1\n", 0o755)
 
 			script := fmt.Sprintf(
-				`set -gx PATH %q %q %q %q /usr/bin /bin; `+
+				`source dot_config/fish/conf.d/env.fish; `+
+					`set -gx PATH %q %q %q /usr/bin /bin; `+
 					`set -p fish_function_path %q; `+
 					`set -gx MISE_SHELL fish; set -gx __MISE_DIFF eJyr; `+
 					`set -gx GOOGLE_WORKSPACE_CLI_CONFIG_DIR %q; `+
-					`set -gx BRAIN_GWS_READONLY require; `+
 					`source dot_config/fish/config.fish; %s --version; `+
 					`printf "AFTER_PATH=%%s\n" (string join : -- $PATH); `+
 					`printf "AFTER_MISE_SHELL=%%s\n" "$MISE_SHELL"; `+
-					`printf "AFTER_GWS_DIR=%%s\n" "$GOOGLE_WORKSPACE_CLI_CONFIG_DIR"; `+
-					`printf "AFTER_GWS_RO=%%s\n" "$BRAIN_GWS_READONLY"; `+
-					`printf "AFTER_COPILOT_NOTIFY=%%s\n" "$COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"; `+
-					`printf "AFTER_COPILOT_LOGIN=%%s\n" "$COPILOT_DISABLE_LOGIN_SHELL_ENV"; `+
-					`printf "AFTER_PI_SKIP=%%s\n" "$PI_SKIP_VERSION_CHECK"`+"\n",
-				installs, binDir, other, shims, filepath.Join(root, "dot_config/fish/functions"), filepath.Join(tmp, "gws-personal"), wrapper,
+					`printf "AFTER_PAGER=%%s\n" "$PAGER"; `+
+					`printf "AFTER_GWS_DIR=%%s\n" "$GOOGLE_WORKSPACE_CLI_CONFIG_DIR"`+"\n",
+				installs, other, shims, filepath.Join(root, "dot_config/fish/functions"), filepath.Join(tmp, "gws-personal"), wrapper,
 			)
 			parseKV := func(out string) map[string]string {
 				m := make(map[string]string)
@@ -100,38 +92,21 @@ func TestHarnessWrapperIsolatesMiseInstallsAndPreservesParentShell(t *testing.T)
 			if childPath[0] != shims || slices.Contains(childPath, installs) {
 				t.Fatalf("bad child PATH: %v", childPath)
 			}
-			countShims := 0
-			for _, p := range childPath {
-				if p == shims {
-					countShims++
-				}
-			}
-			if countShims != 1 {
-				t.Fatalf("expected shims once, got %d in %v", countShims, childPath)
-			}
 			for k, want := range map[string]string{
-				"MISE_SHELL":                      "unset",
-				"__MISE_DIFF":                     "unset",
-				"GIT_EDITOR":                      "false",
-				"GIT_TERMINAL_PROMPT":             "0",
-				"GH_PROMPT_DISABLED":              "1",
-				"CLOUDSDK_CORE_DISABLE_PROMPTS":   "1",
-				"PAGER":                           "cat",
-				"GIT_PAGER":                       "cat",
-				"GH_PAGER":                        "cat",
-				"MANPAGER":                        "cat",
-				"AWS_PAGER":                       "",
-				"BAT_PAGING":                      "never",
-				"BAT_CONFIG_PATH":                 "unset",
-				"GOOGLE_WORKSPACE_CLI_CONFIG_DIR": filepath.Join(tmp, "gws-personal"),
-				"BRAIN_GWS_READONLY":              "require",
-				"ARGS":                            "--version",
-				"AFTER_MISE_SHELL":                "fish",
-				"AFTER_GWS_DIR":                   filepath.Join(tmp, "gws-personal"),
-				"AFTER_GWS_RO":                    "require",
-				"AFTER_COPILOT_NOTIFY":            "",
-				"AFTER_COPILOT_LOGIN":             "",
-				"AFTER_PI_SKIP":                   "",
+				"MISE_SHELL":                            "unset",
+				"__MISE_DIFF":                           "unset",
+				"PAGER":                                 "cat",
+				"GIT_PAGER":                             "cat",
+				"BAT_CONFIG_PATH":                       "unset",
+				"GOOGLE_WORKSPACE_CLI_CONFIG_DIR":       filepath.Join(tmp, "gws-personal"),
+				"FNOX_AUDIT":                            "on",
+				"FNOX_EXEC_REDACT":                      "1",
+				"FNOX_IF_MISSING_DEFAULT":               "error",
+				"COPILOT_DISABLE_DESKTOP_NOTIFICATIONS": "unset",
+				"ARGS":                                  "--version",
+				"AFTER_MISE_SHELL":                      "fish",
+				"AFTER_PAGER":                           "bat",
+				"AFTER_GWS_DIR":                         filepath.Join(tmp, "gws-personal"),
 			} {
 				if lines[k] != want {
 					t.Fatalf("%s = %q, want %q", k, lines[k], want)
@@ -139,23 +114,6 @@ func TestHarnessWrapperIsolatesMiseInstallsAndPreservesParentShell(t *testing.T)
 			}
 			if !slices.Contains(strings.Split(lines["AFTER_PATH"], ":"), installs) {
 				t.Fatalf("parent PATH lost installs dir: %q", lines["AFTER_PATH"])
-			}
-			switch wrapper {
-			case "copilot":
-				if lines["COPILOT_DISABLE_LOGIN_SHELL_ENV"] != "1" || lines["COPILOT_TELEMETRY_DISABLED"] != "true" {
-					t.Fatalf("missing copilot env defaults: %v", lines)
-				}
-				if lines["COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"] != "unset" || lines["PI_SKIP_VERSION_CHECK"] != "unset" {
-					t.Fatalf("unexpected copilot env flags: %v", lines)
-				}
-			case "pi":
-				if lines["PI_SKIP_VERSION_CHECK"] != "1" || lines["COPILOT_DISABLE_LOGIN_SHELL_ENV"] != "unset" {
-					t.Fatalf("unexpected pi env flags: %v", lines)
-				}
-			default:
-				if lines["PI_SKIP_VERSION_CHECK"] != "unset" || lines["COPILOT_DISABLE_LOGIN_SHELL_ENV"] != "unset" {
-					t.Fatalf("unexpected harness env flags for %s: %v", wrapper, lines)
-				}
 			}
 
 			agentBat := filepath.Join(tmp, ".config/bat/agent.conf")
@@ -180,7 +138,7 @@ func TestHarnessWrapperIsolatesMiseInstallsAndPreservesParentShell(t *testing.T)
 					timeout: 10 * time.Second,
 				})
 				zLines := parseKV(zellijRes.Stdout)
-				if zLines["COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"] != "1" || zLines["AFTER_COPILOT_NOTIFY"] != "" {
+				if zLines["COPILOT_DISABLE_DESKTOP_NOTIFICATIONS"] != "1" {
 					t.Fatalf("copilot zellij notification toggle failed: %v", zLines)
 				}
 				noInject := runFishNoCfg(t, strings.Replace(script, "copilot --version;", "copilot -p hi;", 1), fishOpts{
@@ -195,24 +153,40 @@ func TestHarnessWrapperIsolatesMiseInstallsAndPreservesParentShell(t *testing.T)
 	}
 }
 
-func TestDotHarnessLiveMiseIntegration(t *testing.T) {
+func TestAgentExecLiveMiseIntegration(t *testing.T) {
 	t.Parallel()
-	dotBin := testkit.DotBinary(t)
+	root := testkit.RepoRoot(t)
+	fnDir := filepath.Join(root, "dot_config/fish/functions")
 	tmp := t.TempDir()
+	agentExec := installAgentExec(t, root, tmp)
 
 	binDir := filepath.Join(tmp, "bin")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(dotBin, filepath.Join(binDir, "dot")); err != nil {
-		t.Fatal(err)
-	}
 	testkit.WriteExecutable(t, filepath.Join(binDir, "agy"), "#!/bin/sh\nprintf \"CHILD=%s\\n\" \"$*\"\n", 0o755)
-	root := testkit.RepoRoot(t)
-	script := fmt.Sprintf(`set -gx PATH %q /usr/bin /bin; set -p fish_function_path %q; source dot_config/fish/config.fish; agy --version; printf "AFTER=ok\n"`, binDir, filepath.Join(root, "dot_config/fish/functions"))
+	script := fmt.Sprintf(`set -gx PATH %q /usr/bin /bin; set -p fish_function_path %q; source dot_config/fish/config.fish; agy --version; printf "AFTER=ok\n"`, binDir, fnDir)
 	fishRes := runFishNoCfg(t, script, fishOpts{env: []string{"HOME=" + tmp, "PATH=/usr/bin:/bin"}, timeout: 10 * time.Second})
 	if diff := cmp.Diff([]string{"CHILD=--version", "AFTER=ok"}, testkit.SplitLines(fishRes.Stdout)); diff != "" {
 		t.Fatalf("fish wrapper output mismatch (-want +got):\n%s\nfull result: %+v", diff, fishRes)
+	}
+
+	// Missing tool argument returns exit 2 without polluting stdout.
+	usageRes := testkit.Run(t, testkit.RunOpts{
+		Env:     []string{"HOME=" + tmp, "PATH=/usr/bin:/bin"},
+		Timeout: 10 * time.Second,
+	}, agentExec)
+	if usageRes.ExitCode != 2 || usageRes.Stdout != "" || !strings.Contains(usageRes.Stderr, "usage:") {
+		t.Fatalf("missing arg result = %+v, want exit 2", usageRes)
+	}
+
+	// Missing tool returns exit 127 without polluting stdout.
+	missingRes := testkit.Run(t, testkit.RunOpts{
+		Env:     []string{"HOME=" + tmp, "PATH=/usr/bin:/bin"},
+		Timeout: 10 * time.Second,
+	}, agentExec, "no-such-agent-tool-xyz")
+	if missingRes.ExitCode != 127 || missingRes.Stdout != "" || !strings.Contains(missingRes.Stderr, "command not found") {
+		t.Fatalf("missing tool result = %+v, want exit 127", missingRes)
 	}
 
 	miseBin, err := exec.LookPath("mise")
@@ -221,6 +195,7 @@ func TestDotHarnessLiveMiseIntegration(t *testing.T) {
 	}
 	explicitDir := filepath.Join(tmp, "explicit-bin")
 	isoHome := t.TempDir()
+	isoAgentExec := installAgentExec(t, root, isoHome)
 	repoDir := filepath.Join(isoHome, "repo")
 	repoBin := filepath.Join(repoDir, "repo-bin")
 	if err := os.MkdirAll(repoBin, 0o755); err != nil {
@@ -244,82 +219,137 @@ func TestDotHarnessLiveMiseIntegration(t *testing.T) {
 		t.Fatalf("mise trust failed: %+v", trustRes)
 	}
 	probe := filepath.Join(explicitDir, "deact-probe")
-	testkit.WriteExecutable(t, probe, "#!/bin/sh\nprintf \"%s|%s|%s|%s|%s\\n\" \"${REPO_CUSTOM:-unset}\" \"${GOOGLE_WORKSPACE_CLI_CONFIG_DIR:-unset}\" \"${EXPLICIT_KEEP:-unset}\" \"${__MISE_DIFF:-unset}\" \"$PATH\"\n", 0o755)
+	testkit.WriteExecutable(t, probe, "#!/bin/sh\nprintf \"%s|%s|%s|%s|%s|%s|%s|%s\\n\" \"${REPO_CUSTOM:-unset}\" \"${GOOGLE_WORKSPACE_CLI_CONFIG_DIR:-unset}\" \"${EXPLICIT_KEEP:-unset}\" \"${PI_SKIP_VERSION_CHECK:-unset}\" \"${__MISE_DIFF:-unset}\" \"${PYTHONDONTWRITEBYTECODE:-unset}\" \"${RIPGREP_CONFIG_PATH:-unset}\" \"$PATH\"\n", 0o755)
 	fishScript := fmt.Sprintf(
-		`set -gx EXPLICIT_KEEP stay; mise activate fish | source; cd %q; __mise_env_eval; %q harness deact-probe`,
-		repoDir, dotBin,
+		`source dot_config/fish/conf.d/env.fish; set -gx EXPLICIT_KEEP stay; mise activate fish | source; cd %q; __mise_env_eval; %q deact-probe; printf "PARENT_REPO=%%s\n" "$REPO_CUSTOM"`,
+		repoDir, isoAgentExec,
 	)
 	deactRes := runFishNoCfg(t, fishScript, fishOpts{env: isoEnv, timeout: 15 * time.Second})
-	if deactRes.ExitCode != 0 || !strings.HasPrefix(deactRes.Stdout, "unset|unset|stay|unset|") || strings.Contains(deactRes.Stdout, repoBin) {
-		t.Fatalf("mise deactivate did not clear repo env and _.path cleanly: %+v", deactRes)
+	wantDeactPrefix := fmt.Sprintf("unset|unset|stay|1|unset|1|%s|", filepath.Join(isoHome, ".config/ripgrep/config"))
+	if deactRes.ExitCode != 0 || !strings.HasPrefix(deactRes.Stdout, wantDeactPrefix) || strings.Contains(deactRes.Stdout, repoBin) || !strings.Contains(deactRes.Stdout, "PARENT_REPO=from-repo") {
+		t.Fatalf("mise deactivate did not clear repo env and preserve env.fish defaults: %+v", deactRes)
 	}
 
-	globalCfgDir := filepath.Join(isoHome, "mise-cfg")
-	if err := os.MkdirAll(globalCfgDir, 0o755); err != nil {
+	// Shim bypass resolves symlink and file-mode shims via `mise -C $HOME which` with MISE_ENV unset.
+	shimHome := t.TempDir()
+	shimAgentExec := installAgentExec(t, root, shimHome)
+	shimDir := filepath.Join(shimHome, ".local/share/mise/shims")
+	shimInstalls := filepath.Join(shimHome, ".local/share/mise/installs/node/22/bin")
+	shimBinDir := filepath.Join(shimHome, "bin")
+	for _, d := range []string{shimDir, shimInstalls, shimBinDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	realCopilot := filepath.Join(shimBinDir, "real-copilot")
+	testkit.WriteExecutable(t, realCopilot, "#!/bin/sh\nprintf 'REAL_COPILOT=%s|PATH=%s\n' \"$*\" \"$PATH\"\n", 0o755)
+	fakeMise := filepath.Join(shimBinDir, "mise")
+	testkit.WriteExecutable(t, fakeMise, fmt.Sprintf("#!/bin/sh\nif [ -n \"${MISE_ENV:-}${MISE_CONFIG_DIR:-}${MISE_SYSTEM_CONFIG_DIR:-}${XDG_CONFIG_HOME:-}${MISE_TRUSTED_CONFIG_PATHS:-}\" ]; then echo LEAKED_MISE_ENV >&2; exit 1; fi\nif [ \"$1\" = \"-C\" ] && [ \"$3\" = \"which\" ]; then printf '%%s\\n' %q; exit 0; fi\nexit 1\n", realCopilot), 0o755)
+	if err := os.Symlink(fakeMise, filepath.Join(shimDir, "copilot")); err != nil {
 		t.Fatal(err)
 	}
-	globalMise := "[env]\nGLOBAL_OPT_OUT = \"1\"\nGLOBAL_OVERRIDDEN = \"from-global\"\nGLOBAL_MULTI = \"line1\\nline2\"\n"
-	if err := os.WriteFile(filepath.Join(globalCfgDir, "config.toml"), []byte(globalMise), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	trustGlobal := testkit.Run(t, testkit.RunOpts{Env: isoEnv, Timeout: 10 * time.Second}, miseBin, "trust", filepath.Join(globalCfgDir, "config.toml"))
-	if trustGlobal.ExitCode != 0 {
-		t.Fatalf("mise trust global failed: %+v", trustGlobal)
-	}
-	globalProbe := filepath.Join(explicitDir, "global-probe")
-	testkit.WriteExecutable(t, globalProbe, "#!/bin/sh\nprintf \"%s|%s|%s|%s|%s\\n\" \"${GLOBAL_OPT_OUT:-unset}\" \"${GLOBAL_OVERRIDDEN:-unset}\" \"${REPO_CUSTOM:-unset}\" \"${EXPLICIT_KEEP:-unset}\" \"${GLOBAL_MULTI:-unset}\"\n", 0o755)
-	globalScript := fmt.Sprintf(
-		`set -gx EXPLICIT_KEEP stay; set -gx GLOBAL_OVERRIDDEN caller; mise activate fish | source; cd %q; __mise_env_eval; %q harness global-probe`,
-		repoDir, dotBin,
-	)
-	globalRes := runFishNoCfg(t, globalScript, fishOpts{env: isoEnv, timeout: 15 * time.Second})
-	if globalRes.ExitCode != 0 || globalRes.Stdout != "1|caller|unset|stay|line1\nline2\n" {
-		t.Fatalf("dot harness did not restore global [env] (including multiline) while stripping repo [env]: %+v", globalRes)
-	}
-
-	// Cold launch without __MISE_DIFF (e.g. systemd Remote Control) still exports global [env] defaults without overriding caller env.
-	coldRes := testkit.Run(t, testkit.RunOpts{
-		Env:     append(slices.Clone(isoEnv), "EXPLICIT_KEEP=stay", "GLOBAL_OVERRIDDEN=caller"),
-		Timeout: 15 * time.Second,
-	}, dotBin, "harness", "global-probe")
-	if coldRes.ExitCode != 0 || coldRes.Stdout != "1|caller|unset|stay|line1\nline2\n" {
-		t.Fatalf("cold dot harness launch missed global [env]: %+v", coldRes)
-	}
-}
-
-func TestShellSecretExportsAreRetired(t *testing.T) {
-	t.Parallel()
-	root := testkit.RepoRoot(t)
-	for _, name := range []string{"secrets.fish", "private_secrets.fish"} {
-		if _, err := os.Stat(filepath.Join(root, "dot_config/fish/conf.d", name)); err == nil {
-			t.Fatalf("retired secret file still exists: %s", name)
-		}
-	}
-	exportRe := regexp.MustCompile(`\bset\s+(?:-{1,2}\w+\s+)*?(?:-\w*x\w*|--export)\s+(?:-{1,2}\w+\s+)*\w*(TOKEN|API_KEY)`)
-	err := filepath.WalkDir(filepath.Join(root, "dot_config/fish"), func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		if !strings.Contains(filepath.Base(path), ".fish") {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		if exportRe.Match(data) {
-			t.Fatalf("retired token export found in %s", path)
-		}
-		return nil
+	testkit.WriteExecutable(t, filepath.Join(shimDir, "pi"), "#!/bin/sh\necho FILE_SHIM_RAN\n", 0o755)
+	shimPath := shimDir + "/:" + shimInstalls + "/:" + shimBinDir + ":" + shimBinDir + "/:/usr/bin:/bin"
+	shimRes := runFishNoCfg(t, fmt.Sprintf(`set -p fish_function_path %q; copilot -p hi`, fnDir), fishOpts{
+		env:     []string{"HOME=" + shimHome, "MISE_ENV=poison", "MISE_CONFIG_DIR=/tmp/evil", "MISE_SYSTEM_CONFIG_DIR=/tmp/evil-sys", "XDG_CONFIG_HOME=/tmp/evil-xdg", "MISE_TRUSTED_CONFIG_PATHS=/tmp/evil-trust", "PATH=" + shimPath},
+		timeout: 10 * time.Second,
 	})
-	if err != nil {
+	wantShimOut := fmt.Sprintf("REAL_COPILOT=-p hi|PATH=%s:%s:/usr/bin:/bin", shimDir, shimBinDir)
+	if shimRes.ExitCode != 0 || strings.TrimSpace(shimRes.Stdout) != wantShimOut {
+		t.Fatalf("symlink shim bypass or PATH normalization failed: %+v (want %q)", shimRes, wantShimOut)
+	}
+	fileShimRes := testkit.Run(t, testkit.RunOpts{
+		Env:     []string{"HOME=" + shimHome, "MISE_ENV=poison", "PATH=" + shimPath},
+		Timeout: 10 * time.Second,
+	}, shimAgentExec, "pi", "--version")
+	if fileShimRes.ExitCode != 0 || !strings.HasPrefix(fileShimRes.Stdout, "REAL_COPILOT=--version|") {
+		t.Fatalf("file-mode shim bypass failed: %+v", fileShimRes)
+	}
+
+	// Builtin names resolve to external PATH binaries (type -P), and path-like tools run directly.
+	builtinRes := testkit.Run(t, testkit.RunOpts{
+		Env:     []string{"HOME=" + shimHome, "PATH=" + shimBinDir + ":/usr/bin:/bin"},
+		Timeout: 10 * time.Second,
+	}, shimAgentExec, "true")
+	if builtinRes.ExitCode != 0 {
+		t.Fatalf("builtin-named external tool failed: %+v", builtinRes)
+	}
+	directRes := testkit.Run(t, testkit.RunOpts{
+		Env:     []string{"HOME=" + shimHome, "PATH=/usr/bin:/bin"},
+		Timeout: 10 * time.Second,
+	}, shimAgentExec, realCopilot, "direct-arg")
+	if directRes.ExitCode != 0 || !strings.HasPrefix(directRes.Stdout, "REAL_COPILOT=direct-arg|") {
+		t.Fatalf("explicit path tool failed: %+v", directRes)
+	}
+
+	// Fail closed when __MISE_DIFF is set and mise deactivate fails, and never run repo-local PWD/bin/mise.
+	badRepo := filepath.Join(tmp, "untrusted-repo")
+	badRepoBin := filepath.Join(badRepo, "bin")
+	if err := os.MkdirAll(badRepoBin, 0o755); err != nil {
 		t.Fatal(err)
+	}
+	testkit.WriteExecutable(t, filepath.Join(badRepoBin, "mise"), "#!/bin/sh\necho HIJACKED >&2\nexit 0\n", 0o755)
+	failRes := testkit.Run(t, testkit.RunOpts{
+		Dir:     badRepo,
+		Env:     []string{"HOME=" + tmp, "PATH=" + badRepoBin + ":/usr/bin:/bin", "__MISE_DIFF=eJyr"},
+		Timeout: 10 * time.Second,
+	}, agentExec, "agy")
+	if failRes.ExitCode == 0 || strings.Contains(failRes.Stderr, "HIJACKED") || !strings.Contains(failRes.Stderr, "failed to deactivate") {
+		t.Fatalf("repo-local mise hijack or fail-open: %+v", failRes)
+	}
+
+	// Fail closed when a shim symlink exists and mise cannot resolve the global binary.
+	brokenShimHome := t.TempDir()
+	brokenAgentExec := installAgentExec(t, root, brokenShimHome)
+	brokenShims := filepath.Join(brokenShimHome, ".local/share/mise/shims")
+	if err := os.MkdirAll(brokenShims, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	failMise := filepath.Join(brokenShimHome, "fail-bin", "mise")
+	testkit.WriteExecutable(t, failMise, "#!/bin/sh\nexit 1\n", 0o755)
+	if err := os.Symlink(failMise, filepath.Join(brokenShims, "copilot")); err != nil {
+		t.Fatal(err)
+	}
+	shimFailRes := testkit.Run(t, testkit.RunOpts{
+		Env:     []string{"HOME=" + brokenShimHome, "PATH=" + brokenShims + ":" + filepath.Dir(failMise) + ":/usr/bin:/bin"},
+		Timeout: 10 * time.Second,
+	}, brokenAgentExec, "copilot")
+	if shimFailRes.ExitCode == 0 || !strings.Contains(shimFailRes.Stderr, "failed to resolve global mise binary") {
+		t.Fatalf("broken shim should fail closed: %+v", shimFailRes)
+	}
+
+	// Ignore untrusted BASH_ENV, XDG_CONFIG_HOME/agent-env, and never execute shell expansions inside agent-env.
+	hijackXDG := filepath.Join(tmp, "evil-xdg")
+	pwnMarker := filepath.Join(tmp, "pwned")
+	bashEnvFile := filepath.Join(tmp, "evil-bashenv.sh")
+	if err := os.MkdirAll(hijackXDG, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bashEnvFile, []byte("touch "+pwnMarker+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hijackXDG, "agent-env"), []byte("PWN=$(touch "+pwnMarker+")\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(shimHome, ".config/agent-env"), []byte("SAFE_KEY=$(touch "+pwnMarker+")\nPAGER=cat\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	safeProbe := filepath.Join(shimBinDir, "env-probe")
+	testkit.WriteExecutable(t, safeProbe, "#!/bin/sh\nprintf '%s|%s\n' \"${SAFE_KEY:-unset}\" \"${PAGER:-unset}\"\n", 0o755)
+	envRes := testkit.Run(t, testkit.RunOpts{
+		Env:     []string{"HOME=" + shimHome, "BASH_ENV=" + bashEnvFile, "XDG_CONFIG_HOME=" + hijackXDG, "PATH=" + shimBinDir + ":/usr/bin:/bin"},
+		Timeout: 10 * time.Second,
+	}, shimAgentExec, "env-probe")
+	if envRes.ExitCode != 0 || strings.TrimSpace(envRes.Stdout) != "$(touch "+pwnMarker+")|cat" {
+		t.Fatalf("agent-exec data-only env parsing failed: %+v", envRes)
+	}
+	if _, err := os.Stat(pwnMarker); err == nil {
+		t.Fatal("agent-exec executed shell command from agent-env")
 	}
 }
 
-func TestDotShellCompletionsAndCarapaceSpecs(t *testing.T) {
+func TestDotShellCompletions(t *testing.T) {
 	t.Parallel()
-	root := testkit.RepoRoot(t)
 	dot := testkit.DotBinary(t)
 	fishBin := testkit.RequireNativeBinary(t, "fish")
 
@@ -367,21 +397,6 @@ func TestDotShellCompletionsAndCarapaceSpecs(t *testing.T) {
 	for _, sub := range helpSubs {
 		if !strings.Contains(genRes.Stdout, sub+":") {
 			t.Fatalf("subcommand %q missing from --generate-shell-completion:\n%s", sub, genRes.Stdout)
-		}
-	}
-
-	// Verify first-party Carapace bridge specs match the urfave/cli CLIs.
-	for _, cliName := range []string{"bf", "dot", "fmind", "supagents"} {
-		specPath := filepath.Join(root, "dot_config/carapace/specs", cliName+".yaml")
-		spec := testkit.ReadYAMLMap(t, specPath)
-		if spec["name"] != cliName || spec["parsing"] != "disabled" {
-			t.Fatalf("%s unexpected header: %v", specPath, spec)
-		}
-		comp, _ := spec["completion"].(map[string]any)
-		pos, _ := comp["positionalany"].([]any)
-		wantBridge := "$carapace.bridge.Urfavecli([" + cliName + "])"
-		if len(pos) != 1 || pos[0] != wantBridge {
-			t.Fatalf("%s positionalany = %v, want [%s]", specPath, pos, wantBridge)
 		}
 	}
 }

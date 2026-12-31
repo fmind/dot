@@ -1,14 +1,13 @@
 # Docs: https://git-scm.com/docs/gitignore
-bin/
-dist/
-tmp/
 *.exe
-*.test
 *.out
 *.prof
-coverage.out
+*.test
 .env
 .env.*
 !.env.example
-.fnox.local.toml
+bin/
+coverage.out
+dist/
 fnox.local.toml
+tmp/

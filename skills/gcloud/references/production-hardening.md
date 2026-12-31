@@ -5,9 +5,9 @@ description: "Harden Cloud SQL, GCS, Secret Manager, Pub/Sub DLQ, Cloud Armor/IA
 
 # GCP Production Hardening
 
-Operational defaults for stateful GCP data, edge security, and monitoring layered on [cloud-run](cloud-run/GUIDE.md) and [opentofu](../../infra/references/opentofu.md).
+Operational defaults for stateful GCP data, edge security, and monitoring layered on [cloud-run](cloud-run.md) and [opentofu](../../infra/references/opentofu.md).
 
-## Data Resilience & Messaging
+## Data resilience & messaging
 
 - **Cloud SQL HA**: Pick `REGIONAL` HA for strict RPO/RTO or `ZONAL` for dev, and rehearse one backup restore into a temp instance before launch.
 - **Cloud SQL pools**: Keep `max_instances * (pool_size + max_overflow)` below `max_connections`.
@@ -17,7 +17,7 @@ Operational defaults for stateful GCP data, edge security, and monitoring layere
 - **Pub/Sub push**: Authenticate push calls via OIDC `roles/run.invoker` and keep handlers idempotent on `message.messageId`.
 - **Pub/Sub DLQ**: Grant the Pub/Sub service agent publisher on the DLQ topic plus subscriber on the source subscription, or forwarding fails silently.
 
-## Networking & Edge Security
+## Networking & edge security
 
 - **Tier 1 (Internal browser app, zero LB cost)**: Enable native Cloud Run `--iap` with narrow `roles/iap.httpsResourceAccessor`.
 - **Tier 2 (Public custom domain)**: Front Cloud Run with a Global External Load Balancer, Google-managed TLS, and **Cloud Armor** WAF.
@@ -26,7 +26,7 @@ Operational defaults for stateful GCP data, edge security, and monitoring layere
 - **Private egress**: Use Direct VPC Egress and Private Google Access instead of idle Cloud NAT gateways.
 - **Regulated controls**: Add VPC Service Controls and Binary Authorization on regulated client projects.
 
-## Monitoring, Logs & Budgets
+## Monitoring, logs & budgets
 
 - **Alert channels**: Standardize on native **Google Chat** (invite the Cloud Monitoring app first), **Email**, and **Pub/Sub**.
 - **Alert policy**: Favor multi-window SLO burn-rate alerts plus hard resource/backup limits.

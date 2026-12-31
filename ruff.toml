@@ -20,7 +20,6 @@ extend-select = [
   "D101",
   "D102",
   "D103",
-  "FAST",
   "FBT",
   "G",
   "LOG",
@@ -48,6 +47,3 @@ extend-ignore = [
 
 [lint.mccabe]
 max-complexity = 10
-
-[lint.pydocstyle]
-convention = "google"

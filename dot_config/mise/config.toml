@@ -12,10 +12,10 @@ github.credential_command = 'gh auth token --hostname "$MISE_CREDENTIAL_HOST"'
 hook_env.chpwd_only = true
 # Require locked global installs so ad-hoc installs keep cross-platform entries.
 locked = true
+locked_require_checksum = true
 locked_scopes = ["global"]
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
-locked_require_checksum = true
 # 48h supply-chain cooldown for third-party upgrades. Exempt first-party fmind tools.
 minimum_release_age = "2d"
 minimum_release_age_excludes = ["github:fmind/brain-framework", "github:fmind/cli", "github:fmind/supagents"]
@@ -32,6 +32,8 @@ neovim = "aqua:neovim/neovim"
 
 [env]
 AGENTS_CLI_TELEMETRY = "0"
+# Pin agy to the mise-locked build instead of background self-updates.
+AGY_CLI_DISABLE_AUTO_UPDATE = "true"
 AWS_CLI_AGENT_TOOLKIT_HINT_DISABLED = "true"
 AZURE_CORE_COLLECT_TELEMETRY = "false"
 CF_SEND_TELEMETRY = "0"
@@ -71,6 +73,7 @@ TRIVY_SKIP_VERSION_CHECK = "true"
 "github:fmind/supagents" = "latest" # Cross-harness subagent compiler across projects
 "github:resend/resend-cli" = "latest" # Official Resend CLI (email API, domains, templates, webhooks)
 "npm:mermaid" = "latest" # Zero-browser Mermaid CLI for validating and rendering Markdown diagrams across projects
+agy = "latest" # Antigravity CLI (agy)
 ast-grep = "latest" # Structural code search and custom AST invariant linting across projects
 atuin = "latest"
 bat = "latest"
@@ -100,6 +103,7 @@ lazygit = "latest"
 lima = { version = "latest", os = ["macos"] }
 neovim = "latest"
 node = "lts" # Runtime for MCP servers and third-party npm CLIs only
+opentofu = "latest" # OpenTofu CLI for IaC formatting and inspection across projects
 pi = "latest" # Minimal terminal coding agent (pi)
 python = "3.15"
 ripgrep = "latest"

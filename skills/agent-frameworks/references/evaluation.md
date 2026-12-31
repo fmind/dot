@@ -13,7 +13,8 @@ Test whether a stochastic candidate beats a baseline under comparable conditions
 
 ### 1. Freeze the brief and non-target factors
 
-- Record baseline, candidate, criteria, blocking regressions, trial budget, and stopping rule in the brief table below before running.
+- For formal adoption, model-migration, or release sign-off evals, record baseline, candidate, criteria, blocking regressions, trial budget, and stopping rule in the brief table below before running.
+- For routine dev iterations, record baseline, candidate, and metrics inline in test code or a short run summary.
 - Separate capability evals (low starting pass rate) from regression evals (near 100% in CI).
 - Change one factor at a time while freezing code, prompt, tools, retrieval snapshot, model version, settings, and graders, flagging unpinned providers.
 - Seal held-out decision cases covering normal, empty/boundary, multi-turn recovery, and adversarial/refusal paths.
@@ -29,9 +30,9 @@ Test whether a stochastic candidate beats a baseline under comparable conditions
 - Run fresh-state trials via Go table benchmarks/harnesses, `adk eval --num_runs` (`pass@k`, `pass^k`, `tool_parameter_match`), or `mlflow.genai.evaluate` ([mlflow](../../mlops/references/mlflow.md)).
 - Keep failures, timeouts, and refusals without cherry-picking retries, recording per-case outcomes, cost, latency, and uncertainty.
 
-## Evaluation Brief
+## Evaluation brief (formal sign-offs)
 
-Store with the project's evaluation artifacts (no separate eval service or global task database).
+Store with the project's evaluation artifacts for formal adoption, migration, or release decisions (skip for quick local dev evals, and avoid separate eval services or global task databases).
 
 | Field         | Record before execution                                                                         |
 | ------------- | ----------------------------------------------------------------------------------------------- |

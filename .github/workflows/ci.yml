@@ -6,13 +6,11 @@ on:
     branches:
       - main
   pull_request:
-  workflow_call: # CD runs these jobs on the tagged commit before publishing.
   workflow_dispatch:
 permissions: {}
 concurrency:
-  # Keep a literal prefix so workflow_call from CD does not share or cancel CD's group.
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 defaults:
   run:
     shell: bash

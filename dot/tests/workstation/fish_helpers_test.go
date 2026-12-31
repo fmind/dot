@@ -1,7 +1,6 @@
 package workstation_test
 
 import (
-	"os"
 	"testing"
 	"time"
 
@@ -75,13 +74,4 @@ func runFishNoCfg(tb testing.TB, command string, opts fishOpts) testkit.Result {
 	tb.Helper()
 	opts.noConfig = true
 	return runFish(tb, command, opts)
-}
-
-func readFileLines(tb testing.TB, path string) []string {
-	tb.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		tb.Fatal(err)
-	}
-	return testkit.SplitLines(string(data))
 }

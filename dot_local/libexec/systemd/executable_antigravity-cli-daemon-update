@@ -1,15 +1,17 @@
 #!/bin/sh
-# Restart agy's remote-control daemon only when ~/.local/bin/agy was replaced since start.
+# Restart agy's remote-control daemon only when the mise-installed agy binary changed since start.
 set -eu
 
 unit="antigravity-cli-daemon.service"
-bin="${HOME}/.local/bin/agy"
+export PATH="${HOME}/.local/bin${PATH:+:${PATH}}"
 
 pid=$(systemctl --user show -p MainPID --value "${unit}")
 case "${pid}" in
 '' | *[!0-9]* | 0) exit 0 ;;
 *) ;;
 esac
+command -v mise >/dev/null 2>&1 || exit 0
+bin="$(mise -C "${HOME}" which agy 2>/dev/null)" || exit 0
 [ -x "${bin}" ] || exit 0
 
 # stat -Lc compares device:inode across symlinks, even when /proc/PID/exe is unlinked.

@@ -7,13 +7,12 @@ description: "Build Go-first MCP clients and servers (stdio and hosted Streamabl
 
 Build typed MCP tools, resources, prompts, and clients with `modelcontextprotocol/go-sdk` (Go default) or Python `mcp` ([spec](https://modelcontextprotocol.io/specification/latest)).
 
-[go/foundation](../../go/references/foundation/GUIDE.md) owns Go setup, and [mcp-setup](../../agent-harnesses/references/mcp-setup.md) owns host registration.
+[go/foundation](../../go/references/foundation.md) owns Go setup, [mcp-setup](../../agent-harnesses/references/mcp-setup.md) owns host registration, and [uai](../../uai/SKILL.md) owns multi-surface tool adapters.
 
-## Go SDK (`modelcontextprotocol/go-sdk`, Default)
+## Go SDK (`modelcontextprotocol/go-sdk`, default)
 
 - **Stdio entrypoint and protocol tests**: Keep `cmd/<slug>/main.go` thin (`mcp.StdioTransport{}`), declare `mcp.ToolAnnotations`, and test in-memory via `mcp.NewInMemoryTransports()`.
 - **Keep domain logic in package**: For real servers, import `<import_path>` domain functions from `cmd/<slug>/main.go`.
-- **No shell completions**: Omit GoReleaser shell completions because MCP binaries have no `completion` command.
 - **Hosted Streamable HTTP**: Mount `mcp.NewStreamableHTTPHandler` at `/mcp` with `Stateless: true` and `JSONResponse: true`.
 - **Streaming timeouts**: Clear `WriteTimeout` via `http.ResponseController` when streaming responses.
 - **Prevent idle SSE slots**: Set `Cache-Control: no-cache, no-transform` on `/mcp` and reject non-`POST` with `405` and `Allow: POST`.
@@ -43,10 +42,10 @@ handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return
 mux.Handle("POST /mcp", handler)
 ```
 
-## Python SDK (`mcp`, Client Fallback)
+## Python SDK (`mcp`, client fallback)
 
 - Use official `mcp` (avoiding third-party `fastmcp`), prefix tools `<service>_<tool>`, declare `ToolAnnotations`, and keep stdout protocol-only (logs on stderr).
-- Bind dev to `127.0.0.1`, set `TransportSecuritySettings` on non-loopback binds, enforce OAuth or workload identity, and deploy via [cloud-run](../../gcloud/references/cloud-run/GUIDE.md).
+- Bind dev to `127.0.0.1`, set `TransportSecuritySettings` on non-loopback binds, enforce OAuth or workload identity, and deploy via [cloud-run](../../gcloud/references/cloud-run.md).
 
 ## Gotchas
 

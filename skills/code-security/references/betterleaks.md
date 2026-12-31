@@ -65,7 +65,7 @@ Check `betterleaks config show ids` first to avoid duplicating built-in detector
 - **Full history and redaction**: Keep `fetch-depth: 0` in `security.yml`, re-run `betterleaks git` after `--no-verify` or history imports, and always `--redact` logs.
 - **Trivy secret split**: Keep Trivy's repo `fs` secret scanner disabled per [trivy](trivy.md).
 - **Untrusted repos**: Use `fs` only without `--follow-symlinks` and clear `BETTERLEAKS_*`.
-- Inspect embedded path prefilters and dummy-secret stopwords live via `betterleaks config show toml`.
+- **Inspect defaults live**: Check embedded path prefilters and dummy-secret stopwords live via `betterleaks config show toml`.
 - **Audit suppressions**: Check `.betterleaks.toml`, ignore files, and `betterleaks:allow` or `gitleaks:allow` comments.
 
 ```bash

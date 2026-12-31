@@ -12,7 +12,7 @@ Prefer stdlib first, and add proven libraries when earned.
 ## Routing
 
 - **When to pick Python**: Use Python for client-mandated stacks, existing repos, ML/data, or Python-only ecosystems.
-- **Personal `fmind` default**: Default personal `fmind` CLIs and APIs to [go](../go/SKILL.md) per [fmind-repositories](../fmind-repositories/SKILL.md).
+- **Personal `fmind` default**: Default personal `fmind` CLIs and APIs to [go](../go/SKILL.md) per [github/bootstrap](../github/references/bootstrap.md#stack-defaults--scale-compass).
 - **Routine work**: Skip loading guides for small bugfixes or plain stdlib edits while honoring defaults below.
 - **Latest Python default**: Target the latest stable Python release on greenfield repos (adapting only when a customer pins an older runtime).
 - **Domain defaults**: Use [mlops](../mlops/SKILL.md) for Polars/ML/notebooks, [argparse](references/argparse.md) for CLIs, [script](references/script.md) for PEP 723 tools, and [fastapi](references/fastapi.md) plus Granian for APIs.
@@ -21,12 +21,11 @@ Prefer stdlib first, and add proven libraries when earned.
 
 <!-- guides:start -->
 
-- [api-client](references/api-client.md): Build typed Python HTTPX2/HTTPX clients with bounded pagination, retries, and SSRF guards.
 - [argparse](references/argparse.md): Build stdlib argparse CLIs (plus click/typer deltas) honoring shared CLI contracts.
-- [craft](references/craft.md): Python tool-choice matrix, modern Python idioms (lazy import, frozendict, ty, asyncio, Pydantic), and safe I/O.
+- [craft](references/craft.md): Apply Python tool-choice matrix, modern Python idioms (lazy import, frozendict, ty, asyncio, Pydantic), HTTP clients, and safe I/O.
 - [database-and-jobs](references/database-and-jobs.md): Configure PostgreSQL pools, SQLite WAL concurrency, async Alembic migrations, jobs, and obstore.
 - [fastapi](references/fastapi.md): Build FastAPI ASGI services with Granian/uvicorn, RFC 9457 errors, auth libs, structured logs, and OTel.
-- [foundation](references/foundation/GUIDE.md): Configure Python layout, uv/Ruff/ty tooling, supply-chain hardening, workspaces, and bootstrap.
+- [foundation](references/foundation.md): Configure Python layout, uv/Ruff/ty tooling, supply-chain hardening, workspaces, and bootstrap.
 - [script](references/script.md): Build standalone PEP 723 single-file Python scripts run via uv run.
 - [testing](references/testing.md): Write fast, offline Python tests with pytest, pytest-socket, anyio, and Hypothesis.
 

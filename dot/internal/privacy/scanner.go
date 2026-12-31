@@ -10,7 +10,7 @@ import (
 
 const (
 	sshHint  = "may name a machine or account; use an approved email such as git-signing@fmind.dev"
-	hostHint = "from untracked host config; remove it, or list an already-public name under privacy.allowed_tokens in ~/.config/dot.yaml"
+	hostHint = "from local privacy policy; remove it, or allowlist under privacy.allowed_tokens in ~/.config/dot.yaml"
 )
 
 var (

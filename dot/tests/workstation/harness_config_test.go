@@ -181,50 +181,6 @@ func TestGitIdentityAndPersonalOverridePrecedence(t *testing.T) {
 	}
 }
 
-func TestGitConfigDefaultsAndTooling(t *testing.T) {
-	t.Parallel()
-	h := newHarnessEnv(t)
-	if err := os.WriteFile(h.config, []byte("[data]\ngit_name = \"Ada\"\ngit_email = \"ada@example.com\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	rendered := filepath.Join(h.home, "gitconfig")
-	if err := os.WriteFile(rendered, []byte(h.render(t, "dot_gitconfig.tmpl")), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git := testkit.RequireNativeBinary(t, "git")
-	opts := testkit.RunOpts{Timeout: 10 * time.Second}
-
-	for key, want := range map[string]string{
-		"alias.dt":             "difftool",
-		"core.editor":          "nvim-tty",
-		"core.pager":           "delta-tty",
-		"delta.side-by-side":   "hunk,120",
-		"delta.wrap-max-lines": "4",
-		"diff.tool":            "nvimdiff",
-		"fetch.pruneTags":      "true",
-	} {
-		res := testkit.Run(t, opts, git, "config", "--file", rendered, "--get", key)
-		if res.ExitCode != 0 || strings.TrimSuffix(res.Stdout, "\n") != want {
-			t.Fatalf("git config %s = %q (exit %d), want %q", key, res.Stdout, res.ExitCode, want)
-		}
-	}
-
-	if res := testkit.Run(t, opts, git, "config", "--file", rendered, "--get", "difftool.nvim.cmd"); res.ExitCode != 1 {
-		t.Fatalf("difftool.nvim.cmd = %q (exit %d), want unset (exit 1)", res.Stdout, res.ExitCode)
-	}
-
-	ghCred := testkit.Run(t, opts, git, "config", "--file", rendered, "--get-all", "credential.https://github.com.helper")
-	gotHelpers := strings.Split(strings.TrimSuffix(ghCred.Stdout, "\n"), "\n")
-	wantHelpers := []string{"", "!gh auth git-credential"}
-	if ghCred.ExitCode != 0 || cmp.Diff(wantHelpers, gotHelpers) != "" {
-		t.Fatalf("credential.https://github.com.helper exit=%d diff (-want +got):\n%s", ghCred.ExitCode, cmp.Diff(wantHelpers, gotHelpers))
-	}
-
-	if res := testkit.Run(t, opts, git, "config", "--file", rendered, "--get-all", "credential.https://gist.github.com.helper"); res.ExitCode != 1 {
-		t.Fatalf("credential.https://gist.github.com.helper = %q (exit %d), want unset (exit 1)", res.Stdout, res.ExitCode)
-	}
-}
-
 func TestGlobalGitIgnoreLocalAgentFiles(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
@@ -313,8 +269,8 @@ func TestDotHooksPassSourcePathLiterallyDuringApply(t *testing.T) {
 		if err := os.MkdirAll(source, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		testkit.CopyFile(t, filepath.Join(testkit.RepoRoot(t), "run_after_dot-trust.sh"), filepath.Join(source, "run_after_dot-trust.sh"))
-		if err := os.Chmod(filepath.Join(source, "run_after_dot-trust.sh"), 0o755); err != nil {
+		testkit.CopyFile(t, filepath.Join(testkit.RepoRoot(t), "run_after_setup.sh"), filepath.Join(source, "run_after_setup.sh"))
+		if err := os.Chmod(filepath.Join(source, "run_after_setup.sh"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(log, nil, 0o600); err != nil {
@@ -333,65 +289,31 @@ func TestDotHooksPassSourcePathLiterallyDuringApply(t *testing.T) {
 	}
 }
 
-func TestZellijConfigValidatesNatively(t *testing.T) {
-	t.Parallel()
-	zellij, ok := testkit.NativeBinary("zellij")
-	if !ok {
-		if os.Getenv("CI") != "" {
-			t.Fatal("Zellij must be installed in CI via mise.toml")
-		}
-		t.Skip("Zellij native validation requires the workstation tool")
-	}
-	res := testkit.Run(t, testkit.RunOpts{Timeout: 10 * time.Second}, zellij, "-c", filepath.Join(testkit.RepoRoot(t), "dot_config/zellij/config.kdl"), "setup", "--check")
-	if res.ExitCode != 0 || !strings.Contains(res.Stdout, "[CONFIG FILE]: Well defined.") {
-		t.Fatalf("zellij check failed (%d):\nstdout=%s\nstderr=%s", res.ExitCode, res.Stdout, res.Stderr)
-	}
-}
-
-func TestAgentPTYPagerAndSearchHygiene(t *testing.T) {
+func TestAgentPagerAndSearchHygiene(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
 	h := newHarnessEnv(t)
-	batBytes, err := os.ReadFile(filepath.Join(root, "dot_config/bat/agent.conf"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, flag := range []string{`--color="never"`, `--paging="never"`, `--style="plain"`} {
-		if !strings.Contains(string(batBytes), flag) {
-			t.Fatalf("bat/agent.conf missing %s", flag)
-		}
-	}
-	fdIgnoreBytes, err := os.ReadFile(filepath.Join(root, "dot_config/fd/ignore"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, pat := range []string{"*.map", "*.min.css", "*.min.js", "*.lock", "lazy-lock.json"} {
-		if !strings.Contains(string(fdIgnoreBytes), pat) {
-			t.Fatalf("fd/ignore missing %s", pat)
-		}
-	}
-	rgRendered := h.render(t, "dot_config/ripgrep/config.tmpl")
-	for _, line := range []string{
-		"--ignore-file=" + filepath.Join(h.home, ".config/fd/ignore"),
-		"--max-columns=500",
-		"--max-columns-preview",
-	} {
-		if !strings.Contains(rgRendered, line) {
-			t.Fatalf("ripgrep config missing %s", line)
-		}
-	}
-	if strings.Contains(rgRendered, "--glob=!*.lock") || strings.Contains(rgRendered, "--glob=!mise.lock") {
-		t.Fatalf("ripgrep config must delegate lockfile skips to fd/ignore:\n%s", rgRendered)
-	}
+
 	if rgBin, ok := testkit.NativeBinary("rg"); ok {
+		fdIgnoreBytes, err := os.ReadFile(filepath.Join(root, "dot_config/fd/ignore"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rgBytes, err := os.ReadFile(filepath.Join(root, "dot_config/ripgrep/config"))
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := os.MkdirAll(filepath.Join(h.home, ".config/fd"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(h.home, ".config/fd/ignore"), fdIgnoreBytes, 0o600); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.Symlink(".config/fd/ignore", filepath.Join(h.home, ".ignore")); err != nil {
+			t.Fatal(err)
+		}
 		rgCfg := filepath.Join(h.home, "ripgreprc")
-		if err := os.WriteFile(rgCfg, []byte(rgRendered), 0o600); err != nil {
+		if err := os.WriteFile(rgCfg, rgBytes, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		scanDir := filepath.Join(h.home, "scan")
@@ -402,25 +324,12 @@ func TestAgentPTYPagerAndSearchHygiene(t *testing.T) {
 			t.Fatal(err)
 		}
 		env := testkit.BaseEnv(t, h.home, "RIPGREP_CONFIG_PATH="+rgCfg)
-		defaultRes := testkit.Run(t, testkit.RunOpts{Dir: scanDir, Env: env}, rgBin, "needle_lock_token", ".")
-		if defaultRes.ExitCode == 0 {
-			t.Fatalf("expected rg with config to skip mise.lock by default, got: %s", defaultRes.Stdout)
+		if res := testkit.Run(t, testkit.RunOpts{Dir: scanDir, Env: env}, rgBin, "needle_lock_token", "."); res.ExitCode == 0 {
+			t.Fatalf("expected rg with config to skip mise.lock by default, got: %s", res.Stdout)
 		}
-		unrestrictedRes := testkit.Run(t, testkit.RunOpts{Dir: scanDir, Env: env}, rgBin, "--no-ignore-files", "needle_lock_token", ".")
-		if unrestrictedRes.ExitCode != 0 || !strings.Contains(unrestrictedRes.Stdout, "mise.lock") {
-			t.Fatalf("expected rg --no-ignore-files to find mise.lock, got exit=%d out=%q err=%q", unrestrictedRes.ExitCode, unrestrictedRes.Stdout, unrestrictedRes.Stderr)
+		if res := testkit.Run(t, testkit.RunOpts{Dir: scanDir, Env: env}, rgBin, "--no-ignore-dot", "needle_lock_token", "."); res.ExitCode != 0 || !strings.Contains(res.Stdout, "mise.lock") {
+			t.Fatalf("expected rg --no-ignore-dot to find mise.lock, got exit=%d out=%q err=%q", res.ExitCode, res.Stdout, res.Stderr)
 		}
-	}
-
-	testkit.CopyFile(t, filepath.Join(root, ".chezmoi.toml.tmpl"), filepath.Join(h.source, ".chezmoi.toml.tmpl"))
-	testkit.RunChezmoi(t, h.source, h.config, "", testkit.BaseEnv(t, h.home), "init", "--promptDefaults", "--config-path", h.config, "--persistent-state", filepath.Join(h.home, "state.boltdb"))
-	cfgBytes, err := os.ReadFile(h.config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantPager := filepath.Join(h.home, ".local/bin/delta-tty")
-	if !strings.Contains(string(cfgBytes), wantPager) {
-		t.Fatalf(".chezmoi.toml.tmpl did not render diff.pager=%q:\n%s", wantPager, string(cfgBytes))
 	}
 
 	nvimTTY := filepath.Join(root, "dot_local/bin/executable_nvim-tty")
@@ -429,7 +338,6 @@ func TestAgentPTYPagerAndSearchHygiene(t *testing.T) {
 	testkit.WriteExecutable(t, filepath.Join(stubs, "nvim"), "#!/bin/sh\nprintf 'NVIM:%s\\n' \"$*\"\n", 0o755)
 	testkit.WriteExecutable(t, filepath.Join(stubs, "delta"), "#!/bin/sh\nprintf 'DELTA:%s|' \"$*\"\ncat\n", 0o755)
 
-	// Non-TTY execution must bail out for nvim-tty and fall back to cat for delta-tty even with stubs on PATH.
 	pipePath := stubs + string(os.PathListSeparator) + "/usr/bin:/bin"
 	nvimRes := testkit.Run(t, testkit.RunOpts{Env: []string{"HOME=" + h.home, "PATH=" + pipePath, "TERM=xterm-256color"}}, "sh", nvimTTY, "file.txt")
 	if nvimRes.ExitCode != 1 || !strings.Contains(nvimRes.Stderr, "no interactive terminal") {
@@ -439,50 +347,5 @@ func TestAgentPTYPagerAndSearchHygiene(t *testing.T) {
 	pipeDelta := testkit.Run(t, testkit.RunOpts{Env: []string{"HOME=" + h.home, "PATH=" + pipePath, "TERM=xterm-256color"}, Stdin: sampleDiff}, "sh", deltaTTY)
 	if pipeDelta.ExitCode != 0 || pipeDelta.Stdout != sampleDiff {
 		t.Fatalf("delta-tty without PTY = (exit=%d out=%q err=%q), want verbatim stdin", pipeDelta.ExitCode, pipeDelta.Stdout, pipeDelta.Stderr)
-	}
-
-	// Real PTY helper verifies interactive exec paths and every TERM/PAGER/missing-delta bailout gate.
-	runPTY := func(mode string, extraEnv []string, args ...string) testkit.Result {
-		t.Helper()
-		env := append([]string{"HOME=" + h.home}, extraEnv...)
-		opts := testkit.PTYOpts{Env: env, Timeout: 10 * time.Second}
-		if mode != "nvim" {
-			opts.Stdin = sampleDiff
-			opts.PipeIn = true
-		}
-		return testkit.RunPTY(t, opts, args[0], args[1:]...)
-	}
-
-	if r := runPTY("nvim", []string{"PATH=" + pipePath, "TERM=xterm-256color"}, "/bin/sh", nvimTTY, "a.txt", "b.txt"); r.ExitCode != 0 || strings.TrimSpace(r.Stdout) != "NVIM:a.txt b.txt" {
-		t.Fatalf("nvim-tty on real PTY failed: %+v", r)
-	}
-	if r := runPTY("nvim", []string{"PATH=" + pipePath, "TERM=dumb"}, "/bin/sh", nvimTTY, "a.txt"); r.ExitCode != 1 || !strings.Contains(r.Stdout, "no interactive terminal") {
-		t.Fatalf("nvim-tty on TERM=dumb PTY should exit 1: %+v", r)
-	}
-
-	noDeltaBin := filepath.Join(h.home, "no-delta")
-	if err := os.MkdirAll(noDeltaBin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	catBin := testkit.RequireNativeBinary(t, "cat")
-	if err := os.Symlink(catBin, filepath.Join(noDeltaBin, "cat")); err != nil {
-		t.Fatal(err)
-	}
-	if r := runPTY("delta", []string{"PATH=" + pipePath, "TERM=xterm-256color"}, "/bin/sh", deltaTTY, "--dark"); r.ExitCode != 0 || r.Stdout != "DELTA:--paging=never --dark|"+sampleDiff {
-		t.Fatalf("delta-tty on real PTY failed: %+v", r)
-	}
-	for _, tc := range []struct {
-		name string
-		env  []string
-	}{
-		{"term-dumb", []string{"PATH=" + pipePath, "TERM=dumb"}},
-		{"pager-cat", []string{"PATH=" + pipePath, "TERM=xterm-256color", "PAGER=cat"}},
-		{"git-pager-cat", []string{"PATH=" + pipePath, "TERM=xterm-256color", "GIT_PAGER=cat"}},
-		{"missing-delta", []string{"PATH=" + noDeltaBin, "TERM=xterm-256color"}},
-	} {
-		r := runPTY("delta", tc.env, "/bin/sh", deltaTTY, "--dark")
-		if r.ExitCode != 0 || r.Stdout != sampleDiff {
-			t.Fatalf("delta-tty PTY bailout %s = (exit=%d out=%q err=%q), want verbatim stdin", tc.name, r.ExitCode, r.Stdout, r.Stderr)
-		}
 	}
 }

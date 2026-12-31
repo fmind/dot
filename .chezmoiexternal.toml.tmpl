@@ -1,6 +1,6 @@
 # Docs: https://www.chezmoi.io/reference/special-files/chezmoiexternal-format/
-# Pin fmind/theme to one release commit with SHA-256 checksums (`mise run upgrade` advances to the latest vX.Y.Z tag,
-# and `TestOnlineThemeBlocks` verifies inline copies in configs that cannot include external files).
+# Pin fmind/theme to one release commit with SHA-256 checksums (`TestOnlineThemeBlocks`
+# verifies symlink targets, skill references, and inline copies against this commit).
 {{ $rev := "f82f404e62f1962774f6062536b0fa459624774b" }}
 
 # Single fmind/theme tarball supplies DESIGN.md, renderer files, and symlinked tool themes.
@@ -11,39 +11,7 @@
     stripComponents = 1
     include = [
         "*/DESIGN.md",
-        "*/themes",
-        "*/themes/{antigravity,atuin,bat,css,delta,duckdb,eza,fish,fzf,ghostty,git,glamour,lazygit,mermaid,nvim,pi-coding-agent,tailwind,typst,yazi,zellij,zensical}",
-        "*/themes/antigravity/assets",
-        "*/themes/antigravity/assets/logo.svg",
-        "*/themes/antigravity/plugin.json",
-        "*/themes/antigravity/themes",
-        "*/themes/antigravity/themes/fmind.json",
-        "*/themes/atuin/fmind.toml",
-        "*/themes/bat/fmind.tmTheme",
-        "*/themes/css/fmind.css",
-        "*/themes/delta/fmind.gitconfig",
-        "*/themes/duckdb/fmind.duckdbrc",
-        "*/themes/eza/fmind.yml",
-        "*/themes/fish/fmind.theme",
-        "*/themes/fzf/fmind.conf",
-        "*/themes/ghostty/fmind",
-        "*/themes/git/fmind.gitconfig",
-        "*/themes/glamour/fmind.json",
-        "*/themes/lazygit/fmind.yml",
-        "*/themes/mermaid/fmind.css",
-        "*/themes/mermaid/fmind.json",
-        "*/themes/nvim/colors",
-        "*/themes/nvim/colors/fmind.lua",
-        "*/themes/nvim/lua",
-        "*/themes/nvim/lua/lualine",
-        "*/themes/nvim/lua/lualine/themes",
-        "*/themes/nvim/lua/lualine/themes/fmind.lua",
-        "*/themes/pi-coding-agent/fmind.json",
-        "*/themes/tailwind/fmind.css",
-        "*/themes/typst/fmind.typ",
-        "*/themes/yazi/fmind.toml",
-        "*/themes/zellij/fmind.kdl",
-        "*/themes/zensical/fmind.css",
+        "*/themes/**",
     ]
 
 {{ $fonts := ".local/share/fonts" -}}
@@ -60,15 +28,15 @@
     url = "https://raw.githubusercontent.com/googlefonts/googlesans/87ee3bfe8132b93d45ec49b2514eed2f47cd44c3/OFL.txt"
     checksum.sha256 = "831b6e041705873c3e6efb18c4c96202bc41c8be42a456d3d26c47abf14816d0"
 
-["{{ $fonts }}/GoogleSansCodeOfficial"]
-    type = "archive"
-    url = "https://github.com/googlefonts/googlesans-code/releases/download/v7.001/GoogleSansCode-v7.001.zip"
-    checksum.sha256 = "eebba2a438882396e8530cad6d6cb80182b0afb6e9e0ad07b7340359a53ba2e9"
-    include = ["*.ttf", "OFL.txt"]
-
 # Install only the Mono family, keeping terminal icons within character cells.
 ["{{ $fonts }}/GoogleSansCode"]
     type = "archive"
     url = "https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/GoogleSansCode.tar.xz"
     checksum.sha256 = "b5a2a79b6ac0f021049c63b67bb42a1dcf81d5bc4e447fc6205c79d969605f42"
     include = ["GoogleSansCodeNerdFontMono-*.ttf", "OFL.txt"]
+
+["{{ $fonts }}/GoogleSansCodeOfficial"]
+    type = "archive"
+    url = "https://github.com/googlefonts/googlesans-code/releases/download/v7.001/GoogleSansCode-v7.001.zip"
+    checksum.sha256 = "eebba2a438882396e8530cad6d6cb80182b0afb6e9e0ad07b7340359a53ba2e9"
+    include = ["*.ttf", "OFL.txt"]

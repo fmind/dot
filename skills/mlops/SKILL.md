@@ -19,10 +19,10 @@ Build ML workflows and statistical analyses from exploration to evaluated delive
 <!-- guides:start -->
 
 - [analytics](references/analytics.md): Audit KPI analyses and A/B studies: evidence scope, UTC snapshot bounds, row attrition, and reproducible stack.
-- [gpu-and-serving](references/gpu-and-serving.md): PyTorch CUDA/CPU uv indexes, safetensors, Hugging Face CLI, and bounded vLLM GPU serving.
-- [marimo](references/marimo.md): Reactive marimo Python notebooks and apps with clean Ruff overrides and safe exports.
+- [gpu-and-serving](references/gpu-and-serving.md): Configure PyTorch CUDA/CPU uv indexes, safetensors, Hugging Face CLI, and bounded vLLM GPU serving.
+- [marimo](references/marimo.md): Build reactive marimo Python notebooks and apps with clean Ruff overrides and safe exports.
 - [mlflow](references/mlflow.md): Track MLflow experiments, lineage, and GenAI evals, and evaluate, alias-promote, or roll back models.
-- [polars](references/polars.md): Polars lazy tabular pipelines with handoffs to Pandera, scikit-learn, and DuckDB.
+- [polars](references/polars.md): Build Polars lazy tabular pipelines with handoffs to Pandera, scikit-learn, and DuckDB.
 - [training](references/training.md): Package typed ML jobs, validate Pandera schemas, prevent leakage, and train scikit-learn/GBDT pipelines.
 
 <!-- guides:end -->
@@ -31,4 +31,4 @@ Build ML workflows and statistical analyses from exploration to evaluated delive
 
 - [python](../python/SKILL.md)
 - [sql](../sql/SKILL.md)
-- [databricks](../cloud-ops/references/cloud-data.md#databricks)
+- [databricks](../cloud-ops/SKILL.md#databricks)

@@ -8,8 +8,9 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
+
+	"github.com/fmind/dot/dot/internal/repoops"
 )
 
 func main() {
@@ -30,21 +31,11 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 0 {
 		return usageError()
 	}
-	root, err := findRepoRoot()
+	root, err := repoops.FindRepoRoot()
 	if err != nil {
 		return err
 	}
 	switch args[0] {
-	case "sync-guides":
-		if len(args) != 1 {
-			return errors.New("usage: dot-ops sync-guides")
-		}
-		return syncGuides(root, out)
-	case "sync-pins":
-		if len(args) != 1 {
-			return errors.New("usage: dot-ops sync-pins")
-		}
-		return syncPins(ctx, root, out)
 	case "sync-global-lock":
 		bump := false
 		switch len(args) {
@@ -58,38 +49,16 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return errors.New("usage: dot-ops sync-global-lock [--bump]")
 		}
 		return syncGlobalLock(ctx, root, bump, out)
-	case "sync-theme-pin":
+	case "sync-guides":
 		if len(args) != 1 {
-			return errors.New("usage: dot-ops sync-theme-pin")
+			return errors.New("usage: dot-ops sync-guides")
 		}
-		return syncThemePin(ctx, root, out)
+		return syncGuides(root, out)
 	default:
 		return usageError()
 	}
 }
 
 func usageError() error {
-	return errors.New("usage: dot-ops <sync-guides|sync-pins|sync-global-lock [--bump]|sync-theme-pin>")
-}
-
-func findRepoRoot() (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	for {
-		_, hasMise := os.Stat(filepath.Join(dir, "mise.toml"))
-		_, hasDotMod := os.Stat(filepath.Join(dir, "dot", "go.mod"))
-		if hasMise == nil && hasDotMod == nil {
-			if resolved, rerr := filepath.EvalSymlinks(dir); rerr == nil {
-				return resolved, nil
-			}
-			return dir, nil
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return "", errors.New("could not locate fmind/dot repository root (mise.toml + dot/go.mod)")
-		}
-		dir = parent
-	}
+	return errors.New("usage: dot-ops <sync-global-lock [--bump]|sync-guides>")
 }

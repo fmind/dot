@@ -38,6 +38,17 @@ func TestRunCLIInProcess(t *testing.T) {
 	if out, errOut, code := execCLI("--version"); code != 0 || !strings.HasPrefix(out, "dot version ") || errOut != "" {
 		t.Fatalf("--version = (%q, %q, %d)", out, errOut, code)
 	}
+	origVer := version
+	t.Cleanup(func() { version = origVer })
+	version = "v9.9.9"
+	if got := effectiveVersion(); got != "9.9.9" {
+		t.Fatalf("effectiveVersion(v9.9.9) = %q, want 9.9.9", got)
+	}
+	version = "bad ver"
+	if got := effectiveVersion(); got != defaultVersion {
+		t.Fatalf("effectiveVersion(invalid) = %q, want %q", got, defaultVersion)
+	}
+	version = origVer
 	if out, _, code := execCLI("--help"); code != 0 || !strings.Contains(out, "config") {
 		t.Fatalf("--help = (%q, %d)", out, code)
 	}
@@ -59,14 +70,14 @@ func TestRunCLIInProcess(t *testing.T) {
 		{"context", "a", "b"},
 		{"context", "-p", ".", "."},
 		{"context", "--quiet", "--details"},
-		{"doctor", "--only", "bogus"},
+		{"doctor", "unexpected"},
 		{"config", "unexpected"},
 		{"nonexistent"},
 		{"check"},
 		{"gws"},
+		{"harness"},
 		{"login"},
 		{"review"},
-		{"trust", "check", "all"},
 		{"trust", "list", "extra"},
 		{"trust", "prune", "extra"},
 	}
@@ -144,30 +155,13 @@ func TestRunCLIInProcess(t *testing.T) {
 		t.Fatalf("EPIPE exit = %d, want 0", rc)
 	}
 
-	// Global --color=always overrides NO_COLOR=1; conflicts exit 2.
-	if colorOut, colorErr, colorRC := execCLI("--color=always", "config"); colorRC != 0 || colorErr != "" || !strings.Contains(colorOut, "\x1b[") {
-		t.Fatalf("--color=always config = (%q, %q, %d), want ANSI escapes", colorOut, colorErr, colorRC)
-	}
-	for _, args := range [][]string{{"--color=bogus", "config"}, {"--color=always", "--no-color", "config"}} {
-		if out, errOut, rc := execCLI(args...); rc != 2 || out != "" || errOut == "" {
-			t.Fatalf("dot %v = (%q, %q, %d), want exit 2", args, out, errOut, rc)
-		}
-	}
-
-	// Non-positive --timeout fails with exit 2 on doctor, status, and pull.
-	for _, base := range []string{"doctor", "status", "pull"} {
-		for _, bad := range []string{"0s", "-5s"} {
-			if out, errOut, rc := execCLI(base, "--timeout", bad); rc != 2 || out != "" || !strings.Contains(errOut, "--timeout must be positive") {
-				t.Fatalf("dot %s --timeout %s = (%q, %q, %d)", base, bad, out, errOut, rc)
-			}
-		}
+	// Flag values resembling -j must not falsely switch error output to JSON.
+	valOut, valErr, valRC := execCLI("context", "--project", "-j")
+	if valRC != 1 || valOut != "" || strings.HasPrefix(strings.TrimSpace(valErr), "{") {
+		t.Fatalf("context --project -j = (%q, %q, %d), want plain-text exit 1", valOut, valErr, valRC)
 	}
 
 	// End-to-end JSON paths for trust, pull, doctor, and context.
-	trustDir := t.TempDir()
-	if out, errOut, rc := execCLI("trust", "check", "--json", trustDir); rc != 1 || errOut != "" || !strings.Contains(out, `"mode":"check"`) {
-		t.Fatalf("trust check --json = (%q, %q, %d)", out, errOut, rc)
-	}
 	if out, errOut, rc := execCLI("trust", "--json", "list"); rc != 0 || errOut != "" || !strings.Contains(out, `"mode":"list"`) {
 		t.Fatalf("trust --json list = (%q, %q, %d)", out, errOut, rc)
 	}
@@ -177,11 +171,34 @@ func TestRunCLIInProcess(t *testing.T) {
 	if out, errOut, rc := execCLI("trust", "prune", "--dry-run", "--json"); rc != 0 || errOut != "" || !strings.Contains(out, `"mode":"dry_run"`) {
 		t.Fatalf("trust prune --dry-run --json = (%q, %q, %d)", out, errOut, rc)
 	}
+	// Parent --dry-run/-n before prune must stay dry-run and leave harness files untouched.
+	piTrust := filepath.Join(home, ".pi", "agent", "trust.json")
+	if err := os.MkdirAll(filepath.Dir(piTrust), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	wantPiTrust := "{\"/nonexistent/stale\":true}\n"
+	if err := os.WriteFile(piTrust, []byte(wantPiTrust), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"trust", "--dry-run", "prune", "--json"},
+		{"trust", "-n", "prune", "--json"},
+	} {
+		out, errOut, rc := execCLI(args...)
+		if rc != 0 || errOut != "" || !strings.Contains(out, `"mode":"dry_run"`) {
+			t.Fatalf("dot %v = (%q, %q, %d), want dry_run/0", args, out, errOut, rc)
+		}
+		got, err := os.ReadFile(piTrust)
+		if err != nil || string(got) != wantPiTrust {
+			t.Fatalf("dot %v mutated %s: got %q (err=%v), want %q", args, piTrust, string(got), err, wantPiTrust)
+		}
+	}
+	_ = os.Remove(piTrust)
 	if out, errOut, rc := execCLI("pull", "--json"); rc != 0 || errOut != "" || !strings.Contains(out, `"passed":true`) {
 		t.Fatalf("pull --json = (%q, %q, %d)", out, errOut, rc)
 	}
-	if out, errOut, rc := execCLI("doctor", "--only", "sync", "--json"); rc != 0 || errOut != "" || !strings.Contains(out, `"checks"`) {
-		t.Fatalf("doctor --only sync --json = (%q, %q, %d)", out, errOut, rc)
+	if out, errOut, rc := execCLI("doctor", "--json"); (rc != 0 && rc != 1) || errOut != "" || !strings.Contains(out, `"checks"`) {
+		t.Fatalf("doctor --json = (%q, %q, %d)", out, errOut, rc)
 	}
 	if out, errOut, rc := execCLI("context", plainDir, "--json"); rc != 0 || errOut != "" || !strings.Contains(out, `"budgets"`) {
 		t.Fatalf("context <dir> --json = (%q, %q, %d)", out, errOut, rc)
@@ -199,15 +216,18 @@ func TestRunCLIInProcess(t *testing.T) {
 		t.Fatalf("git init failed: %v\n%s", err, out)
 	}
 	t.Setenv("DOT_CONFIG_PATH", missingCfg)
+	if out, errOut, rc := execCLI("doctor", "--json"); (rc != 0 && rc != 1) || errOut != "" || !strings.Contains(out, `"checks"`) {
+		t.Fatalf("DOT_CONFIG_PATH=missing doctor = (%q, %q, %d)", out, errOut, rc)
+	}
 	if out, errOut, rc := execCLI("context", "--json", "--project", plainDir); rc != 0 || errOut != "" || !strings.Contains(out, `"passed":true`) {
 		t.Fatalf("DOT_CONFIG_PATH=missing context = (%q, %q, %d)", out, errOut, rc)
 	}
 	if out, errOut, rc := execCLI("status", "--json", gitDir); rc != 0 || errOut != "" || !strings.Contains(out, `"repositories"`) {
 		t.Fatalf("DOT_CONFIG_PATH=missing status <repo> = (%q, %q, %d), want 0", out, errOut, rc)
 	}
-	// Explicit --config /missing.yaml fails closed even when explicit repo paths are passed.
-	if out, errOut, rc := execCLI("status", "--config", missingCfg, "--json", gitDir); rc != 1 || out != "" || !strings.Contains(errOut, `"not_found"`) {
-		t.Fatalf("status --config missing <repo> = (%q, %q, %d), want exit 1 not_found", out, errOut, rc)
+	// Missing config fails closed on commands that read dot.yaml.
+	if out, errOut, rc := execCLI("status", "--config", missingCfg, "--json"); rc != 1 || out != "" || !strings.Contains(errOut, `"not_found"`) {
+		t.Fatalf("status --config missing = (%q, %q, %d), want exit 1 not_found", out, errOut, rc)
 	}
 	// Explicit empty --config="" overrides DOT_CONFIG_PATH for privacy.
 	if out, errOut, rc := execCLI("privacy", "--config=", "--json", plainDir); rc != 0 || errOut != "" || !strings.Contains(out, `"passed":true`) {

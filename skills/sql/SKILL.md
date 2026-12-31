@@ -12,12 +12,12 @@ Use DuckDB for local analytics (and read-only SQLite inspection when `sqlite3` i
 ### 1. Run non-interactive, bounded CLI calls
 
 - Pass `-no-init -batch -bail` on DuckDB (add `-light-mode` on DuckDB 2.x to skip PTY probes, and pass `-json` or `-csv` for full structured output).
-- Pass `-noinit -batch -bail -readonly -ifexists` on `sqlite3` so typos never create empty DBs.
+- Pass `-noinit -batch -bail -readonly` on `sqlite3` so typos never create empty DBs (use URI `file:<path>?mode=ro` when `-readonly` is unavailable, and reserve `-ifexists` for read-write calls on SQLite `>= 3.51`).
 
 ```bash
 duckdb -no-init -batch -bail -json -c "SELECT count(*) AS n FROM 'events/*.json'"
 duckdb -no-init -batch -bail -json -c "ATTACH 'app.sqlite' AS s (TYPE sqlite, READ_ONLY); SELECT count(*) FROM s.users"
-sqlite3 -noinit -batch -bail -readonly -ifexists app.sqlite '.schema'
+sqlite3 -noinit -batch -bail -readonly app.sqlite '.schema'
 ```
 
 ### 2. Inspect, bound, and reconcile
@@ -38,7 +38,7 @@ sqlite3 -noinit -batch -bail -readonly -ifexists app.sqlite '.schema'
 
 - [postgres](references/postgres.md): Inspect PostgreSQL and pgvector safely via psql and Cloud SQL Auth Proxy: read-only timeouts, EXPLAIN plans, locks.
 - [quality-and-dbt](references/quality-and-dbt.md): Lint and format SQL with sqruff or sqlfluff and enforce dbt contracts and slim CI tests.
-- [remote-storage](references/remote-storage.md): Remote object storage (S3, GCS, HTTP, Hugging Face) and extensions: install, load, and credential providers.
+- [remote-storage](references/remote-storage.md): Configure remote object storage (S3, GCS, HTTP, Hugging Face) and extensions: install, load, and credentials.
 
 <!-- guides:end -->
 

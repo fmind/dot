@@ -133,18 +133,6 @@ func EnvWithout(env []string, keys ...string) []string {
 	return MapToEnv(m)
 }
 
-// PrependPath returns a copy of env with dir prepended to PATH.
-func PrependPath(env []string, dir string) []string {
-	m := EnvMap(env)
-	cur := m["PATH"]
-	if cur == "" {
-		m["PATH"] = dir
-	} else {
-		m["PATH"] = dir + string(os.PathListSeparator) + cur
-	}
-	return MapToEnv(m)
-}
-
 // BaseEnv builds an isolated environment for synthetic HOME tests with native chezmoi prepended to PATH.
 func BaseEnv(tb testing.TB, home string, extra ...string) []string {
 	tb.Helper()

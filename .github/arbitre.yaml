@@ -10,8 +10,3 @@ rules:
   action-release-cooldown: warn
   # GitHub Actions pins in .github/workflows/ are updated via `mise run upgrade` (`arbitre update`).
   dependabot-missing-actions-update: off
-shellcheck:
-  enable:
-    - check-extra-masked-returns
-    - check-set-e-suppressed
-    - deprecate-which
