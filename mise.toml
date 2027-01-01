@@ -1,7 +1,7 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
 
-# Keep equal to install.sh and .github/workflows (enforced by TestMiseMinVersionSync). Raise only for required features or CVEs.
+# Keep equal to install.sh and .github/workflows/ci.yml (enforced by TestMiseMinVersionSync). Raise only for required features or CVEs.
 min_version = "2026.12.12"
 
 [settings]
@@ -107,6 +107,7 @@ run = [
     "golangci-lint run --build-tags=live,online ./...",
     "go mod tidy -diff",
     "go mod verify",
+    "go mod verify -modfile=tools/govulncheck.mod",
   ] },
 ]
 

@@ -31,7 +31,7 @@ rg -m1 '^description:' ~/.agents/skills/*/SKILL.md .agents/skills/*/SKILL.md
 ### 4. Validate and check triggers
 
 - Run the repo's skill validation gate, check neighboring `description:` lines for trigger overlap, and run a targeted live trigger spot-check only when fixing a real routing collision.
-- For publishable standalone skill repos (`skills/*/SKILL.md` or `*/SKILL.md`, not an individual skill dir or `.agents/skills/`), dry-run from the repo root.
+- For publishable standalone skill repos or product repos shipping user-facing skills (`skills/<slug>/SKILL.md` with `license:`), avoid tracked `.agents/skills/` when standard global skills suffice and dry-run from the repo root.
 
 ```bash
 gh skill publish --dry-run <repo-root>

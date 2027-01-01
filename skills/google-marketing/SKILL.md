@@ -1,6 +1,6 @@
 ---
 name: google-marketing
-description: "Operate GA4, Search Console, Google Ads, and Tag Manager with BigQuery, MCP, and Consent Mode v2."
+description: "Operate GA4, Search Console, Google Ads, Tag Manager (BigQuery, MCP, Consent Mode v2), and AI search/GEO audits."
 ---
 
 # Google Marketing & Analytics
@@ -30,6 +30,14 @@ Install relevant upstream `google/skills` project-scoped via [vendor-skills](../
 
 - **Export lag & retention**: GA4 daily and GSC bulk tables lag 1 to 2 days (exclude trailing incomplete days), confirm GDPR retention/consent before user-level BigQuery joins, and keep client exports outside Git.
 - **Double-firing & silent Ads edits**: Verify GA4 does not double-fire from both hardcoded `gtag.js` and GTM, verify `customer_id`/`login_customer_id` (sandbox vs prod), and audit Google Ads auto-applied recommendations.
+
+## Task guides
+
+<!-- guides:start -->
+
+- [ai-seo](references/ai-seo.md): Audit and improve AI search visibility (GEO/AEO), crawler access, extractable answer blocks, and fact consistency.
+
+<!-- guides:end -->
 
 ## Documentation
 

@@ -55,7 +55,7 @@ betterleaks stdin --redact=100 --no-banner < body.md
 
 - [bootstrap](references/bootstrap.md): Create a new repository: location, visibility, license, stack composition, ignore hygiene, and first push.
 - [ci-cd](references/ci-cd.md): Wire Go and Python CI, scheduled security scans, GoReleaser/PyPI CD, and arbitre workflow linting.
-- [dependabot](references/dependabot.md): Configure Dependabot for monthly Actions bumps and security-only lockfile PRs.
+- [dependabot](references/dependabot.md): Configure Dependabot for security-only grouped lockfile PRs and optional Docker bumps.
 - [issues](references/issues.md): Plan, draft, deduplicate, update, and close GitHub issues.
 - [pull-request](references/pull-request.md): Open, update, verify, comment on, and merge GitHub pull requests.
 - [repository](references/repository.md): Set GitHub repo description, homepage, topics, and repository settings.

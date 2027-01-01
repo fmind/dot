@@ -1,6 +1,6 @@
 # Docs: https://github.com/betterleaks/betterleaks/blob/main/docs/config.md
 # Guarded prefilter skips working-tree caches during `betterleaks fs` while never skipping Git history.
-# Never skip `.env*` or `.cache/`.
+# Trim unused stack directories (such as Python, OpenTofu, or site caches on pure Go repos), and never skip `.env*` or `.cache/`.
 
 minVersion = "2.0.0"
 

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -14,8 +15,9 @@ import (
 )
 
 var (
-	installMinMiseRe  = regexp.MustCompile(`(?m)^MINIMUM_MISE_VERSION="([0-9.]+)"$`)
-	workflowMinMiseRe = regexp.MustCompile(`(?m)^\s+min_version:\s*["']?([0-9.]+)["']?\s*$`)
+	installMinMiseRe     = regexp.MustCompile(`(?m)^MINIMUM_MISE_VERSION="([0-9.]+)"$`)
+	workflowMinMiseRe    = regexp.MustCompile(`(?m)^\s+min_version:\s*["']?([0-9.]+)["']?\s*$`)
+	workflowPinnedMiseRe = regexp.MustCompile(`(?m)^\s+version:\s*["']?([0-9.]+)["']?\s*$`)
 )
 
 func TestRuffCacheLivesOutsideChezmoiSourceTree(t *testing.T) {
@@ -197,6 +199,28 @@ func TestDotGolangciMatchesTemplate(t *testing.T) {
 	}
 }
 
+func compareDotVersions(a, b string) int {
+	pa := strings.Split(a, ".")
+	pb := strings.Split(b, ".")
+	n := max(len(pa), len(pb))
+	for i := range n {
+		var va, vb int
+		if i < len(pa) {
+			va, _ = strconv.Atoi(pa[i])
+		}
+		if i < len(pb) {
+			vb, _ = strconv.Atoi(pb[i])
+		}
+		if va < vb {
+			return -1
+		}
+		if va > vb {
+			return 1
+		}
+	}
+	return 0
+}
+
 func TestMiseMinVersionSync(t *testing.T) {
 	t.Parallel()
 	root := testkit.RepoRoot(t)
@@ -210,7 +234,6 @@ func TestMiseMinVersionSync(t *testing.T) {
 	}{
 		{"install.sh", installMinMiseRe},
 		{".github/workflows/ci.yml", workflowMinMiseRe},
-		{".github/workflows/security.yml", workflowMinMiseRe},
 	} {
 		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(tc.rel)))
 		if err != nil {
@@ -224,5 +247,17 @@ func TestMiseMinVersionSync(t *testing.T) {
 		if matches[0][1] != want {
 			t.Errorf("%s: mise min_version = %q, want %q", tc.rel, matches[0][1], want)
 		}
+	}
+
+	secRaw, err := os.ReadFile(filepath.Join(root, ".github/workflows/security.yml"))
+	if err != nil {
+		t.Fatalf("read .github/workflows/security.yml: %v", err)
+	}
+	secMatches := workflowPinnedMiseRe.FindAllStringSubmatch(string(secRaw), -1)
+	if len(secMatches) != 1 {
+		t.Fatalf(".github/workflows/security.yml: expected 1 pinned mise version, found %d", len(secMatches))
+	}
+	if compareDotVersions(secMatches[0][1], want) < 0 {
+		t.Errorf(".github/workflows/security.yml: pinned mise version %q is older than mise.toml min_version %q", secMatches[0][1], want)
 	}
 }

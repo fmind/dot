@@ -12,7 +12,7 @@ Skip this loop on 1 to 2 day bug fixes or locked tickets (use a direct red-green
 ## Core principles
 
 - **1-to-1 plain English to claims**: State each rule as one falsifiable behavior with a stable ID and zero test syntax, pairing happy paths with refusals.
-- **Local docstrings, global `CONTEXT.md`**: Put each claim's "why" in its docstring and keep boundaries, non-goals, and assumptions in prose-only `claims/CONTEXT.md`.
+- **Local docstrings, global `CONTEXT.md`**: Put each claim's "why" in its docstring and keep non-goals, agreed assumptions, and unit or runtime-only budgets (as short prose or a compact table without repeating Claim-verified values) in `claims/CONTEXT.md`.
 - **Right-size invariants and evals**: Run property or state-machine checks inside claims, keeping stochastic AI evals outside `claims/`.
 
 ## Standalone PRDs & feature briefs
@@ -41,8 +41,8 @@ Use a ~1-page brief by default, adding full PRD sections only for new products o
 
 ### 2. Align and translate approved rules into claims
 
-- Lock IDs, boundaries, and assumptions with sign-off, recording non-goals and assumptions in prose-only `claims/CONTEXT.md`.
-- Map approved IDs 1-to-1 to black-box acceptance tests per [Go testing](../../go/references/testing.md) (`claim_<domain>_test.go` / `go-claims`) or [Python testing](../../python/references/testing.md) (`tests/claims/`).
+- Lock IDs, boundaries, and assumptions with sign-off, recording non-goals and unit or runtime-only budgets in `claims/CONTEXT.md`.
+- Map approved IDs 1-to-1 to black-box acceptance tests per [Go testing](../../go/references/testing.md) (`claim_<domain>_test.go` via `go get github.com/fmind/go-claims` and `go get -tool github.com/fmind/go-claims/cmd/go-claims`, installing its skill with `gh skill install fmind/go-claims go-claims` when needed) or [Python testing](../../python/references/testing.md) (`tests/claims/`), excluding `"claims/**"` with `"!claims/CONTEXT.md"` in `dprint.jsonc`.
 - Batch negative cases in-process, reserving cold subprocesses for CLI proofs, and pair high-risk invariants with Go fuzzing or Hypothesis properties.
 
 ### 3. Freeze red, implement green, and report

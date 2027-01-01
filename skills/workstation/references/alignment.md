@@ -27,7 +27,7 @@ Sync canonical file shapes from their owning templates rather than repeating def
 - Follow Go's 3-tier tool isolation rule per [go/foundation](../../go/references/foundation.md#module-and-task-hygiene).
 - Sync `.golangci.yml` to [golangci.yml](../../go/templates/golangci.yml), `trivy.yaml` to [trivy.yaml](../../code-security/templates/trivy.yaml), and `.betterleaks.toml` to [betterleaks.toml](../../code-security/templates/betterleaks.toml).
 - Preserve `gomoddirectives` `replace-local: true` with `replace-allow-list` in `.golangci.yml` only in repos using local `go.mod` replacements.
-- Keep `dprint.jsonc` on `excludes` and preserve `!claims/CONTEXT.md` where hand-written context specs live.
+- Keep `dprint.jsonc` on `excludes` (adding `"claims/**"` and `"!claims/CONTEXT.md"` where claims live so generated reports and subdirectories stay untouched while hand-written `claims/CONTEXT.md` stays formatted).
 
 ## Prose and spelling
 

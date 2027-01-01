@@ -16,11 +16,11 @@ Keep human and agent docs aligned with live code, with one canonical owner per c
 | `claims/`   | Executable spec    | Public behavioral guarantees, refusals, `CONTEXT.md` non-goals    |
 | `docs/*.md` | Operational guides | Install, configuration, architecture, Day-2 operations, decisions |
 
-Link to `claims/`, `--help`, `pkg.go.dev`, or `mise.toml` instead of duplicating flags, contracts, or tasks.
+Link to `claims/`, `--help`, `pkg.go.dev`, or `mise.toml` instead of duplicating flags, contracts, or tasks, and keep CLI `--help` and error strings compliant with [humanize](../../humanize/SKILL.md) (no repeated global qualifiers or middot-chained boilerplate examples).
 
 ## Workflow
 
-1. **Inventory surfaces**: Check `README.md`, root and nested `AGENTS.md`, `docs/`, `.github/*.md`, `--help`, and `.agents/skills/*/SKILL.md`.
+1. **Inventory surfaces**: Check `README.md`, root and nested `AGENTS.md`, `docs/`, `.github/*.md`, `--help`, `.agents/skills/*/SKILL.md`, and product `skills/*/SKILL.md`.
 1. **Verify live behavior**: Cross-check entry points, source, tests, manifests, `mise` tasks, hooks, CI, and `--help` for every path, flag, and example.
 1. **Route edits**: Use [humanize](../../humanize/SKILL.md) and the README/docs rules below for human docs, and the `AGENTS.md` schema below for agent instructions.
 1. **Gate and verify**: Run only checks matching touched surfaces (`dprint check`, `lychee --offline`, `typos`, plain `vale` merging global `~/.config/vale/.vale.ini` with any local `.vale.ini` where local wins, `mermaid render`, or local `dot context --check`), requesting [subagent](../../subagent/SKILL.md) review only on major public rewrites or explicit asks.
@@ -69,9 +69,24 @@ Add only files the repo earns past ~250 lines, linking siblings with relative `.
 
 - **`docs/install.md`**: Prerequisites, platform setup, and auth past `README.md`.
 - **`docs/configuration.md`**: Config files, env vars, defaults, and secret boundaries.
-- **`docs/architecture.md`**: 1 to 2 page stable map covering components, data flows, trust boundaries, and invariants (no line numbers or volatile symbols).
+- **`docs/architecture.md`**: 1 to 2 page stable map covering system context, runtime flows, package layers, and invariants (no line numbers or volatile symbols).
 - **`docs/operations.md`**: Day-2 upgrades, backups, and troubleshooting, graduating to `docs/runbooks/<service>.md` for multi-service ops.
 - **`docs/decisions/NNNN-<slug>.md`**: Immutable ADRs per [adr-rfc](adr-rfc.md).
+
+### Architecture doc diagrams
+
+Use C4 as a zoom-level mental model (never Mermaid experimental `C4Context` syntax) and cap `docs/architecture.md` at 3 plain Mermaid diagrams per [mermaid](../../diagrams-as-code/references/mermaid.md):
+
+| View               | Role          | Diagram type                    | When to include                                                              |
+| :----------------- | :------------ | :------------------------------ | :--------------------------------------------------------------------------- |
+| **System context** | C1 Context    | `flowchart LR`                  | Always: callers, system boundary, untrusted externals, and dashed edges      |
+| **Containers**     | C2 Containers | `flowchart LR`                  | Multi-service or infra repos only (skip on single binaries or libraries)     |
+| **Runtime flows**  | Dynamic view  | `sequenceDiagram` / `flowchart` | Always: 1 to 2 core request, pipeline, or protocol paths with failure tiers  |
+| **Package layers** | C3 Components | `flowchart TB`                  | Single binaries or layered services, drift-checked from real package imports |
+
+- **Pair maps with `claims/`**: Follow each diagram with a compact table mapping components and boundaries to `claims/*.md` modules and `claims/CONTEXT.md` budgets so `lychee --offline` guards links and specs stay single-owner.
+- **Separate intent from structure**: Keep C1, C2, and runtime flows hand-authored and abstract, while drift-checking C3 package maps from real imports per [Go testing](../../go/references/testing.md#architecture-and-layer-tests).
+- **Validate Mermaid locally**: Run the workstation `mermaid render --format svg --warnings` check when editing diagrams instead of adding Node to pure Go or Python CI.
 
 ## AGENTS.md guidance
 
@@ -89,7 +104,7 @@ Keep one shared `AGENTS.md` at 50 lines max within the local token budget in [da
 
 1. **Intro (2 sentences)**: Two single-sentence paragraphs stating what the project does and its vision or scope boundary.
 1. **`## Principles`**: Use flat bold-led bullets for durable architecture, UX, safety, and authority invariants (optional `###` only under 50 lines, no versions or symbols), referencing tenet trade-offs per [balancing](../../subagent/references/balancing.md).
-1. **`## Commands`**: Verified safe local `mise` tasks and focused test commands, routing multi-step deploys and releases to `.agents/skills/`.
+1. **`## Commands`**: Verified safe local `mise` tasks and focused test commands, using a 1-line pre-release checklist on standard Go, GoReleaser, or PyPI repos and routing only bespoke multi-step deploys or releases to `.agents/skills/`.
 1. **`## Layout`**: Route directories, test and privacy boundaries, `README.md`, `SECURITY.md`, `docs/`, `docs/decisions/`, `claims/`, and `.agents/skills/` (group more than 8 repo skills under one collection skill).
 1. **`## Gotchas` (optional)**: Add after `## Layout` only for sharp repo-specific footguns that do not fit as principles, and delete copied global rules or dead tasks.
 

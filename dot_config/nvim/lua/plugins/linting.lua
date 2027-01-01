@@ -36,6 +36,8 @@ return {
     opts = function(_, opts)
       opts.linters_by_ft = opts.linters_by_ft or {}
       opts.linters = opts.linters or {}
+      -- Override LazyVim's lang.go extra so golangci-lint stays on lefthook/CI.
+      opts.linters_by_ft.go = {}
       -- Run Vale in personal trees (global ~/.config/vale/.vale.ini + optional local .vale.ini, local winning) or any repo with a local config. This also overrides markdownlint-cli2.
       opts.linters.vale = {
         condition = function(ctx)

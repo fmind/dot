@@ -11,8 +11,8 @@ Scan working trees and Git history for secrets using [betterleaks.toml](../templ
 
 ### Defaults and safety
 
-- **Explicit config only**: Betterleaks reads `--config`, `BETTERLEAKS_CONFIG`, `BETTERLEAKS_CONFIG_TOML`, or embedded defaults, ignoring repo configs and `GITLEAKS_*`.
-- **Block remote validation**: Never pass `-v`, `--validate`, `-a`, or `--analyze` in hooks or CI because they send candidates to external APIs.
+- **Explicit config only**: Betterleaks reads `--config`, `BETTERLEAKS_CONFIG`, `BETTERLEAKS_CONFIG_TOML`, or embedded defaults, ignoring repo configs and `GITLEAKS_*` (prefer `env.BETTERLEAKS_CONFIG = ".betterleaks.toml"` on multi-command `mise` tasks).
+- **Block remote validation**: Never pass `-v`, `--validate`, `-a`, or `--analyze` in hooks or CI, and set `BETTERLEAKS_VALIDATE=false` and `BETTERLEAKS_ANALYZE=false` when defending against ambient shells.
 - **Active config syntax**: Use top-level Expr `prefilter`/`filter` and `--max-commits` or `--revision` (see [betterleaks.toml](../templates/betterleaks.toml)).
 - **Output formats**: Emit structured logs with `-o report.json`/`report.jsonl` or `-o - --jsonl`.
 

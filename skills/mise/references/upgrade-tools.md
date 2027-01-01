@@ -36,7 +36,8 @@ mise prune --dry-run
 ```bash
 # Go (bump go directive and mise.toml together):
 go get -u ./... && go mod tidy
-# Optional isolated tool modules (when present) and standalone modernizer preview (exits non-zero when diffs exist):
+# Optional root go.mod tool directives and isolated tool modules (when present) plus standalone modernizer preview:
+go get -u tool
 go get -modfile=tools/govulncheck.mod -u tool
 go fix -diff ./...
 # Python (inspect dry-run before applying, probing next CPython minor before bumping .python-version):
@@ -51,7 +52,7 @@ docker buildx imagetools inspect <image>:<tag>
 
 ## GitHub Actions, dprint & agent skills
 
-- Resolve release tags to 40-hex SHAs (`owner/action@<sha> # vN.N.N`) and run `arbitre` per [ci-cd](../../github/references/ci-cd.md).
+- Resolve release tags to 40-hex SHAs (`owner/action@<sha> # vN.N.N`), bump any pinned `jdx/mise-action` `version:` inputs alongside `mise.lock`, and run `arbitre` per [ci-cd](../../github/references/ci-cd.md).
 - When using `--min-age=0` for an urgent CVE, add a temporary `ignores:` entry with `expires:` in `.github/arbitre.yaml` so `arbitre --online=strict` stays green during the 7d cooldown.
 - Pass `--minimum-dependency-age P2D` to `dprint config update`, and re-vet vendor skills before updating per [vendor-skill policy](../../agent-harnesses/references/vendor-skills.md).
 

@@ -23,7 +23,7 @@ Follow [engineering/cli-contracts](../../engineering/references/cli-contracts.md
 - **Streams and `SIGPIPE`**: Write data to `c.Root().Writer`, diagnostics to `c.Root().ErrWriter`, and handle `syscall.SIGPIPE` via `signal.Notify` in `main()`.
 - **No-op `ExitErrHandler`**: Override default `ExitErrHandler` because it calls `os.Exit` and skips defers.
 - **Custom exit mapping**: Keep exit handling in `main()` so custom `EPIPE`, signal (`130`/`143`), and JSON exit mapping run cleanly.
-- **Subcommand flag inheritance**: `urfave/cli/v3` inherits root flags (`Local: false`) and `OnUsageError` by default, so mark root-only flags with `Local: true` and read inherited flags directly via `c.Bool(...)` / `c.String(...)`.
+- **Subcommand flag inheritance**: `urfave/cli/v3` inherits root flags (`Local: false`) and `OnUsageError` by default (set `OnUsageError` once on root without threading it into subcommands). When marking root flags `Local: true` to keep `completion` or `mcp` help clean, avoid re-declaring flags on nested subcommands that already inherit them from a parent, and remember `cmd.IsSet()` returns `true` for `cli.EnvVars` values (prepend a tiny `cli.ValueSource` probe in `cli.NewValueSourceChain` if you must distinguish CLI flags from env defaults instead of hand-rolling a shadow argv parser).
 - **Keep `-v` free**: Set `HideVersion: true` with a `Local: true` `--version` (`-V`) flag on the root command.
 - **TTY detection**: Detect stdout and stderr TTYs separately via `golang.org/x/term.IsTerminal` (never `os.ModeCharDevice`, true on `/dev/null`).
 - **TTY anti-spoofing**: Sanitize control/bidi runes before writing untrusted text to a TTY.
@@ -42,4 +42,4 @@ go get github.com/urfave/cli/v3 golang.org/x/term
 ### 2. Wire and test the CLI
 
 - Structure `cmd/<slug>/main.go` around a testable `run(args []string, stdout, stderr io.Writer) int` helper.
-- Build the real binary into `t.TempDir()` in `package main_test` to prove `--version`, `--help`, env overrides, JSON errors, `EPIPE`, and exit `2`.
+- Build the real binary into `t.TempDir()` in `package main_test` to prove `--version`, `--help`, env overrides, JSON errors, exit `2`, and `EPIPE` on a real output path (`--version`, data, or `--json`, not only `--help` which `urfave/cli/v3` renders directly).

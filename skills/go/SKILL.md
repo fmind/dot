@@ -24,7 +24,7 @@ Build lean, static Go libraries, CLIs, HTTP APIs, GOTH web UIs, workers/jobs, MC
 - [foundation](references/foundation.md): Configure Go module layout, Lean/Standard mise tasks, golangci-lint, Lefthook, govulncheck, and bootstrap.
 - [http-api](references/http-api.md): Build Go HTTP APIs and clients with ServeMux, opt-in huma/v2, auth/security, slog/OTel, and graceful drain.
 - [release](references/release.md): Release Go binaries and modules with GoReleaser, checksums, actions/attest, and SemVer tags.
-- [testing](references/testing.md): Write Go tests and benchmarks with testing stdlib, go-cmp, -race, synctest, fuzzing, benchstat, and pprof.
+- [testing](references/testing.md): Write Go tests, architecture DAG checks, and benchmarks with testing stdlib, go-cmp, -race, synctest, fuzzing, benchstat, and pprof.
 - [web-ui](references/web-ui.md): Build server-rendered Go web UIs with GOTH (templ, vendored HTMX, standalone Tailwind, embed.FS).
 
 <!-- guides:end -->

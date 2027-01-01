@@ -13,7 +13,7 @@ Audit code, delivery controls, and design-level attack paths across Go and Pytho
 - **Delivery, identity & GCP perimeters**: Audit authz, tenant isolation, CI/CD secrets, OIDC, action substitution, SLSA v1.x provenance, digest attestation, and GCP Zero-Trust perimeters (IAP, Cloud Armor, Direct VPC Egress, private ingress per [production-hardening](../../gcloud/references/production-hardening.md)).
 - **AI and agentic boundaries**: Map controls to **Google SAIF 2.0** (Agent Risk Map): least-privilege runtime SA, strict instruction-vs-data separation, HITL for destructive writes, RAG tenant ACL parity, artifact provenance, and anomaly logging.
 - **Read-only boundary**: Never probe live systems, run exploits, touch customer data, rotate keys, or add prompts to bypass-by-choice harnesses.
-- **Red-team handoff**: Hand AI and tool abuse paths with paired legitimate controls to [ai-red-team](ai-red-team.md).
+- **Red-team handoff**: Hand AI and tool abuse paths with paired legitimate controls to [ai-red-team](ai-red-team.md), and route multi-pass repo audits, sharp-edge reviews, or agentic CI audits to [deep-audit](deep-audit.md).
 
 ## Code audit workflow
 

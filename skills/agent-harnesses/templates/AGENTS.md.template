@@ -13,7 +13,7 @@
 - **Full gate**: `mise run all` (list all via `mise tasks`)
 - **Format**: `mise run format`
 - **Focused test**: `<focused test command>`
-- **Release (optional)**: Follow `.agents/skills/release/SKILL.md` when defined.
+- **Pre-release (optional)**: `<local pre-release command sequence>`, or follow `.agents/skills/release/SKILL.md` for bespoke releases.
 
 ## Layout
 

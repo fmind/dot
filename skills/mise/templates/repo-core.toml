@@ -26,7 +26,8 @@ arbitre = "latest"
 betterleaks = "latest"
 dprint = "latest"
 lefthook = "latest"
-lychee = "latest"
+# Held: 0.25.0 lacks macos-arm64 release assets.
+lychee = "0.24"
 # Used implicitly by arbitre (check) to lint workflow run: scripts.
 shellcheck = "latest"
 

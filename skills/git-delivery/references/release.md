@@ -50,22 +50,16 @@ git push origin "refs/tags/$tag"
 
 ### 5. Verify published release (read-only)
 
-- Confirm the peeled remote tag matches `release_sha`, required workflows passed, and release metadata is non-draft (and immutable when enabled).
-- For binary releases, confirm checksums (and attestations on attested public or Enterprise releases) verify in a temp dir.
-- Smoke-test the shipped artifact (`./<slug> --version`, `go list -m "<module>@$tag"`, or `uvx --from "$slug==${tag#v}" "$slug" --version`).
-- Report the highest verified rung on the [proof ladder](../../engineering/references/craft.md#proof-ladder).
+- Run [verify_release.py](../scripts/verify_release.py) to check the peeled remote tag, non-draft release metadata, immutability, `checksums.txt`, SLSA attestations, dispatched Homebrew/Scoop tap manifests (auto-discovered from `.github/workflows/cd.yml` or passed via `--tap`), and `proxy.golang.org` in one read-only pass.
+- Pass `--wait 120` right after `cd.yml` finishes when downstream tap `update.yml` workflows are still running, and pass `--json` for structured output.
+- Smoke-test the shipped artifact (`./<slug> --version`, `go install "$(go list -m)/cmd/<slug>@$tag"`, or `uvx --from "$slug==${tag#v}" "$slug" --version`) and report the highest verified rung on the [proof ladder](../../engineering/references/craft.md#proof-ladder).
 
 ```bash
-git ls-remote --exit-code --tags origin "refs/tags/$tag" "refs/tags/$tag^{}"
-gh release view "$tag" -R "$repo" --json tagName,isDraft,isImmutable,publishedAt,assets,url
-# when immutable releases are enabled:
-gh release verify "$tag" -R "$repo"
-# for binary releases shipping checksums.txt (and attestations on public/Enterprise repos):
-umask 077 && release_dir=$(mktemp -d) && trap 'rm -rf -- "$release_dir"' EXIT
-gh release download "$tag" -R "$repo" --dir "$release_dir"
-(cd "$release_dir" && sha256sum -c checksums.txt)  # macOS: shasum -a 256 -c checksums.txt
-gh attestation verify "$release_dir/<asset>" --repo "$repo" --signer-workflow "$repo/.github/workflows/cd.yml" --source-ref "refs/tags/$tag" --source-digest "$release_sha"
+uv run --quiet --no-project --script ~/.agents/skills/git-delivery/scripts/verify_release.py \
+  "$tag" --commit "$release_sha" --wait 120
 ```
+
+- When running checks manually without the script, verify the peeled tag (`git ls-remote --exit-code --tags origin "refs/tags/$tag" "refs/tags/$tag^{}"`), release immutability (`gh release verify "$tag" -R "$repo"`), checksums, SLSA attestations (`gh attestation verify`), and downstream tap manifest versions via `gh api`.
 
 ## Gotchas
 

@@ -13,6 +13,7 @@ Pass active skill paths at invocation (Skill-as-Rubric), and arbitrate findings 
 
 ### 1. Skip routine edits (`Tier 0`)
 
+- Use supagents strictly for final review after you finish thinking, designing, or coding, never for coding or early exploratory passes.
 - Skip reviewers on routine local edits, tested refactors, and short replies.
 - Reserve them for explicit asks, PR/release gates, or untrusted security, architecture, or publish boundaries.
 

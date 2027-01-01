@@ -15,6 +15,7 @@ Balance our five tenets: **Simple**, **Solid**, **Secure**, **Supportive**, and 
 ### Autonomy and delegation
 
 - **Prefer repo skills**: Choose repo `.agents/skills/` over global skills when both apply.
+- **Reserve supagents for final review**: Think, design, and code directly first, invoking read-only supagents strictly for final review rather than coding or exploratory passes.
 - **Ask before high impact**: Confirm before external communication, publishing, spending, production changes, destructive deletes, or history rewrites.
 - **Ask before major shifts**: Confirm before major architecture, contract, security, dependency, or scope shifts.
 - **Own obvious choices/changes**: Handle safe edits and clear-winner or reversible decisions autonomously, surfacing only major trade-offs.

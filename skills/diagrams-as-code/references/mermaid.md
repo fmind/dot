@@ -19,7 +19,7 @@ Default doc diagram format ([syntax](https://mermaid.js.org/intro/syntax-referen
 ### 2. Patterns by diagram type
 
 - **Mindmap**: Use 1 to 2 word leaves, 4 to 5 branches, and 2 levels (~18 to 24 nodes) without setting `layout: dagre`.
-- **Architecture (C1/C2/C3)**: `flowchart LR`, ~7 to 11 nodes, `([...])` actors, `[(...)]` stores, `-.->` externals, zero crossings.
+- **Architecture (C1/C2/C3)**: Use plain `flowchart LR` (or `TB` for flat layer DAGs) instead of experimental `C4Context`/`C4Container` syntax: ~7 to 11 nodes, `([...])` actors, `[(...)]` stores, `-.->` externals, zero crossings, skipping C2 on single binaries without infra.
 - **Sequence**: Continuous bare flow, distinct failure tiers, adjacent pairs, messages `< 35` chars, `Note right of` over self-arrows.
 - **Quadrant**: Best trade-off in Q1, no empty quadrants, honest order, uniform quotes, zero faked coordinates.
 - **Doc / ADR intro**: 6 to 8 node `flowchart LR` (or stacked `direction LR`), gates wired to `subgraph` IDs, `{...}` for checks.
@@ -62,6 +62,10 @@ mermaid font-table path/to/font.woff2 > font-table.json
 
 ## Gotchas
 
+- **Bare `&` in labels**: Mermaid mindmaps on GitHub can double-escape `&` into literal `&amp;`, so write `and` instead of `&` in node labels.
+- **Parentheses in `mindmap` leaves**: Unquoted `MCP (stdio)` parses `(stdio)` as a rounded shape and drops `MCP`, so wrap with an ID and Markdown label (``mcp("`MCP (stdio)`")``).
+- **Vertical `TB` subgraphs with many edges**: Dagre routes downward arrows across `TB` subgraph titles, so use flat layer-labeled nodes (or `LR` subgraphs) and transitive reduction for package import DAGs.
+- **Sequence `alt` labels vs lifelines**: Keep `Note over` text compact so centered `[...]` branch headers sit in whitespace instead of crossing a vertical lifeline.
 - **Bare `#` in `sequenceDiagram`**: Truncates silently (`Ticket #412` -> `Ticket`), so write `Ticket 412` or `#35;`.
 - **Markdown labels**: Wrap in backticks (``A["`**bold**`"]``) so Markdown labels render instead of warning.
 - **Raw HTML or `<br/>`**: Prints literally, so keep labels short and put detail below.

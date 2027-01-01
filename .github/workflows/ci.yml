@@ -64,7 +64,7 @@ jobs:
             ${{ runner.temp }}/go-build
             ${{ runner.temp }}/go-mod
             ${{ runner.temp }}/golangci-lint
-          key: ${{ runner.os }}-go-${{ hashFiles('dot/go.sum', 'dot/.golangci.yml') }}
+          key: ${{ runner.os }}-go-${{ hashFiles('dot/go.mod', 'dot/go.sum', 'dot/.golangci.yml') }}
           restore-keys: |
             ${{ runner.os }}-go-
       - name: Download Go modules

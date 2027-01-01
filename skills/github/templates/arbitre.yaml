@@ -8,3 +8,5 @@ update:
   freeze: true
 rules:
   action-release-cooldown: warn
+  # GitHub Actions pins in .github/workflows/ are updated via `mise run upgrade` (`arbitre update`).
+  dependabot-missing-actions-update: off

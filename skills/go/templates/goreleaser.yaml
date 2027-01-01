@@ -54,6 +54,7 @@ changelog:
       - "^style:"
       - "^test:"
 release:
+  draft: true
   prerelease: auto
   replace_existing_draft: true
 # Package taps (homebrew-tap, scoop-bucket) pull and verify attested release archives via workflow_dispatch.

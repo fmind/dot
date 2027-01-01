@@ -14,7 +14,7 @@ Workflow templates use major tags (`@v7`, `@v5`) for durability, so always run `
 ### 1. Add CI and scheduled security
 
 - Copy [ci-go.yml](../templates/workflows/ci-go.yml) (Go, Linux default) or [ci-python.yml](../templates/workflows/ci-python.yml) (Python) to `.github/workflows/ci.yml`.
-- For cross-OS Go CLIs, add a `macos-26` / `windows-2025` matrix running `mise run test`, add `"windows-x64"` to `lockfile_platforms`, and scope Unix-only linters with `os = ["linux", "macos"]`.
+- For cross-OS Go CLIs, add a `macos-26` / `windows-2025` matrix running `mise run test`, copy [gitattributes](../templates/gitattributes) to `.gitattributes`, add `"windows-x64"` to `lockfile_platforms`, and scope `os = ["linux", "macos"]` only on tools lacking Windows assets.
 - Copy [security.yml](../templates/workflows/security.yml) (`cache: false`), adding [trivy](../../code-security/references/trivy.md) only for containers, IaC, or non-`uv` locks.
 
 ### 2. Add CD, `arbitre`, and Dependabot
@@ -25,10 +25,34 @@ Workflow templates use major tags (`@v7`, `@v5`) for durability, so always run `
 ## Continuous delivery patterns
 
 - **GoReleaser binaries (primary)**: Copy [cd-goreleaser.yml](../templates/workflows/cd-goreleaser.yml) to `.github/workflows/cd.yml` for CI-gated `v*` releases, `actions/attest` on `dist/checksums.txt`, and `proxy.golang.org` warming ([go/release](../../go/references/release.md)).
-- **Package taps (opt-in)**: Add a `publish-taps` job (`environment: release`, non-prerelease tags only) dispatching `update.yml` via `WORKFLOW_DISPATCH_TOKEN` and verifying archives and attestations on the receiving tap repo.
-- **Go libraries**: Gate on `ci.yml`, run `gh release create "$TAG" --verify-tag --title "$TAG" --notes-from-tag`, and warm the proxy with `GOPROXY=https://proxy.golang.org go list -m "$(go list -m)@${TAG}"`.
+- **Package taps (opt-in)**: Append a minimal `publish-taps` job (`environment: release`, `permissions: {}`, non-prerelease tags only) dispatching `update.yml` via `WORKFLOW_DISPATCH_TOKEN` with `REPO`, `WORKFLOW`, and `TOOL` in step `env:` so [verify_release.py](../../git-delivery/scripts/verify_release.py) auto-discovers targets. Skip archive checks, latest-tag queries, and bash retry loops in `cd.yml` because GoReleaser fails closed on hooks/builds, receiving tap repos enforce SLSA provenance, archive checks, and SemVer monotonicity, and `publish-taps` is idempotent on rerun.
+- **Go libraries**: Gate on `ci.yml`, pin `jdx/mise-action` `version:` with `cache: false`, `MISE_LOCKED_VERIFY_PROVENANCE: "1"`, and `install_args: --locked -- go`, run `gh release create "$TAG" --verify-tag --title "$TAG" --notes-from-tag`, and warm the proxy with `GOPROXY=https://proxy.golang.org go list -m "$(go list -m)@${TAG}"`.
 - **Cloud Run services**: Use [gcloud/cloud-run](../../gcloud/references/cloud-run.md) for WIF builds, Trivy scans, attestations, and image-only deploys on OpenTofu-managed services.
 - **Python PyPI & Docs sites**: Build `dist/` in a `cache: false` job verifying tag-version match and publish via `pypa/gh-action-pypi-publish` (`pypi` environment, PEP 740 attestations), and use [docs.yml](../../docs/templates/site/docs.yml) on `main` for Zensical sites.
+
+```yaml
+publish-taps:
+  name: Publish package manifests
+  needs: release
+  if: ${{ !contains(github.ref_name, '-') }}
+  runs-on: ubuntu-26.04
+  timeout-minutes: 5
+  environment: release
+  permissions: {}
+  steps:
+    - name: Trigger Homebrew tap update
+      env:
+        GH_TOKEN: ${{ secrets.WORKFLOW_DISPATCH_TOKEN }}
+        TAG: ${{ github.ref_name }}
+        REPO: <owner>/homebrew-tap
+        WORKFLOW: update.yml
+        TOOL: <tool>
+      run: >-
+        gh api -X POST "repos/${REPO}/actions/workflows/${WORKFLOW}/dispatches"
+        -f "ref=main"
+        -f "inputs[tool]=${TOOL}"
+        -f "inputs[tag]=${TAG}"
+```
 
 ## `arbitre` workflow linting
 
@@ -49,7 +73,7 @@ arbitre --fix               # mechanical fixes (review diff)
 ## Principles & gotchas
 
 - **Simple locked steps**: Use one `mise run <task>` per `run:`, top-level `permissions: {}`, `GOTOOLCHAIN: local` (Go) or `UV_LOCKED: "1"` and `UV_NO_EDITABLE: "1"` (Python).
-- **Locked provenance**: Set `MISE_LOCKED: "1"` everywhere and `MISE_LOCKED_VERIFY_PROVENANCE: "1"` on every uncached (`cache: false`) CI/CD job.
+- **Locked provenance**: Set `MISE_LOCKED: "1"` everywhere, set `MISE_LOCKED_VERIFY_PROVENANCE: "1"` on uncached (`cache: false`) CI/CD jobs, and pin `jdx/mise-action` `version:` on privileged `cd.yml`, `security.yml`, and deploy workflows.
 - **Concurrency & cancel guard**: Keep literal prefix `ci-${{ github.event.pull_request.number || github.ref }}` and `cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}` so CD `workflow_call` runs never collide or cancel.
-- **Injection and history scans**: Bind `${{ ... }}` via `env:`, keep `fetch-depth: 0` secret scans in `security.yml` with `timeout-minutes`, and keep untrusted PR jobs read-only without secrets or `id-token: write`.
+- **Injection and history scans**: Bind `${{ ... }}` via `env:`, keep `fetch-depth: 0` secret scans in `security.yml` with `timeout-minutes`, keep untrusted PR jobs read-only without secrets or `id-token: write`, and audit AI agent workflows per [deep-audit](../../code-security/references/deep-audit.md#agentic-cicd-workflow-audit).
 - **Composite actions**: Under `sha_pinning_required`, nested `@v*` actions fail, so call CLIs directly.

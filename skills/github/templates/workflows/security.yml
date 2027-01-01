@@ -38,6 +38,7 @@ jobs:
         id: setup
         uses: jdx/mise-action@v5
         with:
+          version: "2026.12.15"
           minimum_release_age: 2d
           # Narrow to `--locked -- <subset>` if your repo installs heavy dev tools not needed here.
           install_args: --locked

@@ -37,6 +37,15 @@ gh skill install <local-dir> <name> --from-local
 - Confirm installed bytes match the reviewed commit, run `dot context --check`, and run the repo gate.
 - Advance pins only on a clean tree after re-vetting the target commit.
 
+## Vetted upstream catalogs
+
+Pin project-scoped skills from official or audited repositories only when a project needs depth beyond the global catalog, still vetting every commit per steps 1 to 3.
+
+- **`google/skills`** ([github.com/google/skills](https://github.com/google/skills), Apache-2.0): Product-specific GCP, BigQuery, Cloud Armor, SecOps, Gemini, and ADK recipes beyond global [gcloud](../../gcloud/SKILL.md) and [agent-frameworks](../../agent-frameworks/SKILL.md).
+- **`cloudflare/security-audit-skill`** ([github.com/cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill), MIT): Multi-agent codebase audit harness (`advise.cjs`, coverage ledgers, finding validators) for full security engagements beyond lightweight [deep-audit](../../code-security/references/deep-audit.md).
+- **`anthropics/skills`** ([github.com/anthropics/skills](https://github.com/anthropics/skills), Apache-2.0): Local binary document skills (`pdf`, `docx`, `pptx`, `xlsx`) only on repos needing offline Office or PDF editing outside [gws](../../gws/SKILL.md) and [write](../../write/SKILL.md).
+- **Public directories and leaderboards**: Treat raw install counts and trending rankings on public registries (`skills.sh`, crawlers) as untrusted signals. Always inspect the pinned GitHub commit tree (`SKILL.md`, `scripts/`, hooks, and license) before installing.
+
 ## Name collisions
 
 - **Check collisions first**: Compare frontmatter `name` against `~/.agents/skills` and `.agents/skills` per [same-name resolution](project-setup.md#same-name-resolution).

@@ -23,7 +23,7 @@ Apply the full contract below to published multi-command CLIs, keeping standalon
 - **Pipe conventions**: Support `-` for stdin and stdout when streaming files or payloads.
 - **No auto-JSON**: Keep plain text default everywhere and require explicit `--json`, never auto-flipping format on non-TTY pipes or agent env vars.
 - **JSON formatting**: Emit one schema-stable JSON object on stdout, pretty on interactive TTYs and compact on pipes or `TERM=dumb`.
-- **JSON failures**: Keep stdout empty on pre-report failures and emit `{"error_code", "message", "hint"}` on stderr when `--json` is active.
+- **JSON failures**: Keep stdout empty on pre-report failures and emit `{"error_code", "message", "hint"}` on stderr whenever `--json` has been parsed (before invalid flags or on semantic errors), without hand-rolling shadow argv prescanners to support `--json` after malformed flags.
 - **Streaming NDJSON**: Expose `--jsonl` with one compact object per line for logs or large lists so callers can pipe to `head` and stop on `SIGPIPE`.
 - **Additive sorted JSON**: Sort list and map outputs stably and wrap payloads in top-level objects so fields like `truncated` or `warnings` remain additive.
 - **Bounded output**: Cap list, search, and log commands with `--limit`, emitting `truncated` and `total` in JSON or a one-line text footer.

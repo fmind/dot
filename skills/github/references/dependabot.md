@@ -1,11 +1,13 @@
 ---
 name: dependabot
-description: "Configure Dependabot for monthly Actions bumps and security-only lockfile PRs."
+description: "Configure Dependabot for security-only grouped lockfile PRs and optional Docker bumps."
 ---
 
 # Dependabot
 
-Use monthly grouped updates with a 7-day cooldown for SHA-pinned `github-actions` (plus `docker` with a `Dockerfile`), and security-only PRs for `gomod`, `uv`, and `npm`.
+Use security-only grouped PRs (`open-pull-requests-limit: 0`) for `gomod`, `uv`, and `npm`, and optional monthly grouped `docker` updates with a 7-day cooldown when a repo ships a `Dockerfile`.
+
+Update SHA-pinned `github-actions` via `mise run upgrade` (`arbitre update --apply`) with `dependabot-missing-actions-update: off` in [arbitre.yaml](../templates/arbitre.yaml), since repository-level Dependabot security updates still cover vulnerable GitHub Actions independently of `dependabot.yml`.
 
 ## Workflow
 
@@ -28,7 +30,7 @@ mise run check && mise run test
 
 ### Ecosystems and cooldowns
 
-- **Docker ecosystem**: Add a `docker` entry matching the `github-actions` policy in [dependabot.yml](../templates/dependabot.yml) when a repo ships a `Dockerfile`.
+- **Docker ecosystem**: Add a monthly grouped `docker` entry with `cooldown: default-days: 7` and `open-pull-requests-limit: 1` when a repo ships a `Dockerfile`.
 - **No-advisory ecosystems**: Omit `docker-compose`, `terraform`, and `opentofu`, covering them with Trivy and [upgrade-tools](../../mise/references/upgrade-tools.md).
 - **Avoid `allow` and `ignore`**: Both filter security updates too and can hide vulnerability fixes.
 - **`uv exclude-newer`**: Still applies to Dependabot security PRs, so override per package for urgent CVEs.

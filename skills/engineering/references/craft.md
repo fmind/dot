@@ -10,6 +10,7 @@ Write simple, fast code that humans and agents navigate cheaply, preferring stdl
 ## Structure & adoption floors
 
 - **Flat modules**: Target `~500` LOC per module (`~750` in Go) with small branch/argument counts, pure core logic on immutable values, narrow I/O boundaries, and one-line doc contracts on public symbols.
+- **Deepen churn hotspots**: Before refactoring, scan `git log --oneline` to weight modules that change together often, collapse shallow pass-through wrappers into deep modules with narrow test surfaces (`one adapter = hypothetical seam, two = real`), and respect recorded ADRs ([adr-rfc](../../docs/references/adr-rfc.md)).
 - **Scale tool bars by blast radius**: Check live ecosystems before writing `> ~150` LOC of custom glue, pilot on one repo first, and size requirements to exit cost:
   - **Local workstation UX**: User-space `mise` install, telemetry off, zero repo/client impact (solo/young tools allowed).
   - **Repo / CI CLI**: `linux-arm64`/`linux-x64`/`macos-arm64` binaries, checksums off `asdf` ([mise](../../mise/SKILL.md)), headless/agent-safe (`--non-interactive`, `--json`, isolated secrets), low exit cost, client-portable or optional.
@@ -47,3 +48,5 @@ ast-grep scan --config sgconfig.yml && ast-grep test --config sgconfig.yml
 ### Proof ladder
 
 - Report only the exact verification scope you actually ran (local checks, CI, runtime, deploy, or release) and never imply a higher stage passed from a lower one.
+
+Deep-module churn review ideas adapted from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT), no text copied.

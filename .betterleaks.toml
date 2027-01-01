@@ -4,7 +4,7 @@
 minVersion = "2.0.0"
 
 prefilter = '''
-!("git.sha" in attributes) && startsWithAny(trimPrefix(attributes["path"], "./"), [
+!("git.sha" in attributes) && startsWithAny(trimPrefix(attributes["path"] ?? "", "./"), [
   ".git/",
   "dot/dist/",
 ])
@@ -15,7 +15,7 @@ prefilter = '''
 filter = '''
 "git.sha" in attributes && (
   (
-    attributes["path"] == "dot_config/mise/mise.lock"
+    (attributes["path"] ?? "") == "dot_config/mise/mise.lock"
     && finding.rule_id == "generic-api-key"
     && (finding.line contains "keyutils-1.6.3-" || finding.line contains "intel-gmmlib-22.10.2-")
   ) || (
@@ -29,12 +29,12 @@ filter = '''
       "e9af7a28d71c6fc4c1c645499bb8acd86d11607a",
       "f03a5511a667543cd3b1942fd028af9ba07ac9b2",
     ]
-    && attributes["path"] == "skills/auth-status/SKILL.md"
+    && (attributes["path"] ?? "") == "skills/auth-status/SKILL.md"
     && finding.rule_id == "generic-password"
     && finding.line contains "gcloud auth application-default login"
   ) || (
     attributes["git.sha"] == "1895c77cd49b77ec7735c0a6f3c05246d2fb2b74"
-    && attributes["path"] == "dot/cluster_target_test.go"
+    && (attributes["path"] ?? "") == "dot/cluster_target_test.go"
     && finding.rule_id == "generic-credential-uri"
     && finding.line contains "remote.example.invalid"
   )

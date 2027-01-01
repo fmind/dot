@@ -24,7 +24,7 @@ Honor the target repo's `go.mod` version (using Go 1.27+ APIs such as `encoding/
 
 - **`encoding/json/v2` (Go 1.27+)**: Default JSON engine (`Marshal`, `Unmarshal`, `MarshalWrite`, `UnmarshalRead`).
 - **JSON v2 semantics**: Nil slices/maps encode as `[]`/`{}`, keys match case-sensitively, and `time.Duration` needs explicit formatting.
-- **JSON v2 options**: Pass `json.Deterministic(true)` or `json.RejectUnknownMembers(true)` as needed.
+- **JSON v2 options**: Pass `json.Deterministic(true)`, `jsontext.ReorderRawObjects(true)`, `json.RejectUnknownMembers(true)`, or `json.WithUnmarshalers(...)` for single-pass strict validation alongside `json:",embed"` `map[string]jsontext.Value` pass-through fields.
 - **JSON v2 tags**: Pick `omitzero` for zero-value structs/booleans and `omitempty` for empty collections.
 - **Stdlib `uuid` and `new(expr)`**: Use `import "uuid"` (Go 1.27+, RFC 9562) over `github.com/google/uuid`, and `new("x")` (Go 1.26+) instead of `ptr[T]` helpers.
 - **Generics and iterators**: Attach type params to concrete methods (interfaces forbid them), using `iter.Seq`, `strings.SplitSeq`, and `slices`/`maps`.
@@ -32,6 +32,7 @@ Honor the target repo's `go.mod` version (using Go 1.27+ APIs such as `encoding/
 - **Confine filesystem (`os.Root`)**: Open workspace trees via `os.OpenRoot(dir)` and `defer root.Close()` to block traversal, symlink escapes, and `gosec` `G304` noise.
 - **Atomic writes and `io/fs`**: Write temp file, `chmod`, `Sync()`, `Close()`, and rename inside the root (removing on error), using `fs.FS` and `//go:embed` for assets.
 - **Bounded subprocesses**: Call `exec.CommandContext(ctx, bin, args...)` with separate argv, cap stdout/stderr, and filter secrets out of `os.Environ()`.
+- **Stdlib proxy resolution**: Wrap `http.ProxyFromEnvironment` with credential redaction and an injectable `proxyFn` test hook instead of reimplementing `HTTP_PROXY`/`NO_PROXY` env parsing.
 
 ## Concurrency and lifecycle
 

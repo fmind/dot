@@ -22,6 +22,19 @@ return {
       servers = {
         -- Delegate root detection to nvim-lspconfig (supports go.work and GOMODCACHE) while requiring go.mod or go.work.
         gopls = {
+          handlers = {
+            -- Build-tagged or orphaned files return no package metadata on inlay hints while gopls already publishes an inline go list warning.
+            ["textDocument/inlayHint"] = function(err, result, ctx, config)
+              if
+                err
+                and type(err.message) == "string"
+                and err.message:find("no package metadata for file", 1, true)
+              then
+                return vim.lsp.inlay_hint.on_inlayhint(nil, {}, ctx)
+              end
+              return vim.lsp.handlers["textDocument/inlayHint"](err, result, ctx, config)
+            end,
+          },
           root_dir = function(bufnr, on_dir)
             local function guarded(root)
               if root and (is_file(vim.fs.joinpath(root, "go.mod")) or is_file(vim.fs.joinpath(root, "go.work"))) then
