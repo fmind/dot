@@ -14,7 +14,8 @@ Prefer the repository's native release task when defined, and confirm one releas
 ### 1. Verify preconditions and compute tag
 
 - Confirm `main` matches `origin/main`, target tag exists neither locally nor on `origin`, and unrelated edits stay unstaged per [mise](../../mise/SKILL.md#gotchas).
-- Derive SemVer from commits since the last `v*` tag (`feat` minor, `fix`/others patch, `!`/`BREAKING CHANGE` major), starting untagged repos at `v0.1.0`.
+- Keep sole-user and pre-1.0 projects on `v0.*`: start untagged repos at `v0.1.0`, bump minor (`v0.(Y+1).0`) on `feat` or breaking changes (`!`/`BREAKING CHANGE`), bump patch (`v0.Y.(Z+1)`) on fixes, and require explicit owner approval before cutting `v1.0.0`.
+- For multi-user `v1+` repos, derive SemVer from commits since the last `v*` tag (`feat` minor, `fix`/others patch, `!`/`BREAKING CHANGE` major).
 
 ```bash
 prev_tag=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
@@ -63,6 +64,6 @@ uv run --quiet --no-project --script ~/.agents/skills/git-delivery/scripts/verif
 
 ## Gotchas
 
-- **Published tags are immutable**: Never move a published tag or overwrite assets to mask a failed check.
+- **Published tags are immutable**: Never delete or re-point a published tag or overwrite assets to mask a failed check. Go module tags stay cached on `proxy.golang.org` and `sum.golang.org`, so keep rapid iterations on `v0.*` until APIs stabilize.
 - **Keep `v` prefix**: Always retain `v` on SemVer tags and bump non-VCS version constants alongside the release commit.
 - **Read-only audits**: Verification grants zero authority to retag or re-upload.

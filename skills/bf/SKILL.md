@@ -14,7 +14,7 @@ Never leak private passages, refs, or paths into public outputs, other repos, or
 - **Discovery order**: `--brain PATH`, nearest `bf.yaml`, `BF_BRAIN`, then `~/brain` (locked to `BF_BRAIN` when `BF_VIEW` is active).
 - **Scope**: Outside a brain (`"inside_brain": false`), stay read-only unless asked. Inside, read target `AGENTS.md` first and edit notes or add `actions/<slug>.md`.
 - **Data and views**: Canonical `memories/*.jsonl` (`0700`/`0600`, never hand-edit) and `logs/<loop>.jsonl` sit beside disposable `.bf/cache/`.
-- `--view NAME`, `BF_VIEW`, or `view:` confine reads fail-closed (`exclude_attrs` and `source_filters` require `bf view export`).
+- `--view NAME`, `BF_VIEW`, or `view:` confine reads fail-closed (`exclude_attrs` and `source_filters` require `bf export`).
 - **Companion public CLI**: Use `fmind --help` (read-only) to query public portfolio, articles, and daily tech news when needed.
 
 ## Workflow

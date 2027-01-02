@@ -533,72 +533,72 @@ url = "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1
 url_api = "https://api.github.com/repos/docker/buildx/releases/assets/769871902"
 
 [[tools."github:fmind/brain-framework"]]
-version = "44.0.0"
+version = "0.45.0"
 backend = "github:fmind/brain-framework"
 specifiers = ["latest"]
 
 [tools."github:fmind/brain-framework"."platforms.linux-arm64"]
-checksum = "sha256:aacd26e0650e0ddb5d948243ffc44307c4db349704ff7bed6ef542f4c1d52d6e"
-url = "https://github.com/fmind/brain-framework/releases/download/v44.0.0/bf_44.0.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/960541818"
+checksum = "sha256:51c52fe36c3e49a2e23515108b1de6cf3054025879880ec8ddc97f9a84399ea1"
+url = "https://github.com/fmind/brain-framework/releases/download/v0.45.0/bf_0.45.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/988783565"
 provenance = "github-attestations"
 
 [tools."github:fmind/brain-framework"."platforms.linux-x64"]
-checksum = "sha256:ed7e21729f41f3f5defdf29175f6db76b262cc2411e2fcc9cd6df076a634b232"
-url = "https://github.com/fmind/brain-framework/releases/download/v44.0.0/bf_44.0.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/960541821"
+checksum = "sha256:9f092afe4181e11d0ec6561ba228d013528d44ed3b56dbb039a627d0cdd982c3"
+url = "https://github.com/fmind/brain-framework/releases/download/v0.45.0/bf_0.45.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/988783563"
 provenance = "github-attestations"
 
 [tools."github:fmind/brain-framework"."platforms.macos-arm64"]
-checksum = "sha256:cd90b9609e8897bd2d8ae5f4148520784e1dd74944523f594a57e308c5d993ee"
-url = "https://github.com/fmind/brain-framework/releases/download/v44.0.0/bf_44.0.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/960541815"
+checksum = "sha256:0e7579fcd259dc8753aba49deb09a10050f0bec2f9f573f86fe4f5d4d21c8cf4"
+url = "https://github.com/fmind/brain-framework/releases/download/v0.45.0/bf_0.45.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/brain-framework/releases/assets/988783562"
 provenance = "github-attestations"
 
 [[tools."github:fmind/cli"]]
-version = "9.0.0"
+version = "9.1.0"
 backend = "github:fmind/cli"
 specifiers = ["latest"]
 
 [tools."github:fmind/cli"."platforms.linux-arm64"]
-checksum = "sha256:dd442762f3d6d92906b4064b7c9ac97a315e37b0d8b70494170091012cc66c34"
-url = "https://github.com/fmind/cli/releases/download/v9.0.0/fmind_9.0.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/cli/releases/assets/964839558"
+checksum = "sha256:0699ebb0897532d43588de312d8ac8d71c88cb1a0c8cdcebb931e636dcf03f96"
+url = "https://github.com/fmind/cli/releases/download/v9.1.0/fmind_9.1.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/cli/releases/assets/988252433"
 provenance = "github-attestations"
 
 [tools."github:fmind/cli"."platforms.linux-x64"]
-checksum = "sha256:ea18dcf890751343b1b147fb4441a3ee05a31ef3e5b5106ee1e88dce23e81659"
-url = "https://github.com/fmind/cli/releases/download/v9.0.0/fmind_9.0.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/cli/releases/assets/964839417"
+checksum = "sha256:48e6978259b04aceb566b025790a4caf303ca90d418fa780ac3a9f8e8cefa34e"
+url = "https://github.com/fmind/cli/releases/download/v9.1.0/fmind_9.1.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/cli/releases/assets/988252543"
 provenance = "github-attestations"
 
 [tools."github:fmind/cli"."platforms.macos-arm64"]
-checksum = "sha256:b1fe0d5c65ba01cbc42e5c9340f845cc824eeed4a550b50fb1d9e7c6da71098b"
-url = "https://github.com/fmind/cli/releases/download/v9.0.0/fmind_9.0.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/cli/releases/assets/964839425"
+checksum = "sha256:09071fb83a6f66e7659b3a63ea3a48d6cc2e4c63c3cc4f9468023dd15779a384"
+url = "https://github.com/fmind/cli/releases/download/v9.1.0/fmind_9.1.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/cli/releases/assets/988252441"
 provenance = "github-attestations"
 
 [[tools."github:fmind/supagents"]]
-version = "6.0.0"
+version = "7.0.0"
 backend = "github:fmind/supagents"
 specifiers = ["latest"]
 
 [tools."github:fmind/supagents"."platforms.linux-arm64"]
-checksum = "sha256:692f29194cffb957802e2d67ba8559c224c619567da422add1b5e577a444a565"
-url = "https://github.com/fmind/supagents/releases/download/v6.0.0/supagents_6.0.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/964880819"
+checksum = "sha256:89348f7f84b8332a3c3ede967d615d3d9a6a2d2bf2994496cb3b3c279cac8479"
+url = "https://github.com/fmind/supagents/releases/download/v7.0.0/supagents_7.0.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/988356048"
 provenance = "github-attestations"
 
 [tools."github:fmind/supagents"."platforms.linux-x64"]
-checksum = "sha256:69ab68b9df73f39004cd99e0d9b773689f603745ad5bb49f4978fa5d8ed4609e"
-url = "https://github.com/fmind/supagents/releases/download/v6.0.0/supagents_6.0.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/964880813"
+checksum = "sha256:0f14cb64a52305560ce07fc36489bd649afe5656debee35a360e3464bbdd4e05"
+url = "https://github.com/fmind/supagents/releases/download/v7.0.0/supagents_7.0.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/988356120"
 provenance = "github-attestations"
 
 [tools."github:fmind/supagents"."platforms.macos-arm64"]
-checksum = "sha256:08653b0679be9fe090c79657ca2313d1a2b3dbd73e3a31bb5bcbed723f843f29"
-url = "https://github.com/fmind/supagents/releases/download/v6.0.0/supagents_6.0.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/964880818"
+checksum = "sha256:b66e72cbcee466cdb7eec01dfd1a89d2276ca0504d6c0dc10a7e9affa6942bcf"
+url = "https://github.com/fmind/supagents/releases/download/v7.0.0/supagents_7.0.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/988356137"
 provenance = "github-attestations"
 
 [[tools."github:fmind/theme"]]
