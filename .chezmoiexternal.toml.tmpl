@@ -1,13 +1,13 @@
 # Docs: https://www.chezmoi.io/reference/special-files/chezmoiexternal-format/
 # Pin fmind/theme to one release commit with SHA-256 checksums (`TestOnlineThemeBlocks`
 # verifies symlink targets, skill references, and inline copies against this commit).
-{{ $rev := "f82f404e62f1962774f6062536b0fa459624774b" }}
+{{ $rev := "ae482a0db3c08f28e581b205189cd9902ab5d630" }}
 
 # Single fmind/theme tarball supplies DESIGN.md, renderer files, and symlinked tool themes.
 [".agents"]
     type = "archive"
     url = "https://github.com/fmind/theme/archive/{{ $rev }}.tar.gz"
-    checksum.sha256 = "d0b9201e3d2aa1c95663494eb8d894daa1256809e3628edc8e38ec5d7403b65d"
+    checksum.sha256 = "5e5325869bb9846045cda98617631af256e5e55bb31344409690d52e8f42bf0b"
     stripComponents = 1
     include = [
         "*/DESIGN.md",

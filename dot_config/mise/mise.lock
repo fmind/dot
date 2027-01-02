@@ -6,25 +6,25 @@ lockfile_version = 5
 url = "https://conda.anaconda.org/conda-forge/linux-aarch64/_openmp_mutex-4.5-20_gnu.conda"
 checksum = "sha256:a2527b1d81792a0ccd2c05850960df119c2b6d8f5fdec97f2db7d25dc23b1068"
 
-[conda-packages.linux-arm64."libgcc-16.2.0-h205dda4_9@c0a10c7ebd82c33a94bf80669094e8e6"]
-url = "https://conda.anaconda.org/conda-forge/linux-aarch64/libgcc-16.2.0-h205dda4_9.conda"
-checksum = "sha256:e1e1e2bc30285429bf9b21b39168d6e9680d60af7d578d057ea521c94b4ccddb"
+[conda-packages.linux-arm64."libgcc-16.2.0-h205dda4_10@c0a10c7ebd82c33a94bf80669094e8e6"]
+url = "https://conda.anaconda.org/conda-forge/linux-aarch64/libgcc-16.2.0-h205dda4_10.conda"
+checksum = "sha256:38a4745c743e4bb6b3bf2aaa8f9945674326389199f51c15d1ee870ea9efc1a3"
 
-[conda-packages.linux-arm64."libgomp-16.2.0-h8acb6b2_9@c0a10c7ebd82c33a94bf80669094e8e6"]
-url = "https://conda.anaconda.org/conda-forge/linux-aarch64/libgomp-16.2.0-h8acb6b2_9.conda"
-checksum = "sha256:787e064731d56b8894e04c22bf07e33f80700910ddc9ffba0edcd17b3cd09867"
+[conda-packages.linux-arm64."libgomp-16.2.0-h8acb6b2_10@c0a10c7ebd82c33a94bf80669094e8e6"]
+url = "https://conda.anaconda.org/conda-forge/linux-aarch64/libgomp-16.2.0-h8acb6b2_10.conda"
+checksum = "sha256:c10c513e44fd295b05f2f5528aa2b9beb564ecf377823f8cbde475e30447f590"
 
 [conda-packages.linux-x64."_openmp_mutex-4.5-20_gnu@5ccb58a007fe5626d5765256a0c18b6f"]
 url = "https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda"
 checksum = "sha256:1dd3fffd892081df9726d7eb7e0dea6198962ba775bd88842135a4ddb4deb3c9"
 
-[conda-packages.linux-x64."libgcc-16.2.0-ha9f2e26_9@5ccb58a007fe5626d5765256a0c18b6f"]
-url = "https://conda.anaconda.org/conda-forge/linux-64/libgcc-16.2.0-ha9f2e26_9.conda"
-checksum = "sha256:3f721811420284f9e13064296a63f5e0125b13773fe1bd4414f4b439e36e4743"
+[conda-packages.linux-x64."libgcc-16.2.0-ha9f2e26_10@5ccb58a007fe5626d5765256a0c18b6f"]
+url = "https://conda.anaconda.org/conda-forge/linux-64/libgcc-16.2.0-ha9f2e26_10.conda"
+checksum = "sha256:33ebbb8512f7df4586553b20f8b3639cb7c317eff04f77157a24d5c5d9b7f108"
 
-[conda-packages.linux-x64."libgomp-16.2.0-he0feb66_9@5ccb58a007fe5626d5765256a0c18b6f"]
-url = "https://conda.anaconda.org/conda-forge/linux-64/libgomp-16.2.0-he0feb66_9.conda"
-checksum = "sha256:c8d4953ae0ee912dc315af0452a1554dde8d2c3ae41a08c1991da633f68784be"
+[conda-packages.linux-x64."libgomp-16.2.0-he0feb66_10@5ccb58a007fe5626d5765256a0c18b6f"]
+url = "https://conda.anaconda.org/conda-forge/linux-64/libgomp-16.2.0-he0feb66_10.conda"
+checksum = "sha256:8f10809bcc745bca927dabc57eac358045e22aa1382a07af40253d2c55b9dfd8"
 
 [[tools.agy]]
 version = "1.6.4"
@@ -207,8 +207,8 @@ specifiers = ["latest"]
 channel = "conda-forge"
 
 [tools."conda:eza"."platforms.macos-arm64"]
-checksum = "sha256:cf859337a6bf16a78d31668d0f641a0e61c58f04c4ff0919c6e054ac06e5cbf1"
-url = "https://conda.anaconda.org/conda-forge/osx-arm64/eza-0.23.5-hc2d82ec_1.conda"
+checksum = "sha256:4a6e9a896a804946ec93fbd1807ee382fa19ffc7e0b992c4700e664d3e799754"
+url = "https://conda.anaconda.org/conda-forge/osx-arm64/eza-0.23.5-h4140662_2.conda"
 conda_deps = []
 
 [[tools."conda:unzip"]]
@@ -223,18 +223,18 @@ channel = "conda-forge"
 checksum = "sha256:7619fcfc6db110e3afb165c0d95884b380fddd03460a34b839b1a137fdec66a6"
 url = "https://conda.anaconda.org/conda-forge/linux-aarch64/unzip-6.0-h29ee22c_6.conda"
 conda_deps = [
-    "libgcc-16.2.0-h205dda4_9@c0a10c7ebd82c33a94bf80669094e8e6",
+    "libgcc-16.2.0-h205dda4_10@c0a10c7ebd82c33a94bf80669094e8e6",
     "_openmp_mutex-4.5-20_gnu@c0a10c7ebd82c33a94bf80669094e8e6",
-    "libgomp-16.2.0-h8acb6b2_9@c0a10c7ebd82c33a94bf80669094e8e6",
+    "libgomp-16.2.0-h8acb6b2_10@c0a10c7ebd82c33a94bf80669094e8e6",
 ]
 
 [tools."conda:unzip"."platforms.linux-x64"]
 checksum = "sha256:6c48205dbf868ba31504952c1e3c75b232cb4365cceb0e635895a8829f83dbd5"
 url = "https://conda.anaconda.org/conda-forge/linux-64/unzip-6.0-hebe6cf0_6.conda"
 conda_deps = [
-    "libgcc-16.2.0-ha9f2e26_9@5ccb58a007fe5626d5765256a0c18b6f",
+    "libgcc-16.2.0-ha9f2e26_10@5ccb58a007fe5626d5765256a0c18b6f",
     "_openmp_mutex-4.5-20_gnu@5ccb58a007fe5626d5765256a0c18b6f",
-    "libgomp-16.2.0-he0feb66_9@5ccb58a007fe5626d5765256a0c18b6f",
+    "libgomp-16.2.0-he0feb66_10@5ccb58a007fe5626d5765256a0c18b6f",
 ]
 
 [[tools.copilot]]
@@ -599,6 +599,29 @@ provenance = "github-attestations"
 checksum = "sha256:08653b0679be9fe090c79657ca2313d1a2b3dbd73e3a31bb5bcbed723f843f29"
 url = "https://github.com/fmind/supagents/releases/download/v6.0.0/supagents_6.0.0_darwin_arm64.tar.gz"
 url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/964880818"
+provenance = "github-attestations"
+
+[[tools."github:fmind/theme"]]
+version = "16.0.0"
+backend = "github:fmind/theme"
+specifiers = ["latest"]
+
+[tools."github:fmind/theme"."platforms.linux-arm64"]
+checksum = "sha256:92d12386362e8152fe0957fe6081ed125fc9e1cdb0885bf8068572ae3fdc4761"
+url = "https://github.com/fmind/theme/releases/download/v16.0.0/theme_16.0.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/theme/releases/assets/988407740"
+provenance = "github-attestations"
+
+[tools."github:fmind/theme"."platforms.linux-x64"]
+checksum = "sha256:66141313d6991de70b430987aa526e0f84a752517b8884f60ff3b270865f6b87"
+url = "https://github.com/fmind/theme/releases/download/v16.0.0/theme_16.0.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/theme/releases/assets/988407747"
+provenance = "github-attestations"
+
+[tools."github:fmind/theme"."platforms.macos-arm64"]
+checksum = "sha256:9da8f1a07997fb9530bbf395f6fe2ba03f73c75a790ebd6596424ebc77a13ce7"
+url = "https://github.com/fmind/theme/releases/download/v16.0.0/theme_16.0.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/theme/releases/assets/988407742"
 provenance = "github-attestations"
 
 [[tools."github:googleworkspace/cli"]]

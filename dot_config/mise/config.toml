@@ -2,7 +2,7 @@
 # Docs: https://mise.jdx.dev/configuration.html
 
 [settings]
-# Locked installs verify lockfile checksums. Lock time verifies provenance (`mise run lock` enforces digests).
+# Locked installs verify lockfile checksums and provenance.
 # asdf plugins lack lockfile checksums.
 disable_backends = ["asdf"]
 disable_update_warning = true
@@ -13,12 +13,18 @@ hook_env.chpwd_only = true
 # Require locked global installs so ad-hoc installs keep cross-platform entries.
 locked = true
 locked_require_checksum = true
+locked_verify_provenance = true
 locked_scopes = ["global"]
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 # 48h supply-chain cooldown for third-party upgrades. Exempt first-party fmind tools.
 minimum_release_age = "2d"
-minimum_release_age_excludes = ["github:fmind/brain-framework", "github:fmind/cli", "github:fmind/supagents"]
+minimum_release_age_excludes = [
+  "github:fmind/brain-framework",
+  "github:fmind/cli",
+  "github:fmind/supagents",
+  "github:fmind/theme",
+]
 # Auto-update mise weekly after the 48h minimum_release_age cooldown with signature verification (skipped in CI/non-interactive).
 self_update.auto = true
 # Skip untrusted repo configs when invoking global shims instead of aborting commands.
@@ -71,6 +77,7 @@ TRIVY_SKIP_VERSION_CHECK = "true"
 "github:fmind/brain-framework" = "latest" # Plain-file second brain CLI (bf)
 "github:fmind/cli" = "latest" # Public portfolio and daily tech news CLI (fmind)
 "github:fmind/supagents" = "latest" # Cross-harness subagent compiler across projects
+"github:fmind/theme" = "latest" # Fmind design system CLI (theme)
 "github:resend/resend-cli" = "latest" # Official Resend CLI (email API, domains, templates, webhooks)
 "npm:mermaid" = "latest" # Zero-browser Mermaid CLI for validating and rendering Markdown diagrams across projects
 agy = "latest" # Antigravity CLI (agy)
