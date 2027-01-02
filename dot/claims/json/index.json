@@ -1,0 +1,226 @@
+{
+  "counts": {
+    "broken": 0,
+    "implemented": 10,
+    "skipped": 0,
+    "todo": 0,
+    "total": 10
+  },
+  "diagrams": [
+    {
+      "claims": 1,
+      "kinds": [
+        "packages"
+      ],
+      "markdown": "diagrams/packages.md",
+      "slug": "packages",
+      "title": "Packages"
+    },
+    {
+      "claims": 1,
+      "kinds": [
+        "boundaries"
+      ],
+      "markdown": "diagrams/system.md",
+      "slug": "system",
+      "title": "System"
+    }
+  ],
+  "diagrams_json": "json/diagrams.json",
+  "markdown": true,
+  "modules": [
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 2,
+        "skipped": 0,
+        "todo": 0,
+        "total": 2
+      },
+      "json": "json/architecture.json",
+      "markdown": "architecture.md",
+      "slug": "architecture",
+      "summary": "System I/O boundaries and strict one-way package layers for dot.",
+      "title": "Architecture"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 1,
+        "skipped": 0,
+        "todo": 0,
+        "total": 1
+      },
+      "json": "json/budgets.json",
+      "markdown": "budgets.md",
+      "slug": "budgets",
+      "summary": "Context budget measurement and duplicate discovery checks for instructions, skills, and subagents.",
+      "title": "Context Budgets"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 2,
+        "skipped": 0,
+        "todo": 0,
+        "total": 2
+      },
+      "json": "json/cli.json",
+      "markdown": "cli.md",
+      "slug": "cli",
+      "summary": "Shared exit-code, JSON error envelope, and configuration loading contracts.",
+      "title": "CLI"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 1,
+        "skipped": 0,
+        "todo": 0,
+        "total": 1
+      },
+      "json": "json/doctor.json",
+      "markdown": "doctor.md",
+      "slug": "doctor",
+      "summary": "Read-only workstation health checks across sync, Git signing, agents, context, and trust.",
+      "title": "Doctor"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 1,
+        "skipped": 0,
+        "todo": 0,
+        "total": 1
+      },
+      "json": "json/privacy.json",
+      "markdown": "privacy.md",
+      "slug": "privacy",
+      "summary": "Working-tree and staged Git privacy scanning against configured tokens and unapproved emails.",
+      "title": "Privacy"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 2,
+        "skipped": 0,
+        "todo": 0,
+        "total": 2
+      },
+      "json": "json/repositories.json",
+      "markdown": "repositories.md",
+      "slug": "repositories",
+      "summary": "Read-only status inspection and safe fast-forward-only repository pulling.",
+      "title": "Repositories"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 1,
+        "skipped": 0,
+        "todo": 0,
+        "total": 1
+      },
+      "json": "json/trust.json",
+      "markdown": "trust.md",
+      "slug": "trust",
+      "summary": "Additive folder trust, listing, forbidden-path refusal, and stale-entry pruning across agent harnesses.",
+      "title": "Trust"
+    }
+  ],
+  "open_items": [],
+  "requirements_markdown": "diagrams/requirements.md",
+  "schema_version": 5,
+  "tags": [
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 2,
+        "skipped": 0,
+        "todo": 0,
+        "total": 2
+      },
+      "tag": "architecture"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 9,
+        "skipped": 0,
+        "todo": 0,
+        "total": 9
+      },
+      "tag": "cli"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 1,
+        "skipped": 0,
+        "todo": 0,
+        "total": 1
+      },
+      "tag": "config"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 1,
+        "skipped": 0,
+        "todo": 0,
+        "total": 1
+      },
+      "tag": "context"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 1,
+        "skipped": 0,
+        "todo": 0,
+        "total": 1
+      },
+      "tag": "doctor"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 2,
+        "skipped": 0,
+        "todo": 0,
+        "total": 2
+      },
+      "tag": "git"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 1,
+        "skipped": 0,
+        "todo": 0,
+        "total": 1
+      },
+      "tag": "privacy"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 3,
+        "skipped": 0,
+        "todo": 0,
+        "total": 3
+      },
+      "tag": "security"
+    },
+    {
+      "counts": {
+        "broken": 0,
+        "implemented": 2,
+        "skipped": 0,
+        "todo": 0,
+        "total": 2
+      },
+      "tag": "storage"
+    }
+  ]
+}

@@ -41,7 +41,7 @@ macos-arm64 = { asset_pattern = "tailwindcss-macos-arm64" }
 
 - Run `build:css` inside `mise.toml` `build` before `go build`, `uv build`, or Docker `COPY`, using `--watch=always` only under a closed-stdin supervisor.
 - Set `Cache-Control: public, max-age=31536000, immutable` only on content-hashed filenames, using short revalidated caching on unhashed `app.css`.
-- For personal Fmind styling, copy `~/.agents/themes/tailwind/fmind.css` to `assets/fmind.css`.
+- For personal Fmind styling, sync `themes/tailwind/fmind.css` to `assets/fmind.css` via `theme sync --file themes/tailwind/fmind.css=assets/fmind.css` and gate with `theme check`.
 - Add `@import "./fmind.css";` after `tailwindcss`, and never import `~/` in CSS.
 
 ```toml

@@ -15,7 +15,7 @@ For Go hypermedia apps, pair with [go/web-ui](../go/references/web-ui.md). For T
 
 ### 1. Apply design system, native primitives, and floors
 
-- Classify the surface with [ui-design](references/ui-design.md), freeze public copy before authoring markup, and on unbranded plain-CSS Fmind sites copy `~/.agents/themes/css/fmind.css` unchanged (use `~/.agents/themes/tailwind/fmind.css` for Tailwind or client tokens for branded work).
+- Classify the surface with [ui-design](references/ui-design.md), freeze public copy before authoring markup, and on unbranded plain-CSS Fmind sites sync `themes/css/fmind.css` via `theme sync` and gate with `theme check` (use `themes/tailwind/fmind.css` for Tailwind or client tokens for branded work).
 - Prefer native `<details>`, `<dialog>` (`showModal()` with Esc and close-button fallbacks), Popover, subgrid, container queries, and CSS nesting.
 - Enforce security headers, CSP, cookies, and SRI per [web-security](../engineering/references/web-security.md), `<meta name="color-scheme">`, and `prefers-reduced-motion`.
 - Enforce `>= 24x24px` targets (`>= 44x44px` Tab-focused skip links) and SEO meta, `robots.txt`, `sitemap.xml`, plus nonced JSON-LD matching visible copy on public routes.

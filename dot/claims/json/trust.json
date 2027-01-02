@@ -1,0 +1,58 @@
+{
+  "claims": [
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "accept: dry-run leaves files untouched while apply trusts and lists"
+            },
+            {
+              "status": "passed",
+              "title": "reject: refuses trusting the home directory itself"
+            },
+            {
+              "status": "passed",
+              "title": "accept: parent --dry-run keeps prune read-only while prune removes stale entries"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "TRUST-LIFECYCLE",
+      "id_explicit": true,
+      "qualname": "TestTrustLifecycleContracts",
+      "requires": [
+        "CLI-CONFIG"
+      ],
+      "section": null,
+      "source": {
+        "path": "tests/claims/claim_trust_test.go"
+      },
+      "status": "implemented",
+      "summary": "`dot trust` respects `--dry-run` and `-n`, records trusted folders additively, lists entries via `list`/`ls`, refuses trusting the home directory, and removes stale entries on `prune`.",
+      "tags": [
+        "cli",
+        "security",
+        "storage"
+      ],
+      "title": "Trust previews, applies, lists, refuses HOME, and prunes stale entries"
+    }
+  ],
+  "counts": {
+    "broken": 0,
+    "implemented": 1,
+    "skipped": 0,
+    "todo": 0,
+    "total": 1
+  },
+  "description": "Additive folder trust, listing, forbidden-path refusal, and stale-entry pruning across agent harnesses.",
+  "schema_version": 5,
+  "slug": "trust",
+  "title": "Trust"
+}

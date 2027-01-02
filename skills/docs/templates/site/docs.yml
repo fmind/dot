@@ -35,7 +35,6 @@ jobs:
       - name: Install tools using mise
         uses: jdx/mise-action@v5
         with:
-          version: "2026.12.15"
           minimum_release_age: 2d
           install_args: --locked
           # Install tools fresh on every deploy. The build itself never reads a CI cache.
@@ -48,7 +47,7 @@ jobs:
         run: |
           mise run check
           mise run build
-      - name: Verify no changes
+      - name: Verify clean tree
         run: git status --short && status="$(git status --porcelain)" && [ -z "$status" ]
       - name: Upload Pages artifact
         if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}

@@ -5,18 +5,22 @@ description: "Sync README, AGENTS.md, and plain repo docs with verified behavior
 
 # Repository Documentation
 
-Keep human and agent docs aligned with live code, with one canonical owner per claim following the [3-stage ladder](../SKILL.md#routing).
+Keep human and agent docs aligned with live code, with one canonical owner per claim following the [code-first routing](../SKILL.md#routing).
+
+Avoid sidecar docs and specs outside code: AI agents read live code, `go doc`, `--help`, schemas, and `claims/` directly, while humans only need a short `README.md` to decide whether to adopt the project and hand it to their agent.
 
 ## Ownership boundaries
 
-| Surface     | Canonical owner    | Scope                                                             |
-| ----------- | ------------------ | ----------------------------------------------------------------- |
-| `README.md` | Front door         | Value pitch, overview diagram, verified quickstart, links         |
-| `AGENTS.md` | Agent constitution | Repo invariants, safe local commands, top-level router            |
-| `claims/`   | Executable spec    | Public behavioral guarantees, refusals, `CONTEXT.md` non-goals    |
-| `docs/*.md` | Operational guides | Install, configuration, architecture, Day-2 operations, decisions |
+| Surface               | Canonical owner    | Scope                                                             |
+| --------------------- | ------------------ | ----------------------------------------------------------------- |
+| `README.md`           | Human front door   | Value pitch, overview diagram, verified quickstart, links         |
+| `AGENTS.md`           | Contributor agents | High-level principles, concrete commands and layout router        |
+| `skills/*/SKILL.md`   | Consumer agents    | Compact install, usage, and refusal playbook (`gh skill install`) |
+| `doc.go` / docstrings | API reference      | `go doc`/`pkg.go.dev` or `pydoc` types, examples, and quickstart  |
+| `claims/`             | Executable spec    | Public behavioral guarantees, refusals, `CONTEXT.md` non-goals    |
+| `docs/*.md` (rare)    | Non-code context   | Runbooks, immutable ADRs, or product/vision strategy only         |
 
-Link to `claims/`, `--help`, `pkg.go.dev`, or `mise.toml` instead of duplicating flags, contracts, or tasks, and keep CLI `--help` and error strings compliant with [humanize](../../humanize/SKILL.md) (no repeated global qualifiers or middot-chained boilerplate examples).
+Link to `claims/`, `--help`, `go doc`/`pkg.go.dev`, `skills/*/SKILL.md`, or `mise.toml` instead of duplicating flags, contracts, or tasks, and keep CLI `--help` and error strings compliant with [humanize](../../humanize/SKILL.md) (no repeated global qualifiers or middot-chained boilerplate examples).
 
 ## Workflow
 
@@ -48,10 +52,11 @@ Preserve existing client README layouts. On greenfield repos, answer **Is this f
 1. **`## Install`**: Copyable install command and smoke check.
 1. **`## Usage`**: Real commands linking `--help`, `pkg.go.dev`, `claims/`, or `docs/*.md`.
 1. **`## Development`**: Key `mise` tasks in a short table.
+1. **`## AI Agents` (optional)**: Include on repos with a consumer agent surface (skill, plugin, CLI, MCP, SDK, or `claims/`), omitting it on pure config or infra repos. Cap at 3 to 5 lines linking `gh skill install`, `plugin.json`, `--help`/`schema`/`mcp stdio`, `claims/README.md` (`claims/json/`), `go doc`/`pkg.go.dev`, and contributor `AGENTS.md`.
 1. **`## Security`**: Link `https://github.com/<owner>/<repo>/security/policy` on public repos (omit on private repos without `SECURITY.md`).
 1. **`## License`**: Link `[MIT](LICENSE)` (or the repo license) with copyright line.
 
-Skip hype, `"Try it in 30 seconds"`, and `foo/bar` examples. Separate sentences with blank lines (`dprint` merges adjacent lines) and keep lines around ~120 chars.
+Skip hype, `"Try it in 30 seconds"`, and `foo/bar` examples. Separate sentences with blank lines (`dprint` merges adjacent lines), keeping paragraphs under ~100 visible chars and list items under ~92 visible chars on GitHub.
 
 ### Badges by repo type
 
@@ -63,19 +68,17 @@ Skip hype, `"Try it in 30 seconds"`, and `foo/bar` examples. Separate sentences 
 | **Dotfiles / standalone binary** | `CI`, `Release`, `License`                       | Skip runtime badges listed in prerequisites       |
 | **Web app / service**            | `CI`, `Release` (if tagged), `License` (public)  | Derive compatibility badges from checked metadata |
 
-## Flat starter set (`docs/*.md`)
+## Rare sidecar docs (`docs/*.md`)
 
-Add only files the repo earns past ~250 lines, linking siblings with relative `.md` paths and avoiding Zensical-only syntax:
+Do not create `docs/install.md`, `docs/configuration.md`, or `docs/architecture.md` by default when `README.md`, `doc.go`, `--help`, schemas, and `claims/` (`claims/diagrams/`) already cover them. Add only files that code cannot own, linking siblings with relative `.md` paths and avoiding Zensical-only syntax:
 
-- **`docs/install.md`**: Prerequisites, platform setup, and auth past `README.md`.
-- **`docs/configuration.md`**: Config files, env vars, defaults, and secret boundaries.
-- **`docs/architecture.md`**: 1 to 2 page stable map covering system context, runtime flows, package layers, and invariants (no line numbers or volatile symbols).
-- **`docs/operations.md`**: Day-2 upgrades, backups, and troubleshooting, graduating to `docs/runbooks/<service>.md` for multi-service ops.
+- **`docs/operations.md` (or `docs/runbooks/<service>.md`)**: Day-2 upgrades, cutovers, backups, and troubleshooting per [adr-rfc](adr-rfc.md) / [runbook-postmortem](runbook-postmortem.md).
 - **`docs/decisions/NNNN-<slug>.md`**: Immutable ADRs per [adr-rfc](adr-rfc.md).
+- **`docs/vision.md` / `docs/product.md`**: Product strategy or market context that belongs outside code.
 
 ### Architecture doc diagrams
 
-Use C4 as a zoom-level mental model (never Mermaid experimental `C4Context` syntax) and cap `docs/architecture.md` at 3 plain Mermaid diagrams per [mermaid](../../diagrams-as-code/references/mermaid.md):
+Prefer generated `claims/diagrams/` from `go-claims` or `pytest-claims` over hand-authored `docs/architecture.md`. Only when a multi-service or infra repo earns a separate `docs/architecture.md`, use C4 as a zoom-level mental model (never Mermaid experimental `C4Context` syntax) and cap it at 3 plain Mermaid diagrams per [mermaid](../../diagrams-as-code/references/mermaid.md):
 
 | View               | Role          | Diagram type                    | When to include                                                              |
 | :----------------- | :------------ | :------------------------------ | :--------------------------------------------------------------------------- |
@@ -84,9 +87,7 @@ Use C4 as a zoom-level mental model (never Mermaid experimental `C4Context` synt
 | **Runtime flows**  | Dynamic view  | `sequenceDiagram` / `flowchart` | Always: 1 to 2 core request, pipeline, or protocol paths with failure tiers  |
 | **Package layers** | C3 Components | `flowchart TB`                  | Single binaries or layered services, drift-checked from real package imports |
 
-- **Pair maps with `claims/`**: Follow each diagram with a compact table mapping components and boundaries to `claims/*.md` modules and `claims/CONTEXT.md` budgets so `lychee --offline` guards links and specs stay single-owner.
-- **Separate intent from structure**: Keep C1, C2, and runtime flows hand-authored and abstract, while drift-checking C3 package maps from real imports per [Go testing](../../go/references/testing.md#architecture-and-layer-tests).
-- **Validate Mermaid locally**: Run the workstation `mermaid render --format svg --warnings` check when editing diagrams instead of adding Node to pure Go or Python CI.
+- **Pair with `claims/` and validate locally**: Map components to `claims/*.md` modules and run `mermaid render --format svg --warnings` locally instead of adding Node to Go or Python CI.
 
 ## AGENTS.md guidance
 
@@ -100,13 +101,16 @@ Split global persona (personal defaults), project `AGENTS.md` (repo invariants),
 
 ### Project `AGENTS.md`
 
-Keep one shared `AGENTS.md` at 50 lines max within the local token budget in [daily-workflows](../../workstation/references/daily-workflows.md#context-budgets), never duplicated into host files or referencing workstation-only `dot` commands:
+Keep one shared `AGENTS.md` at 50 lines max within the local token budget in [daily-workflows](../../workstation/references/daily-workflows.md#context-budgets), never duplicated into host files or referencing workstation-only `dot` commands.
+
+Keep principles high-level (always), stay concrete on commands, layout, and optional infra, and push technical contracts into executable claims (`go-claims` for Go, `pytest-claims` for Python) and `claims/CONTEXT.md`:
 
 1. **Intro (2 sentences)**: Two single-sentence paragraphs stating what the project does and its vision or scope boundary.
-1. **`## Principles`**: Use flat bold-led bullets for durable architecture, UX, safety, and authority invariants (optional `###` only under 50 lines, no versions or symbols), referencing tenet trade-offs per [balancing](../../subagent/references/balancing.md).
-1. **`## Commands`**: Verified safe local `mise` tasks and focused test commands, using a 1-line pre-release checklist on standard Go, GoReleaser, or PyPI repos and routing only bespoke multi-step deploys or releases to `.agents/skills/`.
-1. **`## Layout`**: Route directories, test and privacy boundaries, `README.md`, `SECURITY.md`, `docs/`, `docs/decisions/`, `claims/`, and `.agents/skills/` (group more than 8 repo skills under one collection skill).
-1. **`## Gotchas` (optional)**: Add after `## Layout` only for sharp repo-specific footguns that do not fit as principles, and delete copied global rules or dead tasks.
+1. **`## Principles`**: Always keep flat bold-led bullets at principle level for durable product, architecture, UX, safety, and authority stances (optional `###` only under 50 lines, with no versions, symbols, env vars, infra paths, or test-enforced mechanics), pushing technical contracts into `claims/` and referencing tenet trade-offs per [balancing](../../subagent/references/balancing.md).
+1. **`## Commands`**: Stay concrete with verified safe local `mise` tasks, exact focused test commands, and a 1-line pre-release checklist on standard Go, GoReleaser, or PyPI repos, routing only bespoke multi-step deploys or releases to `.agents/skills/`.
+1. **`## Layout`**: Stay concrete on entry points, directories, ownership, and test or privacy boundaries, pointing readers first to `claims/` (`go-claims` or `pytest-claims`), `README.md`, `SECURITY.md`, `docs/`, `docs/decisions/`, and `.agents/skills/` (group more than 8 repo skills under one collection skill).
+1. **`## Infra` (optional)**: Add at the bottom when a repo owns cloud or deployment infrastructure, holding concrete technical items (owned stack, remote state, cross-repo boundaries, and deploy or cutover skill links) without polluting `## Principles`.
+1. **`## Gotchas` (optional)**: Add at the bottom only for sharp repo-specific footguns that do not fit as principles, and delete copied global rules or dead tasks.
 
 ## Gotchas
 

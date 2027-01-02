@@ -1,0 +1,9 @@
+# Docs: https://vale.sh/docs/topics/styles/
+# Soft warning: keep README paragraphs to one rendered line on GitHub (~100 visible chars).
+extends: existence
+message: "Keep README paragraphs to 1 line on GitHub (~100 visible chars)."
+level: warning
+scope: paragraph
+nonword: true
+raw:
+  - "(?s)^.{101,}$"

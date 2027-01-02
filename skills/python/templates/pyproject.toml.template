@@ -47,6 +47,7 @@ docstring-code-format = true
 
 [tool.ruff.lint]
 # Inherit Ruff curated defaults and layer durable typing, safety, and maintainability rules.
+# Keep PLR0913 off because idiomatic keyword-only Python APIs trigger false positives.
 extend-select = [
   "A",
   "ANN",
@@ -57,6 +58,8 @@ extend-select = [
   # Add "D100"-"D103" on published libraries if full docstring coverage is desired.
   "DTZ",
   "E",
+  "ERA",
+  "FBT",
   "G",
   "LOG",
   "N",
@@ -64,6 +67,9 @@ extend-select = [
   "PGH",
   "PLC0415", # Python 3.15+ uses lazy import, drop on older runtimes
   "PLE",
+  "PLR0911",
+  "PLR0912",
+  "PLR0915",
   "PLW0603",
   "PLW1641",
   "PLW2901",
@@ -74,7 +80,9 @@ extend-select = [
   "RUF",
   "S",
   "SIM",
+  "SLF",
   "SLOT",
+  "T20",
   "TID",
   "TRY400",
   "UP042",
@@ -98,8 +106,12 @@ max-complexity = 10
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = [
   "C901", # allow larger test matrices and scenario helpers
+  "FBT", # parametrize flags often use positional booleans
+  "PLC0415", # allow focused local imports inside test functions
+  "PLR0915", # allow longer end-to-end integration tests
   "S101", # assert statements in test assertions
   "S607", # executable names without absolute paths in test subprocess calls
+  "SLF001", # allow unit tests to exercise private helpers directly
 ]
 "**/tests/**/test_*.py" = [
   "ANN", # keep shared helper modules typed while relaxing annotations in test functions
@@ -113,19 +125,17 @@ respect-type-ignore-comments = false # require explicit `ty: ignore[<rule>]` and
 return-type-inference = "always"
 
 [tool.ty.rules]
-# Keep ty's default error set and promote only high-signal, low-noise checks.
-blanket-ignore-comment = "error"
-division-by-zero = "error"
-invalid-ignore-comment = "error"
-non-exhaustive-match = "error"
-unknown-rule-in-ignore-comment = "error"
-unused-coroutine = "error"
-unused-ignore-comment = "error"
+# Enable all ty rules, opting out only of noisy gradual-typing checks.
+all = "error"
+redundant-condition-strict = "ignore" # allow defensive checks on narrowed or gradual types
+truthiness-test-of-none-union = "ignore" # allow idiomatic truthiness checks on str | None
 
 [tool.pytest]
 testpaths = ["tests"]
 # Offline by default, short tracebacks, and -ra to expose hidden skips.
 addopts = ["-ra", "--tb=short", "--allow-hosts=127.0.0.1,::1", "--allow-unix-socket"]
+# Uncomment when using pytest-claims to keep acceptance claims free of monkeypatch.
+# claims_forbid_fixtures = ["monkeypatch"]
 empty_parameter_set_mark = "fail_at_collect"
 filterwarnings = ["error"]
 strict = true

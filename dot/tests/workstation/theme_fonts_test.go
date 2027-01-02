@@ -1,6 +1,7 @@
 package workstation_test
 
 import (
+	"encoding/json/v2"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -8,7 +9,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/pelletier/go-toml/v2"
+
+	"github.com/fmind/dot/dot/internal/fsx"
 	"github.com/fmind/dot/dot/internal/testkit"
 )
 
@@ -24,6 +30,101 @@ func TestThemeSymlinksAreStaticRelative(t *testing.T) {
 	if refs := collectSkillThemeRefs(t, root); len(refs) == 0 {
 		t.Fatal("expected theme references under skills/")
 	}
+}
+
+func TestThemeAssetsAndInlineBlocksMatchCLI(t *testing.T) {
+	t.Parallel()
+	root := testkit.RepoRoot(t)
+	themeBin := testkit.RequireNativeBinary(t, "theme")
+
+	// 1. DESIGN.md, every static theme symlink target, dotfile ref, and skill ref exist in the pinned theme CLI.
+	listRes := testkit.Run(t, testkit.RunOpts{Timeout: 30 * time.Second}, themeBin, "list", "--json")
+	if listRes.ExitCode != 0 {
+		t.Fatalf("theme list --json failed (%d):\n%s\n%s", listRes.ExitCode, listRes.Stdout, listRes.Stderr)
+	}
+	var listed struct {
+		Assets []struct {
+			Path string `json:"path"`
+		} `json:"assets"`
+	}
+	if err := json.Unmarshal([]byte(listRes.Stdout), &listed); err != nil {
+		t.Fatalf("parse theme list --json: %v", err)
+	}
+	assetSet := make(map[string]bool, len(listed.Assets))
+	dirSet := make(map[string]bool)
+	for _, a := range listed.Assets {
+		assetSet[a.Path] = true
+		for dir := filepath.ToSlash(filepath.Dir(filepath.FromSlash(a.Path))); dir != "." && dir != "/"; dir = filepath.ToSlash(filepath.Dir(filepath.FromSlash(dir))) {
+			dirSet[dir] = true
+		}
+	}
+	hasAssetOrDir := func(rel string) bool {
+		return assetSet[rel] || dirSet[rel]
+	}
+
+	if !hasAssetOrDir("DESIGN.md") {
+		t.Error("DESIGN.md missing from pinned theme CLI")
+	}
+	for _, rel := range collectThemeSymlinkTargets(t, root) {
+		if !hasAssetOrDir(rel) {
+			t.Errorf("theme symlink target missing from pinned theme CLI: %s", rel)
+		}
+	}
+	for _, rel := range collectDotfileThemeRefs(t, root) {
+		if !hasAssetOrDir(rel) {
+			t.Errorf("dotfile theme reference missing from pinned theme CLI: %s", rel)
+		}
+	}
+	for _, rel := range collectSkillThemeRefs(t, root) {
+		if !hasAssetOrDir(rel) {
+			t.Errorf("skill theme reference missing from pinned theme CLI: %s", rel)
+		}
+	}
+
+	// 2. Inline ripgrep color flags match pinned themes/ripgrep/fmind.ripgreprc offline.
+	rgRes := testkit.Run(t, testkit.RunOpts{Timeout: 30 * time.Second}, themeBin, "show", "themes/ripgrep/fmind.ripgreprc")
+	if rgRes.ExitCode != 0 {
+		t.Fatalf("theme show ripgrep failed (%d): %s", rgRes.ExitCode, rgRes.Stderr)
+	}
+	localRgBytes, err := fsx.ReadRootFile(root, "dot_config/ripgrep/config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(ripgrepColors(rgRes.Stdout), ripgrepColors(string(localRgBytes))); diff != "" {
+		t.Errorf("dot_config/ripgrep/config colors differ from pinned theme CLI (-upstream +local):\n%s", diff)
+	}
+
+	// 3. Inline starship palette blocks match pinned themes/starship/fmind.toml offline.
+	starRes := testkit.Run(t, testkit.RunOpts{Timeout: 30 * time.Second}, themeBin, "show", "themes/starship/fmind.toml")
+	if starRes.ExitCode != 0 {
+		t.Fatalf("theme show starship failed (%d): %s", starRes.ExitCode, starRes.Stderr)
+	}
+	localStarBytes, err := fsx.ReadRootFile(root, "dot_config/starship.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var upStar, localStar map[string]any
+	if err := toml.Unmarshal([]byte(starRes.Stdout), &upStar); err != nil {
+		t.Fatalf("parse upstream starship theme: %v", err)
+	}
+	if err := toml.Unmarshal(localStarBytes, &localStar); err != nil {
+		t.Fatalf("parse dot_config/starship.toml: %v", err)
+	}
+	for _, key := range []string{"palette", "palettes"} {
+		if diff := cmp.Diff(upStar[key], localStar[key]); diff != "" {
+			t.Errorf("dot_config/starship.toml %s differs from pinned theme CLI (-upstream +local):\n%s", key, diff)
+		}
+	}
+}
+
+func ripgrepColors(text string) []string {
+	var colors []string
+	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		if strings.HasPrefix(line, "--colors=") {
+			colors = append(colors, line)
+		}
+	}
+	return colors
 }
 
 func TestThemeCollectorsWalkRepoNamedDot(t *testing.T) {
@@ -139,7 +240,7 @@ func collectDotfileThemeRefs(tb testing.TB, root string) []string {
 
 func collectSkillThemeRefs(tb testing.TB, root string) []string {
 	tb.Helper()
-	refRe := regexp.MustCompile(`~/\.agents/themes/(?:\{([^}]+)\}|([\w-]+))/([\w.-]+\.\w+)`)
+	refRe := regexp.MustCompile(`(?:(?:~|\$HOME)/\.agents/)?themes/(?:\{([^}]+)\}|([\w-]+))/([\w.-]+\.\w+)`)
 	var refs []string
 	err := filepath.WalkDir(filepath.Join(root, "skills"), func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

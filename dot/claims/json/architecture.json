@@ -1,0 +1,129 @@
+{
+  "claims": [
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": [
+            {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "discover: CLI"
+                },
+                {
+                  "status": "passed",
+                  "title": "accept: prints version cleanly"
+                },
+                {
+                  "status": "passed",
+                  "title": "reject: unknown command exits with usage code 2"
+                }
+              ],
+              "status": "passed",
+              "title": "boundary: CLI"
+            },
+            {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "accept: resolves top-level Git root for valid repository"
+                },
+                {
+                  "status": "passed",
+                  "title": "reject: rejects non-repository directory"
+                }
+              ],
+              "status": "passed",
+              "title": "boundary: Git"
+            },
+            {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "accept: falls back to built-in defaults when implicit config is absent"
+                },
+                {
+                  "status": "passed",
+                  "title": "reject: fails closed when explicit config path is missing"
+                }
+              ],
+              "status": "passed",
+              "title": "boundary: Config Store"
+            },
+            {
+              "children": [
+                {
+                  "status": "passed",
+                  "title": "accept: lists installed harness trust stores without mutating files"
+                }
+              ],
+              "status": "passed",
+              "title": "boundary: Harness Stores"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "ARCH-BOUNDARIES",
+      "id_explicit": true,
+      "qualname": "TestArchSystemBoundaries",
+      "section": null,
+      "source": {
+        "path": "tests/claims/claim_architecture_test.go"
+      },
+      "status": "implemented",
+      "summary": "Every inbound, outbound, and storage boundary of `dot` is proved with live accept and reject rules inside isolated temporary homes and Git repositories.",
+      "tags": [
+        "architecture",
+        "cli",
+        "storage"
+      ],
+      "title": "CLI, Git, config, and harness boundaries enforce contracts"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "packages: Package Architecture"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "ARCH-LAYERS",
+      "id_explicit": true,
+      "qualname": "TestArchPackageLayers",
+      "section": null,
+      "source": {
+        "path": "tests/claims/claim_architecture_test.go"
+      },
+      "status": "implemented",
+      "summary": "All production packages flow strictly downward from `cmd/dot` and `cmd/dot-ops` to `internal/errs` and `internal/fsx`, keeping entrypoints free of `internal/testkit` and foundational packages free of external dependencies.",
+      "tags": [
+        "architecture"
+      ],
+      "title": "Packages follow a strict one-way layer DAG"
+    }
+  ],
+  "counts": {
+    "broken": 0,
+    "implemented": 2,
+    "skipped": 0,
+    "todo": 0,
+    "total": 2
+  },
+  "description": "System I/O boundaries and strict one-way package layers for dot.",
+  "schema_version": 5,
+  "slug": "architecture",
+  "title": "Architecture"
+}

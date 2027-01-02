@@ -1,0 +1,54 @@
+{
+  "claims": [
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "accept: emits workstation scope with grouped checks"
+            },
+            {
+              "status": "passed",
+              "title": "accept: quiet mode omits pass and skip checks"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "DOC-HYGIENE",
+      "id_explicit": true,
+      "qualname": "TestDoctorContracts",
+      "requires": [
+        "CTX-BUDGET",
+        "TRUST-LIFECYCLE"
+      ],
+      "section": null,
+      "source": {
+        "path": "tests/claims/claim_doctor_test.go"
+      },
+      "status": "implemented",
+      "summary": "`dot doctor --json` inspects sync and agent health inside an isolated home with explicit `sync`/`agents` groups and condition descriptions, and `--quiet` filters passing or skipped checks without altering exit semantics.",
+      "tags": [
+        "cli",
+        "doctor"
+      ],
+      "title": "Doctor emits grouped read-only checks and honors quiet filtering"
+    }
+  ],
+  "counts": {
+    "broken": 0,
+    "implemented": 1,
+    "skipped": 0,
+    "todo": 0,
+    "total": 1
+  },
+  "description": "Read-only workstation health checks across sync, Git signing, agents, context, and trust.",
+  "schema_version": 5,
+  "slug": "doctor",
+  "title": "Doctor"
+}

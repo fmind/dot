@@ -58,5 +58,5 @@ jobs:
         run: go mod download
       - name: Run canonical gate
         run: mise run all
-      - name: Verify no changes
+      - name: Verify clean tree
         run: git status --short && status="$(git status --porcelain)" && [ -z "$status" ]

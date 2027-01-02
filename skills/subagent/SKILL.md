@@ -19,9 +19,9 @@ Pass active skill paths at invocation (Skill-as-Rubric), and arbitrate findings 
 
 ### 2. Preflight and invoke (`Tier 1`-`3`)
 
-- Run gates, tests, and renders first, bundling diffs, manifests, and root docs per [headless-review](references/headless-review.md).
+- Run gates, tests, and renders first, passing explicit `git diff` plus changed-file paths as primary targets per [headless-review](references/headless-review.md).
 - **Tier 1 (`1`)**: One matching role. **Tier 2 (`2`)**: `code` + `security`, `code` + `design`, or `human` + `factcheck`.
-- **Tier 3 (`3`-`4`)**: `code` + `security` + `design` (plus `project`) on sweeps and release gates.
+- **Tier 3 (`3`-`4`)**: `code` + `security` + `design` (plus `project`) strictly on release gates, major architecture shifts, or high-risk security boundaries (skip Tier 3 on routine alignment sweeps).
 - Host caps and `--model` overrides live in [authoring](references/authoring.md#host-permission-limits) and [headless-review](references/headless-review.md).
 
 ### 3. Triage and ratchet

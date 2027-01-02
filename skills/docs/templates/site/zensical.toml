@@ -19,7 +19,7 @@ nav = [
   # { "Guides" = ["guides/configuration.md"] },
   # { "Reference" = ["reference/cli.md"] },
 ]
-# Opt-in custom branding (copy ~/.agents/themes/zensical/fmind.css to docs/stylesheets/fmind.css):
+# Opt-in custom branding (theme sync --file themes/zensical/fmind.css=docs/stylesheets/fmind.css):
 # extra_css = ["stylesheets/fmind.css"]
 
 [project.theme]

@@ -74,7 +74,7 @@ cd <slug>
 uv = "uv run --locked"
 
 [tools]
-python = "latest"
+python = "3.15"
 uv = "latest"
 
 [tasks.all]

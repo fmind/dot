@@ -7,13 +7,7 @@ description: "Design calm, high-clarity websites: surface modes, copy firewall, 
 
 Design calm, luminous, high-clarity web interfaces inspired by Google Workspace and Material Design 3 ([M3](https://m3.material.io/)).
 
-Apply `~/.agents/DESIGN.md` for all colors, typography scales, weights, spacing, button hierarchy, elevation, and visual anti-patterns (or the customer's design system on client work, never mixing brands).
-
-## Layout & motion deltas
-
-- **Surface mode**: Choose marketing bands, a single workspace, or a two-pane workspace using `~/.agents/DESIGN.md` widths, radii, and stepped tonal surfaces.
-- **Readability**: Keep display leading `1.12` to `1.2` with tracking `-0.02em` to `-0.03em`, body leading `1.55` to `1.65`, `45` to `70ch`, and `text-wrap: balance`.
-- **Motion**: Animate interactive state shifts with `150` to `250ms cubic-bezier(0.2, 0, 0, 1)` and honor `prefers-reduced-motion: reduce`.
+Apply `~/.agents/DESIGN.md` for all colors, typography, readability (`45-70ch`, `text-wrap: balance`), spacing, surface modes, elevation, motion (`prefers-reduced-motion`), voice, button hierarchy, and visual anti-patterns (or the customer's design system on client work, never mixing brands).
 
 ## Prompt-to-copy firewall
 

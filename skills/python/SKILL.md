@@ -15,6 +15,7 @@ Prefer stdlib first, and add proven libraries when earned.
 - **Personal `fmind` default**: Default personal `fmind` CLIs and APIs to [go](../go/SKILL.md) per [github/bootstrap](../github/references/bootstrap.md#stack-defaults--scale-compass).
 - **Routine work**: Skip loading guides for small bugfixes or plain stdlib edits while honoring defaults below.
 - **Latest Python default**: Target the latest stable Python release on greenfield repos (adapting only when a customer pins an older runtime).
+- **Code-first docs and specs**: Put API docs in PEP 257 docstrings with strict type hints (`python -m pydoc <pkg>`) and behavioral specs in `tests/claims/` via `pytest-claims` instead of sidecar docs sites.
 - **Domain defaults**: Use [mlops](../mlops/SKILL.md) for Polars/ML/notebooks, [argparse](references/argparse.md) for CLIs, [script](references/script.md) for PEP 723 tools, and [fastapi](references/fastapi.md) plus Granian for APIs.
 
 ## Task guides

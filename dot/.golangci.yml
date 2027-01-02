@@ -136,6 +136,8 @@ linters:
         - rangeValCopy
         - regexpSimplify
         - unnamedResult
+    # Default basic rules cover pkg-doc, single-pkg-doc, start-with-name, and deprecated.
+    # Keep require-doc off here because revive owns exported/package-comments outside internal/.
     godoclint:
       enable:
         - no-unused-link
@@ -188,6 +190,9 @@ linters:
     nolintlint:
       require-explanation: true
       require-specific: true
+    paralleltest:
+      # Require t.Parallel() on top-level tests while allowing subtests inside t.Setenv/t.Chdir parents.
+      ignore-missing-subtests: true
     recvcheck:
       # Align with revive marshal-receiver, which requires value receivers on Marshal* methods.
       exclusions:

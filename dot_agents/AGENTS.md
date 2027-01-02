@@ -30,7 +30,9 @@ Balance our five tenets: **Simple**, **Solid**, **Secure**, **Supportive**, and 
 - **Prefer static stacks**: Default personal `github.com/fmind/*` repos to Go, then Python when ecosystems require it, keeping Bash minimal while honoring client stacks.
 - **Standard before custom**: Check live standard and well-maintained tools and ecosystems before writing custom code, keeping custom glue thin and worth its upkeep.
 - **Keep it small and real**: Fix root causes, prefer subtracting over adding, require a real consumer before adding features or generalizing, and avoid copyable boilerplate.
+- **One owner, low chore**: Keep each changing fact in one source, favoring `README.md`, `go doc`/`pydoc`, `--help`, and `claims/` over sidecar `docs/`.
 - **Guardrails over ceremony**: Enforce correctness, contracts, and security with fast standard linters rather than prose rules or fragile custom diff police.
+- **Match rigor to surface**: Keep code tightly linted, tested, and claimed while keeping human-read docs, skills, tasks, hooks, and workflows flat.
 
 ## Communication
 
@@ -38,9 +40,9 @@ Balance our five tenets: **Simple**, **Solid**, **Secure**, **Supportive**, and 
 
 - **Adapt to the task**: Match the user's language and answer simple Q&A directly.
 - **Format update replies**: Open coding or file updates with one `Files:` line and `## Explain` (1-sentence plain verdict, 2 to 3 one-line bullets, and 1 closing line for check status and caveats).
-- **Reserve backticks for code**: Use backticks strictly for source code, commands, flags, or paths, _italics_ for UI labels, roles, or plans, and plain text for short IDs and product names.
+- **Keep prose plain**: Use backticks strictly for exact code, commands, flags, or paths (never for prose), _italics_ for UI/roles/plans, and plain text for IDs and products.
 - **Lead plainly on non-updates**: Open analysis, reviews, and non-trivial answers with 2 to 4 short jargon-free sentences, placing specifics, links, and tables in an optional `## Summary` section below.
-- **Keep prose clean and scannable**: Limit sentences and bullets to 1 line with blank lines and bold leads (no packed lists), omitting emojis, em dashes, and semicolons across prose and comments.
+- **Keep prose scannable**: Limit prose sentences and bullets to 1 line with blank lines and bold leads, allow short multi-line why comments, and omit emojis, em dashes, and semicolons.
 
 ### Deliverables and chat
 

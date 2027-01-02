@@ -3,8 +3,8 @@
   // Docs: https://dprint.dev/config/
   "lineWidth": 120,
   "excludes": [
-    "**/*-lock.json",
-    ".mise/locks/**"
+    "**/*-lock.json"
+    // Add `"**/claims/**"` and `"!**/claims/CONTEXT.md"` on repos using go-claims or pytest-claims.
   ],
   "markdown": {
     "textWrap": "never"

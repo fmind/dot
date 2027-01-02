@@ -36,7 +36,9 @@ jobs:
         id: setup
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
-          version: "2026.12.15"
+          # Rely on SHA-pinned action, 2d cooldown, and locked provenance without cache
+          # instead of a manual mise version pin that drifts across repos.
+          min_version: "2026.12.12"
           minimum_release_age: 2d
           install_args: --locked -- arbitre betterleaks go lychee shellcheck trivy
           cache: false

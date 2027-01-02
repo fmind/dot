@@ -1,0 +1,9 @@
+# Docs: https://vale.sh/docs/topics/styles/
+# Soft warning: keep README list items to one rendered line on GitHub (~92 visible chars).
+extends: existence
+message: "Keep README list items to 1 line on GitHub (~92 visible chars)."
+level: warning
+scope: list
+nonword: true
+raw:
+  - "(?s)^.{93,}$"

@@ -15,14 +15,13 @@ State-changing calls or load tests against non-local targets require explicit ap
 - **Explicit `xh` output**: Pass `--print=h` or `--print=hb` because piped `xh` omits headers.
 - **Check redirects**: Inspect `Location` before `--follow` because it can leak credentials cross-origin.
 - **Check pipe status**: Inspect `${PIPESTATUS[0]}` or `$pipestatus[1]` when piping to `head`.
-- **Repeatable suites (`hurl`)**: Lock `hurl` in project `mise.toml` (`mise lock && mise install`), validate via `hurlfmt --check`, and bound with `--max-time`.
-- **`hurl` secrets**: Pass secrets via `HURL_SECRET_<name>`, never `--variable`.
-- **Multi-hop deadlines**: `xh`'s `--timeout` covers one request, while `hurl` uses `--max-time` (never `--location-trusted`).
+- **Repeatable suites (`hurl`)**: Prefer `.hurl` over custom Go or Python probe CLIs, locking `hurl` in `mise.toml`, checking via `hurlfmt --check --`, and bounding with `--connect-timeout 5 --max-time 10` (both default to 300 s, never `--location-trusted`).
+- **`hurl` secrets & JSONPath**: Pass secrets via `HURL_SECRET_<name>` (never `--variable`), and double-escape regex backslashes (`\\\\s`) inside quoted JSONPath `match()` filters.
 
 ```bash
 xh --ignore-stdin --ignore-netrc --timeout 10 --print=h HEAD http://127.0.0.1:8080/health
 xh --ignore-stdin --ignore-netrc --timeout 10 --print=hb GET https://example.com/api Range:bytes=0-65535 | head -c 65536
-printf 'GET http://127.0.0.1:8080/health\nHTTP 200\n[Asserts]\njsonpath "$.status" == "ok"\n' | hurl --test --max-time 10
+printf 'GET http://127.0.0.1:8080/health\nHTTP 200\n[Asserts]\njsonpath "$.status" == "ok"\n' | hurl --test --connect-timeout 5 --max-time 10
 ```
 
 ## Benchmarking (`hyperfine` and `oha`)

@@ -41,6 +41,8 @@ gh skill install <local-dir> <name> --from-local
 
 Pin project-scoped skills from official or audited repositories only when a project needs depth beyond the global catalog, still vetting every commit per steps 1 to 3.
 
+- **First-party product skills**: Keep `fmind/dot`'s `skills/` focused on cross-cutting workflows. Ship `fmind/theme`'s `skills/theme/SKILL.md` through its pinned chezmoi tarball, and install other first-party product skills (`fmind/go-claims`, `fmind/pytest-claims`, `fmind/supagents`, `fmind/brain-framework`, `fmind/cli`) on demand via `gh skill install` instead of copying them into `fmind/dot`.
+
 - **`google/skills`** ([github.com/google/skills](https://github.com/google/skills), Apache-2.0): Product-specific GCP, BigQuery, Cloud Armor, SecOps, Gemini, and ADK recipes beyond global [gcloud](../../gcloud/SKILL.md) and [agent-frameworks](../../agent-frameworks/SKILL.md).
 - **`cloudflare/security-audit-skill`** ([github.com/cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill), MIT): Multi-agent codebase audit harness (`advise.cjs`, coverage ledgers, finding validators) for full security engagements beyond lightweight [deep-audit](../../code-security/references/deep-audit.md).
 - **`anthropics/skills`** ([github.com/anthropics/skills](https://github.com/anthropics/skills), Apache-2.0): Local binary document skills (`pdf`, `docx`, `pptx`, `xlsx`) only on repos needing offline Office or PDF editing outside [gws](../../gws/SKILL.md) and [write](../../write/SKILL.md).

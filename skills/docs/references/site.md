@@ -5,7 +5,7 @@ description: "Build Zensical docs and Python API sites and deploy GitHub Pages."
 
 # Documentation Sites
 
-Opt-in Zensical setup after the [3-stage ladder](../SKILL.md#routing) earns a hosted site, Python `mkdocstrings` API docs, or standalone docs ([supported plugins](https://zensical.org/docs/compatibility/mkdocs/plugins/)).
+Opt-in Zensical setup after the [code-first routing](../SKILL.md#routing) earns a hosted site, Python `mkdocstrings` API docs, or standalone docs ([supported plugins](https://zensical.org/docs/compatibility/mkdocs/plugins/)).
 
 ## Workflow
 
@@ -44,4 +44,4 @@ uv run --locked zensical serve -a 127.0.0.1:${PORT:-8000}
 - **Copy action**: `content.action.copy` renders only on pages matched by `llmstxt.sections`.
 - **Fonts and custom JS**: Override `--md-text-font` or `--md-code-font` (never `font-family`) and wrap custom JS re-init in `document$.subscribe(...)`.
 - **Exec plugin**: Enable `markdown-exec` only on trusted repos.
-- **Branding**: [zensical.toml](../templates/site/zensical.toml) pairs cleanly with optional `~/.agents/themes/zensical/fmind.css` (swap fonts and palette for client sites).
+- **Branding**: [zensical.toml](../templates/site/zensical.toml) pairs cleanly with optional `themes/zensical/fmind.css` synced via `theme sync` and gated by `theme check` (swap fonts and palette for client sites).

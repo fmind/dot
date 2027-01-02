@@ -55,9 +55,9 @@ mermaid font-table path/to/font.woff2 > font-table.json
 ### 5. Zensical and themed exports
 
 - **Zensical baseline**: Mirror bundled Mermaid assets per [zensical.toml](../../docs/templates/site/zensical.toml) and check `slate` contrast on overrides.
-- **Dark mode and previews**: `~/.agents/themes/zensical/fmind.css` themes classic types, so keep diagrams compact and scope `zensical.extensions.preview` off Mermaid.
+- **Dark mode and previews**: `themes/zensical/fmind.css` (synced via `theme sync`) themes classic types, so keep diagrams compact and scope `zensical.extensions.preview` off Mermaid.
 - **Unsupported types**: Pre-render diagram types unsupported by the target viewer via `<picture>` or a light card instead.
-- **Themed exports**: Merge `~/.agents/themes/mermaid/fmind.json` into YAML `config:` frontmatter or `mermaid.initialize()` (avoid `mmdc`, `look`, and global `layout: dagre`) and load `~/.agents/themes/mermaid/fmind.css` as host-page CSS.
+- **Themed exports**: Merge `themes/mermaid/fmind.json` (`theme show themes/mermaid/fmind.json`) into YAML `config:` frontmatter or `mermaid.initialize()` (avoid `mmdc`, `look`, and global `layout: dagre`) and load `themes/mermaid/fmind.css` as host-page CSS.
 - **Font tables**: Check `mermaid --help` before writing a JS wrapper for `fontTables` if standalone custom-font SVGs clip labels.
 
 ## Gotchas

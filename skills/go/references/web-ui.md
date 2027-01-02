@@ -10,7 +10,7 @@ Build server-rendered HTML apps as one static Go binary using `templ`, vendored 
 ## Stack & layout
 
 - **Templates (`a-h/templ`)**: Pin `"aqua:a-h/templ"` in `mise.toml` and add `github.com/a-h/templ` to `go.mod`.
-- **Styling (Tailwind)**: Follow [web-frontend/tailwind](../../web-frontend/references/tailwind.md) for standalone `tailwindcss`, `@source`, and `~/.agents/themes/tailwind/fmind.css`.
+- **Styling (Tailwind)**: Follow [web-frontend/tailwind](../../web-frontend/references/tailwind.md) for standalone `tailwindcss`, `@source`, and `themes/tailwind/fmind.css` synced via `theme sync`.
 - **Vendored HTMX**: Download and commit pinned HTMX under `static/vendor/htmx.min.js`, serving via `//go:embed static` with SHA-256 `?v=<hash>` cache busting.
 - **Native HTML before JS**: Prefer `<dialog>`, Popover API, `<details>`, and CSS transitions.
 - **Asset layout**: Keep authored CSS in `assets/` and compiled/vendored output in `static/`.

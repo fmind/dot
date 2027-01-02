@@ -1,18 +1,20 @@
 # :schema https://mise.jdx.dev/schema/mise.json
 # Docs: https://mise.jdx.dev/configuration.html
 
-# Keep equal to install.sh and .github/workflows/ci.yml (enforced by TestMiseMinVersionSync). Raise only for required features or CVEs.
+# Keep equal to install.sh and .github/workflows/{ci,security}.yml (enforced by TestMiseMinVersionSync).
+# Raise only for required features or CVEs.
 min_version = "2026.12.12"
 
 [settings]
-# Signature and provenance verification keep mise defaults here and in the workstation config.
 # asdf plugins lack lockfile checksums.
 disable_backends = ["asdf"]
 locked_require_checksum = true
+locked_verify_provenance = true
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
+# 48h supply-chain cooldown for third-party tools, exempting first-party fmind releases.
 minimum_release_age = "2d"
-minimum_release_age_excludes = ["github:fmind/supagents"]
+minimum_release_age_excludes = ["github:fmind/supagents", "github:fmind/theme"]
 # Hide command echoes while keeping task output, failure diagnostics, and task-name prefixes.
 # MISE_TASK_QUIET=false restores mise's execution messages for debugging.
 task.quiet = true
@@ -35,7 +37,8 @@ GOTOOLCHAIN = "local"
 # Avoid transient .pyc files racing parallel chezmoi source traversal.
 PYTHONDONTWRITEBYTECODE = "1"
 
-# Use "latest" with mise.lock + locked = true so `mise run upgrade` bumps the repo tool suite cleanly. Project starters pin explicit versions.
+# Use "latest" with mise.lock + locked = true so `mise run upgrade` bumps the repo tool suite cleanly.
+# Project starters pin explicit versions where needed.
 [tools]
 arbitre = "latest"
 betterleaks = "latest"
@@ -43,6 +46,7 @@ chezmoi = "latest"
 dprint = "latest"
 fish = "latest"
 "github:fmind/supagents" = "latest"
+"github:fmind/theme" = "latest"
 go = "1.27"
 golangci-lint = "latest"
 goreleaser = "latest"
@@ -117,19 +121,19 @@ output = "summary"
 run = [
   "arbitre",
   "dprint check",
+  "find dot_config/fish -name '*.fish' -print0 | xargs -0 -n1 fish --no-config --no-execute --",
   "lefthook validate",
-  "ruff check .",
-  "ruff format --check .",
-  "stylua --check dot_config/nvim",
-  "ty check",
-  "typos",
   "{{vars.repo_mise}} lock --check",
   "{{vars.repo_mise}} tasks validate",
-  "shfmt -f . | xargs shellcheck --format=gcc --rcfile dot_config/shellcheckrc --",
+  "ruff check .",
+  "ruff format --check .",
   "shellcheck --format=gcc --rcfile dot_config/shellcheckrc --shell=bash dot_bashrc",
   "shellcheck --format=gcc --rcfile dot_config/shellcheckrc --shell=sh dot_profile dot_zprofile dot_zshrc",
   "shfmt -d -i 2 -s . dot_bashrc dot_profile dot_zprofile dot_zshrc",
-  "find dot_config/fish -name '*.fish' -print0 | xargs -0 -n1 fish --no-config --no-execute --",
+  "shfmt -f . | xargs shellcheck --format=gcc --rcfile dot_config/shellcheckrc --",
+  "stylua --check dot_config/nvim",
+  "ty check",
+  "typos",
   "zellij -c dot_config/zellij/config.kdl setup --check >/dev/null",
 ]
 
@@ -143,6 +147,14 @@ run = [
   "betterleaks fs . --redact=100 --no-banner",
   "go -C dot run ./cmd/dot privacy -q ..",
 ]
+
+[tasks.claims]
+description = "Regenerate living specs and diagrams under dot/claims/"
+depends = ["build"]
+dir = "{{config_root}}/dot"
+env.DOT_TEST_BINARY = "{{config_root}}/dot/dist/dot"
+env.TZ = "UTC"
+run = "go tool go-claims generate -race ./..."
 
 [tasks.clean]
 description = "Remove local build artifacts and caches"
@@ -229,12 +241,12 @@ run = [
 ]
 
 [tasks.test]
-description = "Run Go, workstation, and skill tests with race detector and coverage"
+description = "Run Go, workstation, skill, and claim tests with race detector and coverage"
 depends = ["build"]
 dir = "{{config_root}}/dot"
 env.DOT_TEST_BINARY = "{{config_root}}/dot/dist/dot"
 env.TZ = "UTC"
-run = "go test -race -count=1 -shuffle=on -cover ./..."
+run = "go tool go-claims check -race ./... -- -shuffle=on -cover"
 
 [tasks.upgrade]
 description = "Bump mise locks, Go deps, Actions, dprint, and Neovim (network)"
@@ -242,6 +254,7 @@ run = [
   "MISE_LOCKED=0 {{vars.repo_mise}} lock --bump --yes",
   "{{vars.repo_mise}} --locked install -y",
   "{{vars.repo_mise}} exec -- go -C dot get -u ./...",
+  "{{vars.repo_mise}} exec -- go -C dot get -u tool",
   "{{vars.repo_mise}} exec -- go -C dot get -modfile=tools/govulncheck.mod -u tool",
   "{{vars.repo_mise}} exec -- go -C dot mod tidy",
   "{{vars.repo_mise}} exec -- go -C dot run ./cmd/dot-ops sync-global-lock --bump",

@@ -1,0 +1,582 @@
+{
+  "groups": [
+    {
+      "kinds": [
+        "packages"
+      ],
+      "packages": [
+        {
+          "direct_edges": [
+            {
+              "from": "cmd/dot",
+              "to": "internal/app"
+            },
+            {
+              "from": "cmd/dot",
+              "to": "internal/config"
+            },
+            {
+              "from": "cmd/dot",
+              "to": "internal/contextbudget"
+            },
+            {
+              "from": "cmd/dot",
+              "to": "internal/doctor"
+            },
+            {
+              "from": "cmd/dot",
+              "to": "internal/errs"
+            },
+            {
+              "from": "cmd/dot",
+              "to": "internal/privacy"
+            },
+            {
+              "from": "cmd/dot",
+              "to": "internal/repo"
+            },
+            {
+              "from": "cmd/dot",
+              "to": "internal/report"
+            },
+            {
+              "from": "cmd/dot",
+              "to": "internal/trust"
+            },
+            {
+              "from": "cmd/dot-ops",
+              "to": "internal/contextbudget"
+            },
+            {
+              "from": "cmd/dot-ops",
+              "to": "internal/fsx"
+            },
+            {
+              "from": "cmd/dot-ops",
+              "to": "internal/repoops"
+            },
+            {
+              "from": "cmd/dot-ops",
+              "to": "internal/runner"
+            },
+            {
+              "from": "internal/testkit",
+              "to": "internal/fsx"
+            },
+            {
+              "from": "internal/testkit",
+              "to": "internal/repoops"
+            },
+            {
+              "from": "internal/testkit",
+              "to": "internal/runner"
+            },
+            {
+              "from": "internal/doctor",
+              "to": "internal/app"
+            },
+            {
+              "from": "internal/doctor",
+              "to": "internal/contextbudget"
+            },
+            {
+              "from": "internal/doctor",
+              "to": "internal/errs"
+            },
+            {
+              "from": "internal/doctor",
+              "to": "internal/fsx"
+            },
+            {
+              "from": "internal/doctor",
+              "to": "internal/report"
+            },
+            {
+              "from": "internal/doctor",
+              "to": "internal/runner"
+            },
+            {
+              "from": "internal/doctor",
+              "to": "internal/trust"
+            },
+            {
+              "from": "internal/repoops",
+              "to": "internal/contextbudget"
+            },
+            {
+              "from": "internal/repoops",
+              "to": "internal/fsx"
+            },
+            {
+              "from": "internal/contextbudget",
+              "to": "internal/app"
+            },
+            {
+              "from": "internal/contextbudget",
+              "to": "internal/errs"
+            },
+            {
+              "from": "internal/contextbudget",
+              "to": "internal/fsx"
+            },
+            {
+              "from": "internal/contextbudget",
+              "to": "internal/report"
+            },
+            {
+              "from": "internal/privacy",
+              "to": "internal/app"
+            },
+            {
+              "from": "internal/privacy",
+              "to": "internal/config"
+            },
+            {
+              "from": "internal/privacy",
+              "to": "internal/errs"
+            },
+            {
+              "from": "internal/privacy",
+              "to": "internal/fsx"
+            },
+            {
+              "from": "internal/privacy",
+              "to": "internal/report"
+            },
+            {
+              "from": "internal/privacy",
+              "to": "internal/runner"
+            },
+            {
+              "from": "internal/trust",
+              "to": "internal/app"
+            },
+            {
+              "from": "internal/trust",
+              "to": "internal/errs"
+            },
+            {
+              "from": "internal/trust",
+              "to": "internal/fsx"
+            },
+            {
+              "from": "internal/trust",
+              "to": "internal/repo"
+            },
+            {
+              "from": "internal/trust",
+              "to": "internal/report"
+            },
+            {
+              "from": "internal/trust",
+              "to": "internal/runner"
+            },
+            {
+              "from": "internal/repo",
+              "to": "internal/app"
+            },
+            {
+              "from": "internal/repo",
+              "to": "internal/errs"
+            },
+            {
+              "from": "internal/repo",
+              "to": "internal/fsx"
+            },
+            {
+              "from": "internal/repo",
+              "to": "internal/report"
+            },
+            {
+              "from": "internal/repo",
+              "to": "internal/runner"
+            },
+            {
+              "from": "internal/app",
+              "to": "internal/config"
+            },
+            {
+              "from": "internal/app",
+              "to": "internal/errs"
+            },
+            {
+              "from": "internal/app",
+              "to": "internal/report"
+            },
+            {
+              "from": "internal/app",
+              "to": "internal/runner"
+            },
+            {
+              "from": "internal/config",
+              "to": "internal/fsx"
+            },
+            {
+              "from": "internal/config",
+              "to": "internal/report"
+            },
+            {
+              "from": "internal/report",
+              "to": "internal/fsx"
+            },
+            {
+              "from": "internal/runner",
+              "to": "internal/errs"
+            }
+          ],
+          "external_deps": [
+            {
+              "from": "cmd/dot",
+              "to": "github.com/urfave/cli/v3"
+            },
+            {
+              "from": "internal/testkit",
+              "to": "github.com/pelletier/go-toml/v2"
+            },
+            {
+              "from": "internal/testkit",
+              "to": "go.yaml.in/yaml/v4"
+            },
+            {
+              "from": "internal/testkit",
+              "to": "golang.org/x/sync/singleflight"
+            },
+            {
+              "from": "internal/doctor",
+              "to": "golang.org/x/sync/errgroup"
+            },
+            {
+              "from": "internal/contextbudget",
+              "to": "go.yaml.in/yaml/v4"
+            },
+            {
+              "from": "internal/contextbudget",
+              "to": "go.yaml.in/yaml/v4/plugin/aliasdata"
+            },
+            {
+              "from": "internal/contextbudget",
+              "to": "go.yaml.in/yaml/v4/plugin/loaderlimits"
+            },
+            {
+              "from": "internal/privacy",
+              "to": "golang.org/x/sync/errgroup"
+            },
+            {
+              "from": "internal/config",
+              "to": "go.yaml.in/yaml/v4"
+            },
+            {
+              "from": "internal/config",
+              "to": "go.yaml.in/yaml/v4/plugin/aliasdata"
+            },
+            {
+              "from": "internal/config",
+              "to": "go.yaml.in/yaml/v4/plugin/loaderlimits"
+            },
+            {
+              "from": "internal/report",
+              "to": "golang.org/x/term"
+            },
+            {
+              "from": "internal/runner",
+              "to": "golang.org/x/sync/errgroup"
+            }
+          ],
+          "packages": [
+            {
+              "description": "Command dot manages workstation privacy, repo sync, folder trust, and context budgets.",
+              "layer": 8,
+              "layer_name": "CLI Entrypoints",
+              "path": "cmd/dot"
+            },
+            {
+              "description": "Command dot-ops runs repository maintenance mutators for fmind/dot.",
+              "layer": 8,
+              "layer_name": "CLI Entrypoints",
+              "path": "cmd/dot-ops"
+            },
+            {
+              "description": "Package testkit provides isolated test binaries, fake runners, temp environments, and repo-root helpers.",
+              "layer": 7,
+              "layer_name": "Test Harness",
+              "path": "internal/testkit"
+            },
+            {
+              "description": "Package doctor runs read-only workstation sync, Git signing, and agent hygiene checks.",
+              "layer": 6,
+              "layer_name": "Orchestration",
+              "path": "internal/doctor"
+            },
+            {
+              "description": "Package repoops provides shared repository-maintenance helpers for dot-ops and offline contract tests.",
+              "layer": 6,
+              "layer_name": "Orchestration",
+              "path": "internal/repoops"
+            },
+            {
+              "description": "Package contextbudget measures startup token budgets and duplicate names for AGENTS.md, skills, and subagents.",
+              "layer": 5,
+              "layer_name": "Domains",
+              "path": "internal/contextbudget"
+            },
+            {
+              "description": "Package privacy scans files, staged Git blobs, and history for private identifiers and tokens.",
+              "layer": 5,
+              "layer_name": "Domains",
+              "path": "internal/privacy"
+            },
+            {
+              "description": "Package trust manages additive folder trust across Antigravity, Copilot, and Pi configurations.",
+              "layer": 5,
+              "layer_name": "Domains",
+              "path": "internal/trust"
+            },
+            {
+              "description": "Package repo discovers configured Git repositories and implements status and fast-forward pull.",
+              "layer": 4,
+              "layer_name": "Repositories",
+              "path": "internal/repo"
+            },
+            {
+              "description": "Package app holds shared CLI runtime state, streams, signal handling, and dot.yaml loading.",
+              "layer": 3,
+              "layer_name": "Runtime",
+              "path": "internal/app"
+            },
+            {
+              "description": "Package config loads, validates, and reports dot.yaml settings and built-in defaults.",
+              "layer": 2,
+              "layer_name": "Config",
+              "path": "internal/config"
+            },
+            {
+              "description": "Package report formats aligned tables, ANSI styling, deterministic JSON output, and sanitized text.",
+              "layer": 1,
+              "layer_name": "IO and Output",
+              "path": "internal/report"
+            },
+            {
+              "description": "Package runner executes bounded subprocesses with parallel fan-out and secret redaction.",
+              "layer": 1,
+              "layer_name": "IO and Output",
+              "path": "internal/runner"
+            },
+            {
+              "description": "Package errs defines typed CLI exit, usage, timeout, git, and coded error values.",
+              "layer": 0,
+              "layer_name": "Foundations",
+              "path": "internal/errs"
+            },
+            {
+              "description": "Package fsx provides symlink-safe file reads, atomic writes, and path helpers.",
+              "layer": 0,
+              "layer_name": "Foundations",
+              "path": "internal/fsx"
+            }
+          ],
+          "policies": [
+            "forbid deps cmd/dot -> internal/testkit",
+            "forbid deps cmd/dot-ops -> internal/testkit",
+            "forbid external in internal/errs",
+            "forbid external in internal/fsx",
+            "strict acyclic layers"
+          ],
+          "provenance": [
+            {
+              "claim_id": "ARCH-LAYERS",
+              "module_slug": "architecture",
+              "source": {
+                "path": "tests/claims/claim_architecture_test.go"
+              }
+            }
+          ],
+          "reduced_edges": [
+            {
+              "from": "cmd/dot",
+              "to": "internal/doctor"
+            },
+            {
+              "from": "cmd/dot",
+              "to": "internal/privacy"
+            },
+            {
+              "from": "cmd/dot-ops",
+              "to": "internal/repoops"
+            },
+            {
+              "from": "internal/testkit",
+              "to": "internal/repoops"
+            },
+            {
+              "from": "internal/doctor",
+              "to": "internal/contextbudget"
+            },
+            {
+              "from": "internal/doctor",
+              "to": "internal/trust"
+            },
+            {
+              "from": "internal/repoops",
+              "to": "internal/contextbudget"
+            },
+            {
+              "from": "internal/contextbudget",
+              "to": "internal/app"
+            },
+            {
+              "from": "internal/privacy",
+              "to": "internal/app"
+            },
+            {
+              "from": "internal/trust",
+              "to": "internal/repo"
+            },
+            {
+              "from": "internal/repo",
+              "to": "internal/app"
+            },
+            {
+              "from": "internal/app",
+              "to": "internal/config"
+            },
+            {
+              "from": "internal/app",
+              "to": "internal/runner"
+            },
+            {
+              "from": "internal/config",
+              "to": "internal/report"
+            },
+            {
+              "from": "internal/report",
+              "to": "internal/fsx"
+            },
+            {
+              "from": "internal/runner",
+              "to": "internal/errs"
+            }
+          ],
+          "title": "Package Architecture"
+        }
+      ],
+      "slug": "packages",
+      "title": "Packages"
+    },
+    {
+      "boundaries": [
+        {
+          "capabilities": [
+            "config",
+            "context",
+            "doctor",
+            "privacy",
+            "pull",
+            "status",
+            "trust"
+          ],
+          "kind": "inbound",
+          "name": "CLI",
+          "peer": "Developer / CI",
+          "provenance": [
+            {
+              "claim_id": "ARCH-BOUNDARIES",
+              "module_slug": "architecture",
+              "source": {
+                "path": "tests/claims/claim_architecture_test.go"
+              }
+            }
+          ],
+          "rules": [
+            {
+              "kind": "accept",
+              "label": "prints version cleanly"
+            },
+            {
+              "kind": "reject",
+              "label": "unknown command exits with usage code 2"
+            }
+          ],
+          "transport": "CLI"
+        },
+        {
+          "kind": "outbound",
+          "name": "Git",
+          "peer": "Local repositories",
+          "provenance": [
+            {
+              "claim_id": "ARCH-BOUNDARIES",
+              "module_slug": "architecture",
+              "source": {
+                "path": "tests/claims/claim_architecture_test.go"
+              }
+            }
+          ],
+          "rules": [
+            {
+              "kind": "accept",
+              "label": "resolves top-level Git root for valid repository"
+            },
+            {
+              "kind": "reject",
+              "label": "rejects non-repository directory"
+            }
+          ],
+          "transport": "subprocess"
+        },
+        {
+          "kind": "store",
+          "name": "Config Store",
+          "peer": "dot.yaml",
+          "provenance": [
+            {
+              "claim_id": "ARCH-BOUNDARIES",
+              "module_slug": "architecture",
+              "source": {
+                "path": "tests/claims/claim_architecture_test.go"
+              }
+            }
+          ],
+          "rules": [
+            {
+              "kind": "accept",
+              "label": "falls back to built-in defaults when implicit config is absent"
+            },
+            {
+              "kind": "reject",
+              "label": "fails closed when explicit config path is missing"
+            }
+          ],
+          "transport": "filesystem"
+        },
+        {
+          "kind": "store",
+          "name": "Harness Stores",
+          "peer": "agy / copilot / pi",
+          "provenance": [
+            {
+              "claim_id": "ARCH-BOUNDARIES",
+              "module_slug": "architecture",
+              "source": {
+                "path": "tests/claims/claim_architecture_test.go"
+              }
+            }
+          ],
+          "rules": [
+            {
+              "kind": "accept",
+              "label": "lists installed harness trust stores without mutating files"
+            }
+          ],
+          "transport": "filesystem"
+        }
+      ],
+      "kinds": [
+        "boundaries"
+      ],
+      "slug": "system",
+      "system": "dot",
+      "title": "System"
+    }
+  ],
+  "schema_version": 5
+}

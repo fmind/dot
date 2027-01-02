@@ -6,6 +6,8 @@
 
 -- File the browser was last opened on: <leader>cp closes the preview on that file and
 -- retargets it from any other, since the browser tab cannot follow buffer switches.
+-- Each start binds a fresh ephemeral port to avoid port 5500 collisions across Neovim
+-- instances and same-URL ETag/WebSocket collisions when dynamic_root is enabled.
 -- Deleting that buffer (:bd, <leader>bd) also closes the preview.
 local previewed
 local render_seq = 0
@@ -89,6 +91,31 @@ local function write_mermaid_html(html)
   return target, nil
 end
 
+local function is_listening()
+  local server = require("livepreview").serverObj
+  local handle = server and server.server
+  return handle ~= nil and handle:getsockname() ~= nil
+end
+
+local function pick_free_port(host)
+  local probe = vim.uv.new_tcp()
+  if not probe then
+    return nil, "failed to create TCP socket"
+  end
+  local bind_ok, bind_err = probe:bind(host, 0)
+  if bind_ok ~= 0 then
+    probe:close()
+    return nil, bind_err or "failed to bind ephemeral port"
+  end
+  local sock = probe:getsockname()
+  local port = sock and sock.port
+  probe:close()
+  if not port then
+    return nil, "failed to read ephemeral port"
+  end
+  return port, nil
+end
+
 local function close()
   render_seq = render_seq + 1
   vim.api.nvim_create_augroup("dot_live_preview_buffer", { clear = true })
@@ -111,12 +138,41 @@ local function bind_buffer_lifecycle(buf, file, on_save)
       group = group,
       buffer = buf,
       callback = function()
-        if require("livepreview").is_running() and previewed == file then
+        if is_listening() and previewed == file then
           on_save()
         end
       end,
     })
   end
+end
+
+local function start_preview(buf, file, target_path, on_save)
+  local lp_config = require("livepreview.config")
+  local host = lp_config.config.address or "127.0.0.1"
+  local port, port_err = pick_free_port(host)
+  if not port then
+    vim.notify("Live Preview port allocation failed: " .. tostring(port_err), vim.log.levels.ERROR, {
+      title = "Live Preview",
+    })
+    return false
+  end
+  lp_config.set({ port = port })
+  if target_path then
+    vim.cmd.LivePreview({ "start", vim.fn.fnameescape(target_path) })
+  else
+    -- `start` restarts a running server on the current file and opens its tab.
+    vim.cmd.LivePreview("start")
+  end
+  if not is_listening() then
+    close()
+    vim.notify(("Live Preview failed to listen on %s:%d"):format(host, port), vim.log.levels.ERROR, {
+      title = "Live Preview",
+    })
+    return false
+  end
+  previewed = file
+  bind_buffer_lifecycle(buf, file, on_save)
+  return true
 end
 
 local function render_mermaid(buf, file, on_ready)
@@ -155,7 +211,7 @@ end
 local function toggle()
   local buf = vim.api.nvim_get_current_buf()
   local file = vim.api.nvim_buf_get_name(buf)
-  if require("livepreview").is_running() and previewed == file then
+  if is_listening() and previewed == file then
     return close()
   end
   if file == "" or vim.uv.fs_stat(file) == nil then
@@ -164,25 +220,14 @@ local function toggle()
   end
   if vim.bo[buf].filetype == "mermaid" then
     render_mermaid(buf, file, function(html_path)
-      vim.cmd.LivePreview({ "start", vim.fn.fnameescape(html_path) })
-      if not require("livepreview").is_running() then
-        return
-      end
-      previewed = file
-      bind_buffer_lifecycle(buf, file, function()
+      start_preview(buf, file, html_path, function()
         render_mermaid(buf, file)
       end)
     end)
     return
   end
   render_seq = render_seq + 1
-  -- `start` restarts a running server on the current file and opens its tab.
-  vim.cmd.LivePreview("start")
-  if not require("livepreview").is_running() then
-    return
-  end
-  previewed = file
-  bind_buffer_lifecycle(buf, file)
+  start_preview(buf, file)
 end
 
 return {

@@ -1,0 +1,57 @@
+{
+  "claims": [
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "accept: passes clean project scope within token budget"
+            },
+            {
+              "status": "passed",
+              "title": "reject: fails --check when duplicate skill names exist"
+            },
+            {
+              "status": "passed",
+              "title": "reject: rejects conflicting --quiet/--details and positional/--project flags"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "CTX-BUDGET",
+      "id_explicit": true,
+      "qualname": "TestContextBudgetContracts",
+      "requires": [
+        "CLI-CONTRACTS"
+      ],
+      "section": null,
+      "source": {
+        "path": "tests/claims/claim_budgets_test.go"
+      },
+      "status": "implemented",
+      "summary": "`dot context --check` accepts clean workspaces within token budgets, fails on duplicate skill names, and rejects conflicting flags such as `--quiet` with `--details` or positional paths combined with `--project`.",
+      "tags": [
+        "cli",
+        "context"
+      ],
+      "title": "Context command checks budgets, duplicates, and conflicting flags"
+    }
+  ],
+  "counts": {
+    "broken": 0,
+    "implemented": 1,
+    "skipped": 0,
+    "todo": 0,
+    "total": 1
+  },
+  "description": "Context budget measurement and duplicate discovery checks for instructions, skills, and subagents.",
+  "schema_version": 5,
+  "slug": "budgets",
+  "title": "Context Budgets"
+}

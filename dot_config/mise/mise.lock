@@ -602,26 +602,26 @@ url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/98835613
 provenance = "github-attestations"
 
 [[tools."github:fmind/theme"]]
-version = "16.0.0"
+version = "17.0.0"
 backend = "github:fmind/theme"
 specifiers = ["latest"]
 
 [tools."github:fmind/theme"."platforms.linux-arm64"]
-checksum = "sha256:92d12386362e8152fe0957fe6081ed125fc9e1cdb0885bf8068572ae3fdc4761"
-url = "https://github.com/fmind/theme/releases/download/v16.0.0/theme_16.0.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/theme/releases/assets/988407740"
+checksum = "sha256:0fd8711ea55c7cab1351aa16677c8065648668a331f38d5b4eea9dcd4a0eab24"
+url = "https://github.com/fmind/theme/releases/download/v17.0.0/theme_17.0.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/theme/releases/assets/988840303"
 provenance = "github-attestations"
 
 [tools."github:fmind/theme"."platforms.linux-x64"]
-checksum = "sha256:66141313d6991de70b430987aa526e0f84a752517b8884f60ff3b270865f6b87"
-url = "https://github.com/fmind/theme/releases/download/v16.0.0/theme_16.0.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/theme/releases/assets/988407747"
+checksum = "sha256:e9cfca7b086731459ca97b540bbb23fb020889a2ca409b628fe3bd9ebce1babc"
+url = "https://github.com/fmind/theme/releases/download/v17.0.0/theme_17.0.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/theme/releases/assets/988840314"
 provenance = "github-attestations"
 
 [tools."github:fmind/theme"."platforms.macos-arm64"]
-checksum = "sha256:9da8f1a07997fb9530bbf395f6fe2ba03f73c75a790ebd6596424ebc77a13ce7"
-url = "https://github.com/fmind/theme/releases/download/v16.0.0/theme_16.0.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/theme/releases/assets/988407742"
+checksum = "sha256:b6370fe746a9d067031b303784da2b06b829de3a5c98b50af092eed9eeae2529"
+url = "https://github.com/fmind/theme/releases/download/v17.0.0/theme_17.0.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/theme/releases/assets/988840215"
 provenance = "github-attestations"
 
 [[tools."github:googleworkspace/cli"]]

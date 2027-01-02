@@ -115,26 +115,49 @@ url = "https://github.com/fish-shell/fish-shell/releases/download/4.10.0/fish-4.
 url_api = "https://api.github.com/repos/fish-shell/fish-shell/releases/assets/916888277"
 
 [[tools."github:fmind/supagents"]]
-version = "6.0.0"
+version = "7.0.0"
 backend = "github:fmind/supagents"
 specifiers = ["latest"]
 
 [tools."github:fmind/supagents"."platforms.linux-arm64"]
-checksum = "sha256:692f29194cffb957802e2d67ba8559c224c619567da422add1b5e577a444a565"
-url = "https://github.com/fmind/supagents/releases/download/v6.0.0/supagents_6.0.0_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/964880819"
+checksum = "sha256:89348f7f84b8332a3c3ede967d615d3d9a6a2d2bf2994496cb3b3c279cac8479"
+url = "https://github.com/fmind/supagents/releases/download/v7.0.0/supagents_7.0.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/988356048"
 provenance = "github-attestations"
 
 [tools."github:fmind/supagents"."platforms.linux-x64"]
-checksum = "sha256:69ab68b9df73f39004cd99e0d9b773689f603745ad5bb49f4978fa5d8ed4609e"
-url = "https://github.com/fmind/supagents/releases/download/v6.0.0/supagents_6.0.0_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/964880813"
+checksum = "sha256:0f14cb64a52305560ce07fc36489bd649afe5656debee35a360e3464bbdd4e05"
+url = "https://github.com/fmind/supagents/releases/download/v7.0.0/supagents_7.0.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/988356120"
 provenance = "github-attestations"
 
 [tools."github:fmind/supagents"."platforms.macos-arm64"]
-checksum = "sha256:08653b0679be9fe090c79657ca2313d1a2b3dbd73e3a31bb5bcbed723f843f29"
-url = "https://github.com/fmind/supagents/releases/download/v6.0.0/supagents_6.0.0_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/964880818"
+checksum = "sha256:b66e72cbcee466cdb7eec01dfd1a89d2276ca0504d6c0dc10a7e9affa6942bcf"
+url = "https://github.com/fmind/supagents/releases/download/v7.0.0/supagents_7.0.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/supagents/releases/assets/988356137"
+provenance = "github-attestations"
+
+[[tools."github:fmind/theme"]]
+version = "17.0.0"
+backend = "github:fmind/theme"
+specifiers = ["latest"]
+
+[tools."github:fmind/theme"."platforms.linux-arm64"]
+checksum = "sha256:0fd8711ea55c7cab1351aa16677c8065648668a331f38d5b4eea9dcd4a0eab24"
+url = "https://github.com/fmind/theme/releases/download/v17.0.0/theme_17.0.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/theme/releases/assets/988840303"
+provenance = "github-attestations"
+
+[tools."github:fmind/theme"."platforms.linux-x64"]
+checksum = "sha256:e9cfca7b086731459ca97b540bbb23fb020889a2ca409b628fe3bd9ebce1babc"
+url = "https://github.com/fmind/theme/releases/download/v17.0.0/theme_17.0.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/theme/releases/assets/988840314"
+provenance = "github-attestations"
+
+[tools."github:fmind/theme"."platforms.macos-arm64"]
+checksum = "sha256:b6370fe746a9d067031b303784da2b06b829de3a5c98b50af092eed9eeae2529"
+url = "https://github.com/fmind/theme/releases/download/v17.0.0/theme_17.0.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/fmind/theme/releases/assets/988840215"
 provenance = "github-attestations"
 
 [[tools.go]]
@@ -236,11 +259,13 @@ url_api = "https://api.github.com/repos/lycheeverse/lychee/releases/assets/40995
 
 [tools.lychee."platforms.linux-x64"]
 checksum = "sha256:1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a"
+checksum_source = "mise-versions"
 url = "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-gnu.tar.gz"
 url_api = "https://api.github.com/repos/lycheeverse/lychee/releases/assets/409959156"
 
 [tools.lychee."platforms.macos-arm64"]
 checksum = "sha256:c9d3740ea2d891854d37116c9fba840f37b6e7c89d330e7db84ac333631c4977"
+checksum_source = "mise-versions"
 url = "https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-aarch64-apple-darwin.tar.gz"
 url_api = "https://api.github.com/repos/lycheeverse/lychee/releases/assets/409957951"
 

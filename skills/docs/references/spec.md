@@ -14,6 +14,7 @@ Skip this loop on 1 to 2 day bug fixes or locked tickets (use a direct red-green
 - **1-to-1 plain English to claims**: State each rule as one falsifiable behavior with a stable ID and zero test syntax, pairing happy paths with refusals.
 - **Local docstrings, global `CONTEXT.md`**: Put each claim's "why" in its docstring and keep non-goals, agreed assumptions, and unit or runtime-only budgets (as short prose or a compact table without repeating Claim-verified values) in `claims/CONTEXT.md`.
 - **Right-size invariants and evals**: Run property or state-machine checks inside claims, keeping stochastic AI evals outside `claims/`.
+- **Retire sidecar drafts**: Once a `[DRAFT]` brief is translated into frozen claim tests, delete or archive the draft instead of maintaining a parallel spec outside code.
 
 ## Standalone PRDs & feature briefs
 
@@ -42,7 +43,7 @@ Use a ~1-page brief by default, adding full PRD sections only for new products o
 ### 2. Align and translate approved rules into claims
 
 - Lock IDs, boundaries, and assumptions with sign-off, recording non-goals and unit or runtime-only budgets in `claims/CONTEXT.md`.
-- Map approved IDs 1-to-1 to black-box acceptance tests per [Go testing](../../go/references/testing.md) (`claim_<domain>_test.go` via `go get github.com/fmind/go-claims` and `go get -tool github.com/fmind/go-claims/cmd/go-claims`, installing its skill with `gh skill install fmind/go-claims go-claims` when needed) or [Python testing](../../python/references/testing.md) (`tests/claims/`), excluding `"claims/**"` with `"!claims/CONTEXT.md"` in `dprint.jsonc`.
+- Map approved IDs 1-to-1 to black-box acceptance tests per [Go testing](../../go/references/testing.md) (`claim_<domain>_test.go` via `go get github.com/fmind/go-claims` and `go get -tool github.com/fmind/go-claims/cmd/go-claims`, linking cross-module prerequisites with `Spec.Requires` and installing its skill with `gh skill install fmind/go-claims go-claims` when needed) or [Python testing](../../python/references/testing.md) (`tests/claims/`), excluding `"**/claims/**"` with `"!**/claims/CONTEXT.md"` in `dprint.jsonc`.
 - Batch negative cases in-process, reserving cold subprocesses for CLI proofs, and pair high-risk invariants with Go fuzzing or Hypothesis properties.
 
 ### 3. Freeze red, implement green, and report
@@ -59,4 +60,4 @@ git diff main -- claims/
 
 - **Zero test jargon in drafts**: Keep fixtures, test helpers, and language types out of Step 1.
 - **No green theater**: Never mock internal logic in claim tests, and keep descriptions honest to assertions.
-- **Skip `requirementDiagram`**: Generated `claims/*.md` tables already own requirement traceability.
+- **Let `go-claims` generate `requirementDiagram`**: Omit hand-written `requirementDiagram` blocks from PRD drafts and instead link prerequisites with `Spec.Requires` so `claims/diagrams/requirements.md` compiles automatically with grounded DAG validation.

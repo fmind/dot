@@ -1,0 +1,95 @@
+{
+  "claims": [
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "accept: dry-run previews and pull fast-forwards a behind clone"
+            },
+            {
+              "status": "passed",
+              "title": "reject: refuses diverged branches without merging or rebasing"
+            },
+            {
+              "status": "passed",
+              "title": "accept: skips dirty working tree without overwriting edits"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "REPO-PULL",
+      "id_explicit": true,
+      "qualname": "TestRepoPullContracts",
+      "requires": [
+        "REPO-STATUS"
+      ],
+      "section": null,
+      "source": {
+        "path": "tests/claims/claim_repositories_test.go"
+      },
+      "status": "implemented",
+      "summary": "`dot pull` leaves files untouched under `--dry-run`, fast-forwards clean behind clones from their upstream remote, skips dirty checkouts, and refuses diverged histories without merging or rebasing.",
+      "tags": [
+        "cli",
+        "git"
+      ],
+      "title": "Pull fast-forwards safely and refuses dirty or diverged trees"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "accept: reports cached branch state for valid repository"
+            },
+            {
+              "status": "passed",
+              "title": "reject: fails with not_git_work_tree outside Git repositories"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "REPO-STATUS",
+      "id_explicit": true,
+      "qualname": "TestRepoStatusContracts",
+      "requires": [
+        "ARCH-BOUNDARIES"
+      ],
+      "section": null,
+      "source": {
+        "path": "tests/claims/claim_repositories_test.go"
+      },
+      "status": "implemented",
+      "summary": "`dot status` emits cached branch and cleanliness records for valid Git repositories and fails closed with exit 1 (`not_git_work_tree` and a recovery hint) on non-repository directories.",
+      "tags": [
+        "cli",
+        "git"
+      ],
+      "title": "Status reports Git state and rejects non-repositories"
+    }
+  ],
+  "counts": {
+    "broken": 0,
+    "implemented": 2,
+    "skipped": 0,
+    "todo": 0,
+    "total": 2
+  },
+  "description": "Read-only status inspection and safe fast-forward-only repository pulling.",
+  "schema_version": 5,
+  "slug": "repositories",
+  "title": "Repositories"
+}

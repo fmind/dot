@@ -30,4 +30,4 @@ dprint check
 - **Update safely**: Preview updates via `dprint config update --dry-run` with `--minimum-dependency-age P2D`.
 - **Bound remote plugins**: Restrict downloads using `DPRINT_AUTO_INSTALL` and `DPRINT_ALLOWED_HOSTS`.
 - **Markdown wrapping**: Keep `markdown.textWrap: "never"` from [dprint.jsonc.template](../templates/dprint.jsonc.template) so diffs stay line-scoped.
-- **Excludes and hooks**: Keep generated locks in `excludes` (adding `"claims/**"` and `"!claims/CONTEXT.md"` so generated reports and subdirectories stay untouched while hand-written `claims/CONTEXT.md` stays formatted) and pass `--allow-no-files` in hooks.
+- **Excludes and hooks**: Keep generated locks in `excludes` (adding `"**/claims/**"` and `"!**/claims/CONTEXT.md"` so generated reports stay untouched across root or nested modules while hand-written `claims/CONTEXT.md` stays formatted) and pass `--allow-no-files` in hooks.

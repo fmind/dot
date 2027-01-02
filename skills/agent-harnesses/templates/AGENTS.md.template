@@ -2,11 +2,11 @@
 
 `<slug>`: <1 sentence stating what the project does>.
 
-<1 sentence stating the project's vision or scope boundary.>
+<1 sentence stating the project's vision or scope boundary. Code holds details and `claims/` holds intent, so read `claims/README.md`, `claims/CONTEXT.md`, and `go doc` or `pydoc` before walking source code.>
 
 ## Principles
 
-- **<Guiding rule>**: <Durable product, architecture, or safety principle without locking in transient tools, versions, or layouts.>
+- **<Guiding rule>**: <Always high-level product, architecture, or safety principle, keeping technical contracts in `claims/` and infra details in `## Infra`.>
 
 ## Commands
 
@@ -17,6 +17,11 @@
 
 ## Layout
 
-- **`<src>/` & `<tests>/`**: <Core code, unit tests, and black-box acceptance specs such as `tests/claims/` or `claim_*_test.go` using synthetic fixtures only.>
-- **`<docs>/`**: <User guides, ADRs (`docs/decisions/`), and repo skills (`.agents/skills/`).>
-- **Ownership and defaults**: [README.md](README.md) owns user setup and `mise.toml` owns tasks and pins (public repos inherit community/security defaults from `<owner>/.github`).
+- **Living specs**: Start with `claims/README.md` (generated specs and diagrams) and `claims/CONTEXT.md`, backed by `tests/claims/` or `claim_*_test.go`.
+- **Code & tests**: `<src>/` and `<tests>/` own core code, API docs (`go doc` or `pydoc`), CLI `--help`, and offline tests using synthetic fixtures only.
+- **Skills & docs**: Consumer agent skill in `skills/<name>/SKILL.md`, repo workflows in `.agents/skills/`, media in `docs/assets/`, and rare non-code context in `docs/`.
+- **Ownership and defaults**: [README.md](README.md) owns human orientation and `mise.toml` owns tasks and pins (public repos inherit community and security defaults from `<owner>/.github`).
+
+## Infra (optional)
+
+- **Owned stack & boundaries**: <Concrete cloud or deployment stack, remote state, cross-repo boundaries, and deploy skill link when this repo owns infrastructure (omit otherwise).>

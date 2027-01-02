@@ -4,6 +4,10 @@
   "lineWidth": 120,
   "excludes": [
     "**/*-lock.json",
+    // Keep generated claims reports untouched while formatting hand-written CONTEXT.md.
+    "**/claims/**",
+    "!**/claims/CONTEXT.md",
+    // Skip chezmoi modify templates and symlink targets that carry non-JSON syntax.
     "**/modify_*.json",
     "**/symlink_*",
     "dot_config/mise/exact_locks/**"

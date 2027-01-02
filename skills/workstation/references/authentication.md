@@ -40,6 +40,7 @@ gcloud services enable drive.googleapis.com docs.googleapis.com sheets.googleapi
 ## Scoped credentials
 
 - **Isolated injection**: Standardize runtime secrets on [fnox](../../mise/references/fnox.md) (`fnox exec --non-interactive --only KEY -- COMMAND`), keeping `~/.config/fnox/age.txt` and `fnox.local.toml` human-only.
+- **Fine-grained GitHub PATs**: For cross-repo release dispatches (such as `WORKFLOW_DISPATCH_TOKEN`), create one fine-grained PAT scoped strictly to the receiving tap repos with Actions read/write only, stored in GitHub release environment secrets rather than workstation env.
 - **Vault, Bitwarden, and Brain**: Pass `vault login -` and `bw` secrets via stdin or `fnox exec` (never `argv`), and store [bf](../../bf/SKILL.md) credentials in `0600` files under `0700` `~/.config/bf/credentials/`.
 
 ## Commit signing

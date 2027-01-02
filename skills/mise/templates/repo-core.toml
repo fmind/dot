@@ -6,6 +6,7 @@
 [settings]
 disable_backends = ["asdf"]
 locked_require_checksum = true
+locked_verify_provenance = true
 lockfile = true
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 # 48h supply-chain cooldown. Temporarily set "0d" only when patching a fresh CVE.
@@ -57,13 +58,14 @@ description = "Install local Git hooks"
 run = "lefthook install"
 
 [tasks.secure]
-description = "Audit workflows and docs links (network, weekly CI)"
+description = "Audit mise locks, workflows, and docs links (network, weekly CI)"
 # Add `depends = ["vuln"]` in Go/Python repos to include govulncheck or uv audit in weekly security CI.
 output = "summary"
 run = [
   { parallel = [
     "arbitre --online=strict --strict-exit",
     "lychee .",
+    "mise audit --no-global",
   ] },
 ]
 

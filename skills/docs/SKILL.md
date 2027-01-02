@@ -5,15 +5,15 @@ description: "Sync README, AGENTS.md, and docs. Write PRDs, ADRs/RFCs, runbooks,
 
 # Documentation
 
-Keep `docs/` and `README.md` focused on user experience and keep `AGENTS.md` a lean repo constitution.
+Keep `README.md` a short human front door, keep `AGENTS.md` a lean repo constitution, and keep reference docs and specs inside code so nothing drifts on the side.
 
 Apply [humanize](../humanize/SKILL.md) for prose and visuals, defaulting to a 1-page brief and escalating to formal depth only when asked.
 
 ## Routing
 
-- **3-stage ladder**: Start with `README.md` only, then split into plain `docs/*.md` past ~250 lines.
-- Add Zensical only when search, multi-page nav, or Python API docs earn it.
-- **Go repos**: Stay on plain `docs/*.md` plus `pkg.go.dev`, adding Zensical only for a flagship hosted site.
+- **Code-first default**: Put human orientation in `README.md`, API docs in code (`go doc`/`pkg.go.dev` or Python docstrings/`pydoc`), behavioral specs in `claims/` (`go-claims` or `pytest-claims`), CLI reference in `--help`, and consumer agent guides in `skills/<name>/SKILL.md`.
+- **Avoid sidecar docs**: Do not create `docs/*.md` or separate spec files outside code when code, tests, schemas, or `claims/` can own the truth.
+- **Exceptions only when earned**: Add plain `docs/*.md` only for non-code context (decisions, runbooks, or product/vision strategy), and Zensical only for an explicit hosted site (such as a course).
 - **Wire contracts**: Delegate HTTP/RPC schemas to [api-design](../engineering/references/api-design.md).
 
 ## Task guides

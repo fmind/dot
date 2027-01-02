@@ -1,0 +1,58 @@
+{
+  "claims": [
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "accept: passes clean repository and skips lockfiles"
+            },
+            {
+              "status": "passed",
+              "title": "reject: rejects configured deny_tokens in working tree and staged blobs"
+            },
+            {
+              "status": "passed",
+              "title": "reject: rejects unapproved email addresses in scanned files"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "PRIV-SCAN",
+      "id_explicit": true,
+      "qualname": "TestPrivacyScanContracts",
+      "requires": [
+        "CLI-CONFIG"
+      ],
+      "section": null,
+      "source": {
+        "path": "tests/claims/claim_privacy_test.go"
+      },
+      "status": "implemented",
+      "summary": "`dot privacy` accepts clean repositories, rejects working-tree files containing configured `deny_tokens` or unapproved emails, catches leaks in staged Git blobs via `--staged`, and skips lockfiles.",
+      "tags": [
+        "cli",
+        "privacy",
+        "security"
+      ],
+      "title": "Privacy scan flags denied tokens and staged leaks"
+    }
+  ],
+  "counts": {
+    "broken": 0,
+    "implemented": 1,
+    "skipped": 0,
+    "todo": 0,
+    "total": 1
+  },
+  "description": "Working-tree and staged Git privacy scanning against configured tokens and unapproved emails.",
+  "schema_version": 5,
+  "slug": "privacy",
+  "title": "Privacy"
+}

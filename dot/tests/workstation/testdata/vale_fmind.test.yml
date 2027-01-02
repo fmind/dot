@@ -136,3 +136,48 @@
     ; leading comment
     ;
   want: ""
+
+- name: ParagraphLength warns above 100 visible chars including soft wraps
+  rule: ../../../../dot_config/vale/styles/Fmind/ParagraphLength.yml
+  input: |
+    This paragraph stays well under one hundred visible characters with [a long link URL](https://example.com/very/long/path/that/does/not/render/on/github/at/all).
+
+    This paragraph intentionally exceeds one hundred visible characters so it wraps onto a second line on GitHub.
+
+    First half of a soft-wrapped paragraph
+    that crosses one hundred visible characters once rendered together.
+  want: |
+    3:1:Fmind.ParagraphLength:Keep README paragraphs to 1 line on GitHub (~100 visible chars).
+    5:1:Fmind.ParagraphLength:Keep README paragraphs to 1 line on GitHub (~100 visible chars).
+
+- name: ParagraphLength ignores badges, tables, and fenced code blocks
+  rule: ../../../../dot_config/vale/styles/Fmind/ParagraphLength.yml
+  input: |
+    [![CI](https://example.com/a.svg)](https://example.com) [![PyPI](https://example.com/b.svg)](https://example.com) [![License](https://example.com/c.svg)](https://example.com)
+
+    | Column | Description |
+    | --- | --- |
+    | Row | Table cells exceeding one hundred visible characters are ignored by the paragraph length rule here. |
+
+    ```text
+    Code blocks exceeding one hundred visible characters are always ignored by the paragraph length rule here.
+    ```
+  want: ""
+
+- name: ListLength warns above 92 visible chars including soft wraps
+  rule: ../../../../dot_config/vale/styles/Fmind/ListLength.yml
+  input: |
+    - **Short bullet**: Keeps [README.md](https://example.com/very/long/path/that/does/not/count) on one line.
+    - **Long bullet**: This bullet intentionally exceeds ninety-two visible characters so it wraps on GitHub.
+    - Soft-wrapped bullet that starts short
+      and crosses ninety-two visible characters once rendered together.
+  want: |
+    2:5:Fmind.ListLength:Keep README list items to 1 line on GitHub (~92 visible chars).
+    3:3:Fmind.ListLength:Keep README list items to 1 line on GitHub (~92 visible chars).
+
+- name: ListLength ignores short nested child bullets
+  rule: ../../../../dot_config/vale/styles/Fmind/ListLength.yml
+  input: |
+    - Parent bullet that stays comfortably under ninety-two visible chars.
+      - Child bullet that also stays comfortably under ninety-two visible chars.
+  want: ""

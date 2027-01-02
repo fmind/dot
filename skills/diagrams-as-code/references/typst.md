@@ -13,8 +13,8 @@ Use [write/slides](../../write/references/slides.md) for 16:9 decks.
 
 ### 1. Import `fmind.typ` and compose with native helpers
 
-- Copy `~/.agents/themes/typst/fmind.typ` beside your `.typ` source so builds stay offline without dotfiles (pass `palette: (primary: rgb(...))` to override tokens).
-- Compose with the native diagram helpers exported by `~/.agents/themes/typst/fmind.typ` (see the file for the full helper catalog).
+- Sync `themes/typst/fmind.typ` beside your `.typ` source via `theme sync` so builds stay offline without dotfiles (pass `palette: (primary: rgb(...))` to override tokens) and gate with `theme check`.
+- Compose with the native diagram helpers exported by `themes/typst/fmind.typ` (`theme show themes/typst/fmind.typ` for the full helper catalog).
 - Target ~680 to 720pt width for READMEs and docs, or <= 440pt for Google Docs per [write/doc](../../write/references/doc.md).
 
 ```typst
@@ -42,8 +42,8 @@ Use [write/slides](../../write/references/slides.md) for 16:9 decks.
 - Inspect the PNG for zero stderr warnings, generous breathing room, crisp connectors, unclipped labels, and >= 4.5:1 contrast.
 
 ```bash
-# Copy upstream theme once (omit fmind.typ from Vale/typstyle in that repo):
-cp ~/.agents/themes/typst/fmind.typ docs/assets/fmind.typ
+# Sync upstream theme (omit fmind.typ from Vale/typstyle in that repo):
+theme sync --file themes/typst/fmind.typ=docs/assets/fmind.typ
 # Format via Neovim tinymist (embeds typstyle) or project-pinned typstyle.
 typst compile --format png --ppi 192 docs/assets/concept.typ docs/assets/concept.png
 ```

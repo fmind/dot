@@ -37,4 +37,5 @@ goreleaser build --single-target --snapshot --clean -o dist/<slug>
 ## Gotchas
 
 - **Dirty tree and missing tag**: `goreleaser release` requires a clean tree and tag, so always pass `--snapshot` locally.
+- **Immutable Go proxy tags**: Once fetched by `proxy.golang.org`, a published module tag stays cached permanently, so keep rapid iterations on `v0.*` and cut a forward patch or minor instead of retagging.
 - **Avoid CGO in cross-builds**: Keep pure-Go drivers such as `modernc.org/sqlite` because CGO requires per-OS C toolchains.

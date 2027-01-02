@@ -1,0 +1,103 @@
+{
+  "claims": [
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "accept: reports built-in defaults when config file is absent"
+            },
+            {
+              "status": "passed",
+              "title": "accept: loads explicit valid dot.yaml file"
+            },
+            {
+              "status": "passed",
+              "title": "reject: rejects unknown fields, YAML aliases, and invalid domains without echoing values"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "CLI-CONFIG",
+      "id_explicit": true,
+      "qualname": "TestCLIConfigLoading",
+      "requires": [
+        "CLI-CONTRACTS"
+      ],
+      "section": null,
+      "source": {
+        "path": "tests/claims/claim_cli_test.go"
+      },
+      "status": "implemented",
+      "summary": "`dot config` falls back to built-in defaults when `~/.config/dot.yaml` is absent, reads valid YAML files, and rejects unknown keys, YAML aliases, and invalid schema entries without echoing rejected values.",
+      "tags": [
+        "cli",
+        "config",
+        "security"
+      ],
+      "title": "Config loads defaults and validates dot.yaml strictly"
+    },
+    {
+      "cases": [
+        {
+          "params": {},
+          "reason": null,
+          "records": [],
+          "status": "implemented",
+          "steps": [
+            {
+              "status": "passed",
+              "title": "reject: usage errors exit 2 with structured JSON error envelopes"
+            },
+            {
+              "status": "passed",
+              "title": "reject: operational errors exit 1 with coded JSON error envelopes"
+            },
+            {
+              "status": "passed",
+              "title": "accept: later --json=false reverts errors to plain text"
+            },
+            {
+              "status": "passed",
+              "title": "accept: flag value resembling -j does not enable JSON mode"
+            }
+          ]
+        }
+      ],
+      "declared_status": "implemented",
+      "id": "CLI-CONTRACTS",
+      "id_explicit": true,
+      "qualname": "TestCLIContracts",
+      "requires": [
+        "ARCH-BOUNDARIES"
+      ],
+      "section": null,
+      "source": {
+        "path": "tests/claims/claim_cli_test.go"
+      },
+      "status": "implemented",
+      "summary": "Invalid flags, extra arguments, and unknown commands exit 2 with empty stdout, emit structured JSON error envelopes when `--json` is active, honor `--json=false` overrides, and avoid treating flag values resembling `-j` as JSON mode.",
+      "tags": [
+        "cli"
+      ],
+      "title": "CLI enforces exit codes and JSON error envelopes"
+    }
+  ],
+  "counts": {
+    "broken": 0,
+    "implemented": 2,
+    "skipped": 0,
+    "todo": 0,
+    "total": 2
+  },
+  "description": "Shared exit-code, JSON error envelope, and configuration loading contracts.",
+  "schema_version": 5,
+  "slug": "cli",
+  "title": "CLI"
+}

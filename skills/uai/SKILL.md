@@ -1,9 +1,9 @@
 ---
 name: uai
-description: "Consume and produce Universal Agentic Interface (github.com/fmind/uai) adapters: Go SDKs, agent-first CLIs, MCP, HTTP APIs, skills, prompts, and Agent Plugins."
+description: "Consume and produce Universal Agent Interface (github.com/fmind/uai) adapters: Go SDKs, agent-first CLIs, MCP, HTTP APIs, skills, prompts, and Agent Plugins."
 ---
 
-# Universal Agentic Interface (UAI)
+# Universal Agent Interface (UAI)
 
 `github.com/fmind/uai` wraps APIs, SDKs, local tools, and single-user web portals once in Go and projects a 2-dependency Go SDK, agent-first CLI, stateless MCP server, curated HTTP API, embedded Agent Skill, prompts, and Agent Plugins 1.1.0 ([repo](https://github.com/fmind/uai)).
 

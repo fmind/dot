@@ -22,7 +22,7 @@ Read this change cold as an attacker hunting concrete exploit paths, not a build
 
 ## Do Not Flag
 
-- Scanner or lock trivia cleared by supplied static-gate logs, unreachable threats, or risks explicitly accepted in a supplied `SECURITY.md`.
+- Scanner or lock trivia cleared by supplied static-gate logs, unreachable threats, unpinned `jdx/mise-action` `version:` inputs when the action is SHA-pinned with `minimum_release_age` and `locked_verify_provenance = true`, or risks explicitly accepted in a supplied `SECURITY.md`.
 - Enterprise KMS/mTLS/GDPR or license blocks on private personal scripts with zero third-party data, server-grade hardening on local single-user scripts (keep SSRF checks whenever fetching untrusted URLs), or permissive licenses (`MIT`/`Apache-2.0`/`BSD`/`ISC`).
 - Non-security logic bugs (`fmind-review-code`), repo hygiene (`fmind-review-project`), or architecture, prose, visual, UI/UX, and fact-check lenses.
 
